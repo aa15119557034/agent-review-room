@@ -332,6 +332,36 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
 function pickInt(r, S) { return (S.interiors || INTERIORS)[Math.floor(r() * (S.interiors || INTERIORS).length)]; }
 
 // =============================================================================================
+// The atlas still supplies the colour, joinery and glass. Build the parts
+// that stand proud of the leaf and the pull's shadow gap at the same UVs.
+function doorJoinery(F, mat, style, w, h, frame) {
+  F.box(mat, '#818383', w, 0.035, 0.138, 0, 0.018, 0.069, { skip: 'bdrl' });
+  if (style === 'door_slide') {
+    for (const s of [-1, 1]) {
+      const x = s * w / 4;
+      F.box(mat, '#644938', w / 2 - 0.012, 0.053, 0.037, x, h * 0.438, 0.053, { skip: 'brl' });
+      F.box(mat, '#674c3e', 0.057, h, 0.055, s * 0.033, h / 2, 0.06, { skip: 'btd' });
+      F.box(mat, '#362e2b', 0.034, 0.174, 0.012, s * 0.033, 1.016, 0.091, { skip: 'b' });
+      for (let i = 1; i < 7; ++i) {
+        F.box(mat, '#775840', 0.025, h * 0.495, 0.028, x + w * (i - 3.5) / 14, h * 0.71, 0.048,
+          { skip: 'btd', contact: [1, 0.97, 0.6] });
+      }
+    }
+    return;
+  }
+  const grey = style === 'door_grey', wood = style === 'door_wood';
+  const pullX = w * (grey ? -0.278 : 0.317);
+  const metal = wood ? '#b99b70' : '#b3b5b3';
+  F.box(mat, '#45434a', 0.076, 0.416, 0.021, pullX, h / 2, 0.044, { skip: 'b' });
+  for (const s of [-1, 1]) F.box(mat, metal, 0.038, 0.049, 0.076, pullX, h / 2 + s * 0.155, 0.09, { skip: 'bf' });
+  F.box(mat, metal, 0.043, 0.389, 0.047, pullX, h / 2, 0.142, { contact: [2, 0.51, 1] });
+  if (grey || wood) {
+    const x = w * (grey ? 0.321 : -0.271);
+    for (const s of [-1, 1]) F.box(mat, frame, 0.024, h * (grey ? 0.87 : 0.64), 0.035,
+      x + s * 0.058, h * (grey ? 0.5 : 0.57), 0.051, { skip: 'b' });
+  }
+}
+
 function buildEntrance(H, face, du, dw, S, out) {
   const { M, A } = H;
   const FF = face.F;
@@ -359,7 +389,9 @@ function buildEntrance(H, face, du, dw, S, out) {
   const fr = S.doorFrame || S.frameColor;
   FF.box(M.plain, fr, dw + 0.14, 0.07, 0.09, du, porchTop + dh + 0.035, 0.045);
   for (const s of [-1, 1]) FF.box(M.plain, fr, 0.07, dh, 0.09, du + s * (dw / 2 + 0.035), porchTop + dh / 2, 0.045);
-  FF.box(M.atlas, '#ffffff', dw, dh, 0.03, du, porchTop + dh / 2, 0.02, { uv: { rect: A.rects[style], white: A.white } });
+  FF.box(M.atlas, '#ffffff', dw, dh, 0.03, du, porchTop + dh / 2, 0.02,
+    { uv: { rect: A.rects[style], white: A.white }, contact: [1, 0.96, 0.71] });
+  if (lod && H.ctx.services.homeFittings) doorJoinery(FF.sub(du, porchTop, 0), M.plain, style, dw, dh, fr);
   out.doorWorld = FF.w(du, porchTop, 0.6);
   // side light (袖) for single doors
   if (style !== 'door_slide' && r() < 0.5 && lod >= 1) {
@@ -370,20 +402,46 @@ function buildEntrance(H, face, du, dw, S, out) {
   // canopy (玄関庇)
   const cT = S.door.canopy || 'slab';
   const cy = porchTop + dh + 0.3;
+  const detail = lod && H.ctx.services.homeFittings;
+  let soffit = cy - (cT === 'posts' ? 0.06 : 0.08);
   if (cT === 'slab') {
     FF.box(M.plain, S.canopyColor, pw + 0.1, 0.12, pd + 0.1, du, cy, (pd + 0.1) / 2);
     FF.box(M.plain, S.soffitColor, pw, 0.02, pd, du, cy - 0.07, pd / 2);
   } else if (cT === 'roof') {
-    buildPent(H, FF, du - pw / 2 - 0.15, du + pw / 2 + 0.15, cy + 0.1, pd + 0.15, 0.45, S.roof, S, false);
+    // Hold the eave above the lintel. Applying a large fixed pitch to a
+    // deep porch used to put its level soffit through the door and lamp.
+    const depth = pd + 0.15, rise = 0.26;
+    soffit = cy - 0.12;
+    buildPent(H, FF, du - pw / 2 - 0.15, du + pw / 2 + 0.15,
+      soffit + 0.11 + rise, depth, rise / depth, S.roof, S, false, { porch: true });
   } else if (cT === 'posts') {
     FF.box(M.plain, S.canopyColor, pw + 0.3, 0.12, pd + 0.2, du, cy, (pd + 0.2) / 2);
-    for (const s of [-1, 1]) FF.boxB(M.plain, S.trim, 0.1, cy - porchTop, 0.1, du + s * (pw / 2 + 0.05), porchTop, pd + 0.05);
+    for (const s of [-1, 1]) {
+      const x = du + s * (pw / 2 + 0.05);
+      FF.boxB(M.plain, S.trim, 0.1, cy - porchTop, 0.1, x, porchTop, pd + 0.05);
+      FF.boxB(M.plain, '#868584', 0.135, porchTop - gFront + 0.15, 0.135, x, gFront - 0.12, pd + 0.05, { skip: 'd' });
+    }
+  }
+  if (detail && cT !== 'none') {
+    const frame = cT === 'slab' ? '#5a6571' : S.trim;
+    const edge = pd + (cT === 'slab' ? 0.1 : cT === 'roof' ? 0.15 : 0.2);
+    const width = pw + (cT === 'slab' ? 0.1 : 0.3);
+    FF.box(M.plain, frame, width, 0.039, 0.052, du, soffit + 0.032, edge + 0.008, { skip: 'b' });
+    for (const s of [-1, 1]) {
+      const x = du + s * (pw / 2 + (cT === 'posts' ? 0.05 : -0.065));
+      FF.box(M.plain, frame, 0.079, 0.071, edge - 0.04, x, soffit - 0.031, (edge - 0.04) / 2,
+        { skip: 'bt', contact: [2, 0.41, 0.9] });
+      if (cT === 'posts') continue;
+      FF.box(M.plain, frame, 0.092, 0.43, 0.067, x, soffit - 0.262, 0.032, { skip: 'bt' });
+      FF.beam(M.plain, frame, [x, soffit - 0.414, 0.043], [x, soffit - 0.043, edge * 0.57],
+        0.059, 0.061, { skip: 'bf', contact: [2, 0.52, 0.94] });
+    }
   }
   // door lamp (warm)
   const ls = (du > 0 ? -1 : 1);
   const lx = du + ls * (dw / 2 + 0.32);
   // 風鈴 hung under the entrance canopy on some houses (away from the lamp)
-  if (lod >= 2 && cT !== 'none' && r() < 0.3) H.laundry.chime(FF, du - ls * (pw / 2 - 0.2), cT === 'roof' ? cy - 0.22 : cy - 0.1, 0.4);
+  if (lod >= 2 && cT !== 'none' && r() < 0.3) H.laundry.chime(FF, du - ls * (pw / 2 - 0.2), soffit - 0.118, 0.4);
   FF.box(M.plain, '#4b4d52', 0.14, 0.24, 0.12, lx, porchTop + 1.95, 0.08);
   FF.box(M.lamp, null, 0.1, 0.16, 0.02, lx, porchTop + 1.95, 0.145, { shadow: false });
   (H.ctx.services.doorLamps ||= []).push({ lamp: FF.w(lx, porchTop + 1.95, 0).toArray(), floor: FF.w(lx, porchTop, 0).y, normal: [Math.sin(FF.ry), 0, Math.cos(FF.ry)], slabDepth: pd, slabSide: [du - pw / 2 - lx, du + pw / 2 - lx], tangent: [Math.cos(FF.ry), 0, -Math.sin(FF.ry)] }); // door lamp on the wall face (station-root space), porch deck below (slabSide = deck ends along the wall relative to the lamp, along `tangent` = frame +x); read by src/door-glow.js
@@ -625,7 +683,16 @@ export function buildPent(H, FF, u0, u1, y, d, p, R, S, gutter, o = {}) {
   const sl = slab(pts, tv, (q) => [q[0] / (1.2 * rm.topS), -(d - q[2]) * Math.sqrt(1 + p * p)]);
   H.gb.mesh(rm.top, R.color, sl.p, sl.n, sl.u, sl.i, FF.M(0, 0, 0));
   const L = u1 - u0, um = (u0 + u1) / 2;
-  FF.box(M.plain, S.fasciaColor, L, 0.17, 0.04, um, yLow - 0.02, d - 0.02);
+  FF.box(M.plain, S.fasciaColor, L, 0.17, 0.04, um, yLow - 0.02, d - (o.porch ? 0.014 : 0.02));
+  if (o.porch) {
+    // Close the wedge between the sloping roof and horizontal soffit.
+    for (const s of [-1, 1]) {
+      const x = um + s * (L / 2 - 0.03);
+      const cheek = poly([[x, yLow - 0.095, 0], [x, y + 0.005, 0],
+        [x, yLow + 0.005, d - 0.02], [x, yLow - 0.095, d - 0.02]], [s, 0, 0]);
+      FF.raw(M.plain, S.fasciaColor, cheek, 0, 0, 0);
+    }
+  }
   if (rm.edge) FF.box(rm.edge, R.color, L, 0.09, 0.07, um, yLow + tv - 0.04, d - 0.02, { uv: { world: 0.3, worldV: 0.09 } });
   FF.box(M.plain, S.soffitColor, L - 0.06, 0.02, d - 0.06, um, yLow - 0.1, d / 2, { contact: [2, 0.43, 0.93] });
   if (gutter && S.gutters !== false) FF.box(M.plain, S.gutterColor, L, 0.08, 0.1, um, yLow - 0.05, d + 0.05);

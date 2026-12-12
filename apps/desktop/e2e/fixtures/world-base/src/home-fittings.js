@@ -1,5 +1,21 @@
 import { Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
-import { dotRaw } from '../upstream/sakuragaoka/src/world/houses/props.js';
+
+// A folded leaf and a shallow, five-lobed flower, in metres. Facing the
+// street, they share the same opaque vertex-colour batch as the trough.
+const leaf = {
+  p: [0, 0, 0, 0.047, 0.081, 0, 0, 0.162, -0.007, -0.056, 0.073, 0, 0, 0.071, 0.029],
+  n: [0, -0.33, 1, 0.59, 0.15, 1, 0, 0.51, 1, -0.59, 0.15, 1, 0, 0.26, 1],
+  c: [0.29, 0.32, 0.43, 0.65, 0.77, 0.67, 1.18, 1.1, 0.92, 0.82, 0.96, 0.84, 0.94, 1, 0.83],
+  u: new Array(10).fill(0), i: [0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4],
+};
+const bloom = { p: [0, 0, 0.015], n: [0, 0.4, 1], c: [1, 0.51, 0.24], u: new Array(22).fill(0), i: [] };
+for (let i = 0; i < 10; ++i) {
+  const a = i * Math.PI / 5, radius = i % 2 ? 0.032 : 0.053;
+  bloom.p.push(radius * Math.cos(a), radius * Math.sin(a), i % 2 ? 0 : 0.009);
+  bloom.n.push(0.42 * Math.cos(a), 0.36 + 0.52 * Math.sin(a), 1);
+  bloom.c.push(1, 1, 1);
+  bloom.i.push(0, i + 1, (i + 1) % 10 + 1);
+}
 
 // Local +Z points away from the wall. The dimensions come from the placed
 // windows and parapets, including the generated apartment's individual bays.
@@ -11,7 +27,6 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     { rx, skip: 'rltbd', uv: { rect: A.rects['finish' + i], white: A.white } });
   const anchor = (frame, x, y, z = 0) => new Frame(gb, frame.m, frame.ry).sub(x, y, z);
   const metal = '#485261', copper = '#b88d68';
-  const leaf = dotRaw();
 
   // Bake visibility at the wall below each projecting lip. A horizontal
   // half-plane covers 0.5 * (1 - h / hypot(h, depth)) of the cosine hemisphere.
@@ -76,16 +91,24 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
 
   function windowBox(F, w, col, r) {
     const span = Math.min(1.29, w - 0.07);
-    F.box(M.plain, col, span, 0.186, 0.19, 0, -0.114, 0.12, { skip: 'b' });
+    F.box(M.plain, col, span, 0.186, 0.19, 0, -0.114, 0.12, { skip: 'bt', contact: [1, 0.63, 1] });
     F.box(M.plain, '#ca9464', span + 0.025, 0.046, 0.214, 0, -0.031, 0.12);
-    for (const s of [-1, 1]) F.box(M.plain, metal, 0.04, 0.205, 0.234, s * span * 0.405, -0.132, 0.115, { skip: 'btd' });
+    F.box(M.plain, '#514339', span - 0.036, 0.009, 0.17, 0, -0.006, 0.12, { skip: 'brlfd' });
+    for (const s of [-1, 1]) {
+      const u = s * span * 0.405;
+      F.box(M.plain, metal, 0.04, 0.205, 0.024, u, -0.132, 0.223, { skip: 'bt' });
+      F.box(M.plain, metal, 0.04, 0.031, 0.219, u, -0.218, 0.105, { skip: 'bf', contact: [2, 0.46, 1] });
+    }
     const flower = r.pick(['#ffa080', '#fac6b7', '#ffdc75']);
     for (let k = 0; k < 5; ++k) {
-      const x = (k - 2) * span / 5, h = 0.061 + r() * 0.09;
-      F.raw(M.plain, k % 2 ? '#6b994e' : '#43816b', leaf, x, h * 0.61, 0.125,
-        { sx: 0.27, sy: h * 2.33, sz: 0.185, rz: r() - 0.5 });
-      if (k % 3 !== 0) F.raw(M.plain, flower, leaf, x + 0.007, h * 1.56, 0.159,
-        { sx: 0.092, sy: 0.081, sz: 0.09 });
+      const x = (k - 2) * span / 5, height = 0.83 + r() * 0.54, lean = (r() - 0.5) * 0.48;
+      F.raw(M.plain, k % 2 ? '#689452' : '#468072', leaf, x, -0.011, 0.114, { sy: height, rz: lean });
+      for (const s of [-1, 1]) {
+        F.raw(M.plain, s < 0 ? '#609747' : '#447857', leaf, x + 0.012 * s, -0.01, 0.139,
+          { sy: s < 0 ? 0.87 : 1, rz: -s * 0.9 + lean, rx: 0.22 });
+      }
+      if (k % 3 !== 0) F.raw(M.plain, flower, bloom, x - Math.sin(lean) * 0.15, height * 0.142, 0.158,
+        { rz: k + lean, rx: -0.22 });
     }
     underside(F, -0.204, span, 0.177);
     stats.planters++;

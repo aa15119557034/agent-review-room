@@ -155,13 +155,9 @@ function decalRanges(mesh) {
   return range(start, end);
 }
 
-export function planWeatheringDecals({ station, wallMaterials, vehicleBoxes = [], roots, explicit = [] }) {
-  const o = station.root.position, r = rng(2203), cells = cellTable();
-  for (const root of roots) root.updateMatrixWorld(true);
-  const targets = collectTargets(roots);
-  const boxes = targets.map(m => { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); return m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld); });
-  const ray = new THREE.Raycaster(); ray.far = 16;
-  const stats = { rejected: 0, rays: 0, explicitAdjusted: [], explicitFailed: [] };
+// Reuse the ordered triangle ranges across all rays in a single static scene pass.
+export function makeWallRay() {
+  const ray = new THREE.Raycaster();
   const segBox = new THREE.Box3(), end = new THREE.Vector3();
   const ranges = new Map();
   const inReach = box => box.intersectsBox(segBox) && ray.ray.intersectsBox(box);
@@ -175,15 +171,13 @@ export function planWeatheringDecals({ station, wallMaterials, vehicleBoxes = []
       ray.intersectObject(mesh, false, hits);
     }
   }
-  const hitAt = (origin, dir, far = 16) => {
-    stats.rays++;
+  return (targets, origin, dir, far) => {
     ray.far = far; ray.set(origin, dir);
     // Only meshes whose box meets the ray's reach can be hit: a handful instead of the whole scene.
     end.copy(origin).addScaledVector(dir, far); segBox.setFromPoints([origin, end]).expandByScalar(0.05);
     const hits = [];
-    for (let i = 0; i < targets.length; i++) {
-      if (!inReach(boxes[i])) continue;
-      const mesh = targets[i];
+    for (const { mesh, box } of targets) {
+      if (!inReach(box)) continue;
       if (!ranges.has(mesh)) ranges.set(mesh, decalRanges(mesh));
       const node = ranges.get(mesh);
       if (!node) {
@@ -194,7 +188,23 @@ export function planWeatheringDecals({ station, wallMaterials, vehicleBoxes = []
       try { cast(mesh, node, hits); }
       finally { mesh.geometry.setDrawRange(start, count); }
     }
-    const hit = hits[0];
+    return hits[0];
+  };
+}
+
+export function planWeatheringDecals({ station, wallMaterials, vehicleBoxes = [], roots, explicit = [] }) {
+  const o = station.root.position, r = rng(2203), cells = cellTable();
+  for (const root of roots) root.updateMatrixWorld(true);
+  const targets = collectTargets(roots);
+  const walls = targets.map(mesh => {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    return { mesh, box: mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld) };
+  });
+  const firstHit = makeWallRay();
+  const stats = { rejected: 0, rays: 0, explicitAdjusted: [], explicitFailed: [] };
+  const hitAt = (origin, dir, far = 16) => {
+    stats.rays++;
+    const hit = firstHit(walls, origin, dir, far);
     // Batched vehicle panels can share a material with walls. The first hit still occludes the wall behind it.
     if (!hit || !hit.face || vehicleBoxes.some(box => box.containsPoint(hit.point))) return null;
     const mats = [].concat(hit.object.material);

@@ -302,29 +302,72 @@ function hangingBough() {
 // A lateral branch has its own light-seeking upper sprays and a pair of
 // lower, hanging ones. The same centres drive the ground-shadow volumes.
 const lateral = [
-  [1.39, .27, -.64, .87, .42], [2.06, .65, .55, 1.07, .62],
-  [2.86, .14, -.24, .93, .50], [2.48, -.27, .83, .67, .40],
+  [1.12, .33, -.8, .98, .53], [1.81, .84, .55, 1.18, .75],
+  [2.94, .31, -.31, 1.04, .66], [2.53, -.13, .91, .78, .47],
 ];
 const underwood = [
   [-.54, .93, .19, .78, .53], [.24, 1.64, -.23, .88, .58], [.63, .88, .36, .61, .46],
 ];
 
+// Pairs of pendulous twigs hang from the actual tips of a spray. Both
+// detail levels follow the same bends; only leaf folding changes at 14 m.
+function pendentShoot(mesh, start, direction, length, detail, tint) {
+  let last = start;
+  const across = vec(-direction.z, 0, direction.x);
+  for (let j = 1; j <= 3; ++j) {
+    const t = j / 3;
+    const end = start.clone().addScaledVector(direction, .24 * Math.sin(2.2 * t))
+      .addScaledVector(across, .08 * Math.sin(5.3 * t)).setY(start.y - length * t ** 1.3);
+    twig(mesh, last, end, .021 - .004 * j, .017 - .004 * j);
+    for (const sign of [-1, 1]) {
+      const bud = last.clone().lerp(end, sign < 0 ? .34 : .81);
+      const shoot = direction.clone().multiplyScalar(.14 - .08 * t)
+        .addScaledVector(across, sign * (.185 - .082 * t));
+      shoot.y = -.09 - .17 * t + .051 * sign;
+      const colour = mix(tint, [.162, .32, .092], .17 + .28 * t + .09 * sign);
+      const blade = detail ? foldedLeaf : leaf;
+      blade(mesh, bud, shoot, .084 - .022 * t, colour);
+    }
+    last = end;
+  }
+}
+
 // Layered sun leaves on a low, uneven cap. Interior foliage folds down
 // and out around the shaded edge, leaving holes between successive sprays.
-function spray(mesh, [x, y, z, r, h], rng, detail) {
+function spray(mesh, [x, y, z, r, h], rng, detail, hanging) {
   const centre = vec(x, y, z);
-  const shadow = [.039, .113, .089], mid = [.081, .236, .104];
-  const light = mix([.176, .421, .134], [.357, .544, .124], rng());
+  const shadow = [.022, .075, .069], mid = [.085, .223, .112];
+  const light = mix([.169, .394, .121], [.381, .563, .119], rng());
   const top = [centre.clone().add(vec(.08, h * .76, -.08)), mix(mid, light, .81)];
   const base = [centre.clone().add(vec(0, -.43 * h, 0)), mix(shadow, mid, .29)];
   const edge = [];
   for (let i = 0; i < 9; ++i) {
-    const a = (i + .4 * rng()) * TAU / 9;
-    const p = ring(a).multiplyScalar(r * (.52 + .28 * rng())).setY((rng() - .45) * h * .67);
+    const a = (i + .67 * rng()) * TAU / 9 + x * 1.41;
+    const p = ring(a).multiplyScalar(r * (.47 + .37 * rng()));
+    p.y = h * ((rng() - .45) * .72 - .21 * Math.cos(a + x));
     edge.push([p.add(centre), mix(shadow, mid, .35 + .65 * rng())]);
   }
   edge.forEach((p, i) => {
     const q = edge[(i + 1) % edge.length];
+    if (hanging) {
+      // Separate blades sweep into the space between two shoots. Give
+      // both levels the same tips without sealing the crown underneath.
+      const blade = detail ? foldedLeaf : leaf;
+      const axis = p[0].clone().lerp(q[0], .47).sub(centre).setY(0).normalize();
+      const cross = vec(-axis.z, 0, axis.x);
+      const depth = .31 + .17 * Math.sin(i * 4.4 + x);
+      const bud = centre.clone().lerp(p[0], .48);
+      const spread = axis.clone().multiplyScalar(r * (.58 + .09 * Math.cos(i * 3.2 + z)));
+      spread.y = -h * depth;
+      const tint = mix(mid, light, .17 + .12 * Math.cos(i * 2.7 + x));
+      blade(mesh, bud, spread, .127 * r, tint);
+      if (i % 3 !== 1) {
+        const start = p[0].clone().lerp(centre, .13);
+        const tip = spread.clone().multiplyScalar(.63).addScaledVector(cross, .21 * r);
+        tip.y -= .18 * h;
+        blade(mesh, start, tip, .097 * r, mix(shadow, tint, .87));
+      }
+    }
     if (!detail) {
       mesh.triangle(base, p, q);
       mesh.triangle(top, q, p);
@@ -333,13 +376,21 @@ function spray(mesh, [x, y, z, r, h], rng, detail) {
       const bud = p[0].clone().lerp(upper ? top[0] : centre, upper ? .48 : .13);
       const axis = p[0].clone().sub(centre).setY(0).normalize();
       const across = vec(-axis.z, 0, axis.x);
-      const offset = axis.multiplyScalar((.38 + .19 * rng()) * r)
+      const offset = axis.clone().multiplyScalar((.34 + .26 * rng()) * r)
         .addScaledVector(across, (rng() - .5) * r * .41);
       offset.y = h * (upper ? .18 - .46 * rng() : -.18 - .68 * rng());
       const colour = upper ? mix(mid, light, .41 + .53 * rng()) : mix(shadow, mid, .36 + .62 * rng());
       const end = [bud.clone().add(offset), colour];
       const bend = bud.clone().addScaledVector(offset, .49);
       bend.y += h * .22;
+      if (!upper && hanging && (i === hanging || i === hanging - 1)) {
+        pendentShoot(mesh, end[0], axis, (i === hanging ? .91 : .49) * r, detail, colour);
+        // A neighbouring tendril shares the twig but not the last bend.
+        if (i === hanging) {
+          const offshoot = axis.clone().addScaledVector(across, .74).normalize();
+          pendentShoot(mesh, bend.clone().lerp(end[0], .45), offshoot, .56 * r, false, mix(colour, light, .19));
+        }
+      }
       const start = [bud, mix(shadow, colour, .26)], rib = [bend, colour];
       if (detail) {
         twig(mesh, centre, bud, .039, .018);
@@ -363,7 +414,7 @@ function spray(mesh, [x, y, z, r, h], rng, detail) {
           mesh.triangle(rib, side, end);
           continue;
         }
-        for (let j = 0; j < 3; ++j) {
+        for (let j = 0; j < (upper ? 3 : 2); ++j) {
           const foot = j === 0 ? bud : bend.clone().lerp(end[0], (j - 1) * .52);
           const shoot = corner.clone().sub(bend).multiplyScalar(1.27 - .24 * j)
             .addScaledVector(offset, .34 - .079 * j);
@@ -419,20 +470,20 @@ function secondaryCrown(sapling, detail = false) {
   const path = sapling
     ? [vec(0, -.12, 0), vec(-.012, .046, .009), vec(-.045, .193, .026),
       vec(-.077, .37, .042), vec(.026, .633, -.013), vec(.13, .95, -.11)]
-    : [vec(), vec(.55, .15, .04), vec(.97, .37, -.12), vec(1.77, .32, .15)];
+    : [vec(), vec(.38, .27, .05), vec(.87, .43, -.14), vec(1.66, .48, .05)];
   if (sapling) saplingStem(mesh, path, detail);
   else for (let i = 1; i < path.length; ++i)
     twig(mesh, path[i - 1], path[i], .139 - .027 * i, .112 - .027 * i);
   const sprays = sapling ? underwood : lateral;
   sprays.forEach((lobe, i) => {
-    const from = path[(sapling ? [3, 5, 4] : [2, 3, 3, 3])[i]];
+    const from = path[(sapling ? [3, 5, 4] : [2, 2, 3, 3])[i]];
     const tip = vec(lobe[0], lobe[1], lobe[2]);
     const joint = from.clone().lerp(tip, .52);
-    joint.y += i === 1 ? -.08 : .17;
+    joint.y += sapling ? (i === 1 ? -.08 : .17) : [.06, .31, -.12, .18][i];
     const width = sapling ? [.039, .031, .034][i] : .054;
     twig(mesh, from, joint, width, .58 * width);
     twig(mesh, joint, tip, .58 * width, .16 * width);
-    spray(mesh, lobe, rng, detail);
+    spray(mesh, lobe, rng, detail, sapling ? 0 : [6, 2, 5, 0][i]);
   });
   return mesh.geometry();
 }
@@ -481,8 +532,8 @@ const lowerJoints = {
   broadleafC: [-.18, 1.42, -.09], broadleafD: [-.2, 1.65, .11],
 };
 
-function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
-  const candidates = new Map();
+function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks) {
+  const candidates = new Map(), arches = new Map();
   const clear = (x, z, r) => !ctx.inStation(x, z) && !ctx.isWater(x, z, r + 1)
     && !ctx.island.town.nameAt(x, z) && ctx.cover(x, z) > .55 && ctx.slope(x, z) < .36
     && !ctx.obstacle(x, z, r, blockers, { walk: 3, corr: 2, bld: 2 })
@@ -490,7 +541,7 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
   for (const t of trees) {
     if (t.street || !joints[t.kind] || t.y > params.treeline[0] || ctx.inStation(t.x, t.z)) continue;
     const k = cell(t.x, t.z), neighbours = [];
-    let dx = 0, dz = 0, density = 0;
+    let dx = 0, dz = 0, density = 0, partner, distance = 9;
     // Extend toward nearby tree cover, away from the empty side of a grove.
     for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
       const items = grid.get(k + 1024 * a + b);
@@ -498,6 +549,7 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
       for (const n of items) {
         const x = n.x - t.x, z = n.z - t.z, d = Math.hypot(x, z);
         if (d < 10) neighbours.push(n);
+        if (n.wooded && d > 3 && d < distance) { partner = n; distance = d; }
         if (!n.wooded || d < 1 || d >= 21) continue;
         const weight = 1 - d / 21;
         dx += x * weight / d;
@@ -508,52 +560,109 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
     if (density < .67 || fbm(t.x, t.z, params.forestScale, seed) < params.forestLo) continue;
     const rng = rngFrom(hash32(seed + 193, 61 * t.x, 61 * t.z));
     const angle = Math.atan2(dz + .38 * Math.sin(t.yaw), dx - .38 * Math.cos(t.yaw)) + .82 * (rng() - .5);
+    // Pick one close pair per cell. Let the high fork reach around its
+    // partner on the wooded side, never straight out into the clearing.
+    if (partner) {
+      const hx = partner.x - t.x, hz = partner.z - t.z;
+      const turn = hx * dz - hz * dx;
+      const bank = banks.get(t);
+      // Prefer a sheltered edge with a rocky foot to a centre already
+      // closed by the four densest short limbs in this cell.
+      const score = (10 - distance) * .43 - .82 * Math.min(3, density) + .28 * t.sy + (bank ? 2.1 : 0);
+      if (!arches.has(k) || arches.get(k).score < score) {
+        const azimuth = Math.atan2(hz, hx) + (turn < 0 ? -1 : 1) * (.47 + .18 * Math.sin(t.yaw));
+        arches.set(k, { t, partner, score, azimuth, distance, bank, neighbours });
+      }
+    }
     const joint = t.sy * lowerJoints[t.kind][1] > 2.74 ? lowerJoints[t.kind] : joints[t.kind];
     const c = Math.cos(t.yaw), s = Math.sin(t.yaw);
     const anchor = vec(t.x + .91 * t.sx * (c * joint[0] + s * joint[2]), t.y + t.sy * joint[1],
       t.z + .91 * t.sx * (c * joint[2] - s * joint[0]));
     const axis = ring(angle), scale = 1.09 + .39 * rng();
     const centre = anchor.clone().addScaledVector(axis, 2.17 * scale);
-    if (anchor.y - ctx.groundY(centre.x, centre.z) < 2.07 || !clear(centre.x, centre.z, 3.8)) continue;
+    const clearance = anchor.y - ctx.groundY(centre.x, centre.z);
+    if (clearance < 2.07 || !clear(centre.x, centre.z, 3.8)) continue;
+    const shelter = THREE.MathUtils.smoothstep(density, .87, 3.4);
     if (!candidates.has(k)) candidates.set(k, []);
-    candidates.get(k).push({ t, anchor, angle, axis, scale, rng, neighbours, rank: density + 1.55 * rng() });
+    candidates.get(k).push({ t, anchor, angle, axis, scale, clearance, shelter, rng, neighbours, rank: density + 1.55 * rng() });
   }
 
-  function add(batch, matrix, lobes, sx, sy, tint) {
+  function add(batch, matrix, lobes, sx, tint) {
     batch.push({ matrix, tint });
+    const basis = matrix.elements;
     for (const [a, b, c, radius, height] of lobes) {
       const { x, y, z } = vec(a, b, c).applyMatrix4(matrix);
-      shadeVolumes.push({ x, y, z, r: radius * sx, h: height * sy });
+      // Project the tilted ellipsoid onto world up, including the wider
+      // horizontal axes when a bough leans or a thicket sits on a slope.
+      const h = Math.hypot(radius * basis[1], height * basis[5], radius * basis[9]);
+      shadeVolumes.push({ x, y, z, r: radius * sx, h });
     }
   }
   // Four protected groups per 24 m cell, each culled as one unit. This also
   // leaves an open side even where several close trees share the same cell.
   const planted = new Map();
+  const arms = new Map();
+  function reserve(x, z, width) {
+    const k = cell(x, z);
+    for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
+      const row = planted.get(k + 1024 * a + b);
+      if (row?.some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < (.88 * (q.width + width)) ** 2)) return false;
+    }
+    if (!planted.has(k)) planted.set(k, []);
+    planted.get(k).push({ x, z, width });
+    return true;
+  }
+  // On a rocky bank between close trunks, let just the downhill shrub
+  // grow above the stone. Keep its foot and reserve the site before the
+  // other saplings are planted. The uphill side stays low and sunlit.
+  for (const { t, bank, neighbours } of arches.values()) {
+    if (!bank) continue;
+    const low = bank.shrub[0].matrix.elements[13] < bank.shrub[2].matrix.elements[13] ? 0 : 2;
+    const base = bank.shrub[low].matrix, x = base.elements[12], z = base.elements[14];
+    const width = 1.12 + .18 * Math.cos(t.yaw);
+    if (!clear(x, z, 2.25) || neighbours.some(v => v.wooded &&
+        (v.x - x) ** 2 + (v.z - z) ** 2 < (v.r + .68) ** 2) || !reserve(x, z, width)) continue;
+    const yaw = Math.atan2(z - t.z, x - t.x);
+    const matrix = settle(ctx, x, z, yaw, width, 1.46 + .22 * Math.sin(t.yaw), width);
+    bank.shrub.splice(low, 1);
+    bank.sapling = [];
+    add(bank.sapling, matrix, underwood, width, .86);
+  }
   for (const list of candidates.values()) {
     list.sort((a, b) => b.rank - a.rank);
-    for (const { t, anchor, angle, axis, scale, rng, neighbours } of list.slice(0, 4)) {
+    const pitchMatrix = new THREE.Matrix4();
+    for (const { t, anchor, angle, axis, scale, clearance, shelter, rng, neighbours } of list.slice(0, 4)) {
       const p = { x: t.x, z: t.z, side: [], sapling: [], contact: [] };
-      const height = 1.1 + .62 * rng();
-      const arm = new THREE.Matrix4().makeRotationY(-angle).scale(vec(scale, height, scale)).setPosition(anchor);
-      add(p.side, arm, lateral, scale, height, .83 + .29 * rng());
       const side = ring(angle + Math.PI / 2);
+      // Rise over uphill foliage, bow down over the sheltered flank. Keep
+      // both the trunk attachment and the root-space lighting independent
+      // of camera movement. Pitch is applied before the shared azimuth.
+      const pitch = THREE.MathUtils.clamp((3.20 - clearance) * .25 + .12 - .16 * shelter, -.23, .34);
+      // Probe the ground under the two low extremities of the sprays.
+      // Both tips sit 1.20 units below the joint at unit scale.
+      const headroom = (along, across) => {
+        const tip = anchor.clone().addScaledVector(axis, along * scale).addScaledVector(side, across * scale);
+        return anchor.y + along * scale * Math.sin(pitch) - ctx.groundY(tip.x, tip.z);
+      };
+      const room = Math.min(headroom(2.38, -.75), headroom(2.99, 1.08)) - 1.65;
+      const height = THREE.MathUtils.clamp(room / 1.20, .67, 1.1 + .62 * rng());
+      const arm = new THREE.Matrix4().makeRotationY(-angle)
+        .multiply(pitchMatrix.makeRotationZ(pitch))
+        .scale(vec(scale, height, scale)).setPosition(anchor);
+      add(p.side, arm, lateral, scale, (.83 + .29 * rng()) * (1 - .19 * shelter));
+      arms.set(t, angle);
       for (const sign of [-1, 1]) {
         const foot = anchor.clone().addScaledVector(axis, 2.27 + 1.8 * rng())
           .addScaledVector(side, sign * (1.1 + .83 * rng()));
-        const { x, z } = foot, width = .97 + .42 * rng(), rise = .92 + .57 * rng();
+        const { x, z } = foot, width = .97 + .42 * rng();
+        // Offset leaders in a pair; leave one lower towards the daylight.
+        const interior = sign * Math.sin(t.yaw + angle) > 0;
+        const rise = (.92 + .57 * rng()) * (1 + (interior ? .32 : .08) * shelter);
         if (!clear(x, z, 2.25) || neighbours.some(n => (n.x - x) ** 2 + (n.z - z) ** 2 <
             ((n.rock ? n.r * .56 : n.r) + width) ** 2)) continue;
-        const k = cell(x, z);
-        let overlap = false;
-        for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
-          const row = planted.get(k + 1024 * a + b);
-          if (row?.some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < (.88 * (q.width + width)) ** 2)) overlap = true;
-        }
-        if (overlap) continue;
-        if (!planted.has(k)) planted.set(k, []);
-        planted.get(k).push({ x, z, width });
+        if (!reserve(x, z, width)) continue;
         const stems = settle(ctx, x, z, angle + sign * (1.1 + rng()), width, rise, width);
-        add(p.sapling, stems, underwood, width, rise, .71 + .36 * rng());
+        add(p.sapling, stems, underwood, width, (.71 + .36 * rng()) * (1 - .18 * shelter));
         const shadow = stems.clone().scale(vec(.74, 1, .63));
         shadow.elements[13] += .024;
         p.contact.push({ matrix: shadow });
@@ -561,16 +670,53 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
       patches.push(p);
     }
   }
+
+  // The sweep from a second crotch crosses the shorter bough at an angle.
+  // Sharing an azimuth on the same stem would just double the first limb.
+  const paired = new Set();
+  for (const { t, partner, azimuth, distance } of arches.values()) {
+    if (paired.has(t) || paired.has(partner.tree)) continue;
+    const lower = arms.get(t);
+    let angle = azimuth;
+    if (lower !== undefined && Math.cos(angle - lower) > .48) {
+      angle = 2 * Math.atan2(partner.z - t.z, partner.x - t.x) - angle;
+      if (Math.cos(angle - lower) > .77) continue;
+    }
+    const c = Math.cos(t.yaw), s = Math.sin(t.yaw), joint = joints[t.kind];
+    const anchor = vec(t.x + t.sx * (c * joint[0] + s * joint[2]), t.y + t.sy * joint[1],
+      t.z + t.sx * (c * joint[2] - s * joint[0]));
+    const span = 1.44 + .074 * distance, axis = ring(angle), side = ring(angle + Math.PI / 2);
+    const centre = anchor.clone().addScaledVector(axis, 2.13 * span);
+    if (!clear(centre.x, centre.z, 2.6 * span)) continue;
+    const clearance = anchor.y - ctx.groundY(centre.x, centre.z);
+    if (clearance < 2.65) continue;
+    const pitch = THREE.MathUtils.clamp((3.58 - clearance) * .18, -.25, .21);
+    const depth = span * 1.07;
+    let height = 1.72;
+    for (const [u, v] of [[2.38, -.75], [2.99, 1.08], [1.15, -1.56], [3.8, -.12]]) {
+      const tip = anchor.clone().addScaledVector(axis, u * span).addScaledVector(side, v * depth);
+      const room = anchor.y + u * span * Math.sin(pitch) - ctx.groundY(tip.x, tip.z);
+      height = Math.min(height, (room - 1.85) / 1.2);
+    }
+    if (height < .84) continue;
+    const matrix = new THREE.Matrix4().makeRotationY(-angle).multiply(new THREE.Matrix4().makeRotationZ(pitch))
+      .scale(vec(span, height, depth)).setPosition(anchor);
+    const patch = { x: t.x, z: t.z, side: [] };
+    add(patch.side, matrix, lateral, (span + depth) / 2, .87 + .12 * Math.sin(t.yaw));
+    patches.push(patch);
+    paired.add(t);
+    paired.add(partner.tree);
+  }
 }
 
 function pockets(ctx, trees, bushes, params, seed, shadeVolumes = []) {
-  const grid = new Map(), patches = [];
+  const grid = new Map(), patches = [], banks = new Map();
   const put = item => {
     const key = cell(item.x, item.z);
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push(item);
   };
-  for (const tree of trees) put({ x: tree.x, z: tree.z, r: .37 * tree.sx, wooded: !tree.street });
+  for (const tree of trees) put({ x: tree.x, z: tree.z, r: .37 * tree.sx, wooded: !tree.street, tree });
   for (const shrub of bushes) put(shrub);
   for (const t of trees) {
     if (t.street || t.kind === 'cherry' || t.y > params.treeline[0] || ctx.inStation(t.x, t.z)) continue;
@@ -684,13 +830,14 @@ function pockets(ctx, trees, bushes, params, seed, shadeVolumes = []) {
       const stone = settle(ctx, x, z, start + .94 * rng(), width, 1.08 + .47 * rng(), .77 * width);
       patch.rock.push({ matrix: stone, tint: 1.02 + .21 * rng() });
       middle.scale(vec(1, .61, 1));
+      banks.set(t, patch);
       const shadow = stone.clone().scale(vec(1.49, 1, 1.49));
       shadow.elements[13] += .028;
       patch.contact.push({ matrix: shadow });
     }
     patches.push(patch);
   }
-  sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes);
+  sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks);
   return patches;
 }
 
