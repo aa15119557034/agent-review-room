@@ -78,7 +78,9 @@ function outcrop(rubble) {
 function weatheredStone(rubble, detail = true) {
   const source = outcrop(rubble), stone = surface();
   const { position, color } = source.attributes;
-  const n = detail ? (rubble ? 3 : 9) : 2, rng = rngFrom(651);
+  // Sample the same relief and tuft anchors at both distances. The
+  // distant mesh connects every third vertex of the nine-step grid.
+  const n = rubble ? 3 : 9, stride = detail ? 1 : 3, rng = rngFrom(651);
   const mossLight = [.177, .291, .065];
   // Break the moss line with little tufts attached to the displaced ledge.
   function tuft(origin, size) {
@@ -90,6 +92,8 @@ function weatheredStone(rubble, detail = true) {
       const a = [centre.clone().sub(edge), dark], b = [centre.clone().add(edge), dark];
       const leaf = [centre.clone().addScaledVector(offset, 1.14).setY(origin.y + size * (.37 + .49 * rng())),
         mix(mossLight, tip, rng())];
+      // Keep the first two blades without changing the next tuft's seed.
+      if (!detail && i >= 2) continue;
       stone.triangle(a, b, leaf);
       stone.triangle(b, a, leaf);
     }
@@ -111,12 +115,14 @@ function weatheredStone(rubble, detail = true) {
         const moss = rubble ? 0 : THREE.MathUtils.smoothstep(p.y + grit * .104 + stain * .33, .64, .84);
         const tint = sample(colours, j / n, k / n).multiplyScalar(1 + grit * .18 + stain * .13 - split * .62);
         p.multiplyScalar(1 + .002 * grit + .013 * stain - .009 * split + .009 * moss);
-        row.push([p, mix(tint.toArray(), [.08 + grit * .036, .149 + .069 * grit, .049], moss * .96)]);
-        if (detail && moss > .63 && j && k && j + k < n && rng() < .19) tuft(p, .048 + .087 * rng());
+        if (moss > .63 && j && k && j + k < n && rng() < .19) tuft(p, .048 + .087 * rng());
+        if (j % stride === 0 && k % stride === 0)
+          row.push([p, mix(tint.toArray(), [.08 + grit * .036, .149 + .069 * grit, .049], moss * .96)]);
       }
+      if (!row.length) continue;
       rows.push(row);
       if (!j) continue;
-      const prev = rows[j - 1];
+      const prev = rows.at(-2);
       for (let k = 0; k < row.length; k++) {
         stone.triangle(prev[k], row[k], prev[k + 1]);
         if (k + 1 < row.length) stone.triangle(prev[k + 1], row[k], row[k + 1]);
@@ -142,11 +148,6 @@ function bracken(detail = false) {
     for (let j = 0; j < 5; j++) {
       const t = j * .2, w = [.03, .141, .14, .105, .061][j];
       const a = point(t, 0), b = point(t + .2, 0);
-      if (!detail) {
-        fern.triangle(a, point(t + .19, w), b);
-        fern.triangle(a, b, point(t + .17, -w));
-        continue;
-      }
       const edge = point(t + .1, .016);
       fern.triangle(a, edge, b);
       fern.triangle(a, b, point(t + .1, -.016));
@@ -155,7 +156,7 @@ function bracken(detail = false) {
           const u = t + k * .089;
           const [stem, colour] = point(u, 0);
           const [tip] = point(u + .11, sign * w * (k ? .78 : 1));
-          foldedLeaf(fern, stem, tip.sub(stem), .024 + .057 * w, colour);
+          foldedLeaf(fern, stem, tip.sub(stem), .024 + .057 * w, colour, detail);
         }
       }
     }
@@ -196,7 +197,7 @@ function twig(mesh, start, end, width, taper) {
   }
 }
 
-function foldedLeaf(mesh, start, offset, width, colour) {
+function foldedLeaf(mesh, start, offset, width, colour, detail = true) {
   const axis = vec(-offset.z, .1 * offset.x, offset.x).setLength(width);
   const shade = colour.map(c => c * .39);
   const light = mix(colour, [.24, .43, .117], .14);
@@ -212,6 +213,14 @@ function foldedLeaf(mesh, start, offset, width, colour) {
     };
     return [edge(-1), rib, edge(1)];
   };
+  if (!detail) {
+    // Preserve both tips and the wide point of the same blade.
+    const [left, , right] = row(.46, .86);
+    const a = [start, shade], b = [start.clone().add(offset), light];
+    mesh.triangle(a, right, b);
+    mesh.triangle(a, b, left);
+    return;
+  }
   const rows = [row(.21, .57), row(.46, .86), row(.73, .59), row(.87, .29)];
   for (const [a, b] of [[0, 1], [1, 2]]) {
     mesh.triangle([start, shade], rows[0][b], rows[0][a]);
@@ -226,7 +235,7 @@ function foldedLeaf(mesh, start, offset, width, colour) {
 
 function undergrowth(detail = false) {
   const shrub = surface(), rng = rngFrom(315);
-  const foliage = detail ? foldedLeaf : leaf;
+  const foliage = (start, direction, width, colour) => foldedLeaf(shrub, start, direction, width, colour, detail);
   const hidden = [.019, .074, .066], outer = [.135, .33, .113];
   // Dense inner leaves form a low cool core below the individual shoots.
   for (let j = 0; j < 3; ++j) {
@@ -236,18 +245,16 @@ function undergrowth(detail = false) {
     const rim = Array.from({ length: 7 }, (_, i) => {
       const angle = i * TAU / 7 + j;
       const point = ring(angle).multiplyScalar(.47 + .13 * Math.sin(i * 4.1 + j));
-      if (detail) {
-        point.multiplyScalar(.47);
-        for (let k = 0; k < 3; k++) {
-          const start = centre.clone().addScaledVector(point, .22).setY(centre.y + .086 - k * .104);
-          const shoot = ring(angle + (k - 1) * .43).multiplyScalar(.31 + .024 * k);
-          shoot.y = .091 - .118 * k + .054 * Math.cos(i * 2.71 + j);
-          const tone = mix(hidden, outer, (.42 - .15 * k) * (.72 + .13 * j));
-          foldedLeaf(shrub, start, shoot, .068, tone);
-          const bud = start.clone().addScaledVector(shoot, .35);
-          const spur = ring(angle + (k % 2 ? -.82 : .82)).multiplyScalar(.19).setY(.046 - .064 * k);
-          foldedLeaf(shrub, bud, spur, .041, tone);
-        }
+      point.multiplyScalar(.47);
+      for (let k = 0; k < 3; k++) {
+        const start = centre.clone().addScaledVector(point, .22).setY(centre.y + .086 - k * .104);
+        const shoot = ring(angle + (k - 1) * .43).multiplyScalar(.31 + .024 * k);
+        shoot.y = .091 - .118 * k + .054 * Math.cos(i * 2.71 + j);
+        const tone = mix(hidden, outer, (.42 - .15 * k) * (.72 + .13 * j));
+        foliage(start, shoot, .068, tone);
+        const bud = start.clone().addScaledVector(shoot, .35);
+        const spur = ring(angle + (k % 2 ? -.82 : .82)).multiplyScalar(.19).setY(.046 - .064 * k);
+        foliage(bud, spur, .041, tone);
       }
       return [point.setY(.085 * Math.sin(i * 3.6 + j)).add(centre), mix(hidden, outer, .09 + .09 * j)];
     });
@@ -271,7 +278,7 @@ function undergrowth(detail = false) {
       for (const sign of [-1, 1]) {
         const tip = out.clone().multiplyScalar(.16 + .12 * rng())
           .addScaledVector(side, sign * (.10 + .09 * rng())).setY(.14 * t - .1 * rng());
-        foliage(shrub, bud, tip, .056 + .037 * rng(), mix(hidden, outer, (.21 + .095 * i) * (.22 + .78 * t)));
+        foliage(bud, tip, .056 + .037 * rng(), mix(hidden, outer, (.21 + .095 * i) * (.22 + .78 * t)));
       }
     }
   }
@@ -1095,7 +1102,11 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
       const d2 = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
       const visible = d2 < reach * reach;
       const detail = d2 < (p.detail ? 18 : 14) ** 2;
-      changed ||= p.near !== visible || p.detail !== detail;
+      // Broad rock faces still show their relief beyond the fine plants.
+      // Keep them in a separate band so both layers don't change at once.
+      const stone = p.rock > 0 && d2 < (p.stone ? 32 : 26) ** 2;
+      changed ||= p.near !== visible || p.detail !== detail || p.stone !== stone;
+      p.stone = stone;
       p.detail = detail;
       p.near = visible;
     }
@@ -1104,7 +1115,7 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
       let read = 0, write = 0;
       for (const p of patches) {
         const n = p[key];
-        if (n && p.near && (!split || detail === p.detail)) {
+        if (n && p.near && (!split || detail === (key === 'rock' ? p.stone : p.detail))) {
           mesh.instanceMatrix.array.set(matrices.subarray(read * 16, (read + n) * 16), write * 16);
           mesh.instanceColor.array.set(colours.subarray(read * 3, (read + n) * 3), write * 3);
           write += n;

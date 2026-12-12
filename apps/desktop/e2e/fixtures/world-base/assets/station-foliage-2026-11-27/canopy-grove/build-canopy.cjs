@@ -204,9 +204,63 @@ function wood(tree, far, bake) {
   return mesh;
 }
 
+// Fit two staggered rings to the actual main mass and its three shoulders.
+// Weight exposed samples along each ring direction. A radial component keeps
+// neighbouring support points separate when a large shoulder spans a sector.
+function distantLobe(out, shell, centre, r, h, phase) {
+  const scale = vec(r, h, .9 * r);
+  const samples = Array.from({ length: shell.positions.length / 3 }, (_, k) => ({
+    p: vec().fromArray(shell.positions, 3 * k).sub(centre).divide(scale),
+    n: vec().fromArray(shell.normals, 3 * k),
+    c: vec().fromArray(shell.colours, 4 * k).multiplyScalar(1 / 255),
+  }));
+  function sample(dir) {
+    const point = vec(), normal = vec(), colour = vec();
+    let total = 0;
+    for (const { p, n, c } of samples) {
+      const along = dir.dot(p);
+      const weight = Math.exp(8 * (along - .64 * (p.lengthSq() - along * along)));
+      point.addScaledVector(p, weight);
+      normal.addScaledVector(n, weight);
+      colour.addScaledVector(c, weight);
+      total += weight;
+    }
+    point.divideScalar(total).multiplyScalar(1.3).lerp(dir, 0.25).multiply(scale).add(centre);
+    normal.normalize().lerp(dir, 0.3).normalize();
+    return out.add(point, normal, colour.divideScalar(total).toArray());
+  }
+  // Stagger a triangular base against a five-point shoulder and a single peak.
+  const start = out.positions.length / 3;
+  for (let i = 0; i < 3; ++i) sample(circle(phase + tau * i / 3).setY(-.86).normalize());
+  for (let i = 0; i < 5; ++i) sample(circle(phase + tau * (i + .5) / 5).setY(.42).normalize());
+  const top = sample(up);
+  out.positions[3 * top + 1] = centre.y + h;
+  const faces = [0,1,2, 0,3,1, 0,2,7, 0,7,3, 1,5,2, 1,3,4, 1,4,5,
+    2,5,6, 2,6,7, 3,8,4, 3,7,8, 4,8,5, 5,8,6, 6,8,7];
+  for (const i of faces) out.indices.push(start + i);
+  // Match outer support from each near surface direction. The active vertices
+  // share the correction at a corner instead of lifting a whole ring.
+  const dirs = samples.map(({ p }) => p.clone().normalize());
+  const support = dirs.map(d => Math.max(...samples.map(v => d.dot(v.p))));
+  const hull = Array.from({ length: 9 }, (_, i) =>
+    vec().fromArray(out.positions, (start + i) * 3).sub(centre).divide(scale));
+  for (let iter = 0; iter < 4; iter++) {
+    const shifts = hull.map(() => vec()), hits = hull.map(() => 0);
+    dirs.forEach((d, j) => {
+      const k = hull.reduce((k, p, i) => d.dot(p) > d.dot(hull[k]) ? i : k, 0);
+      shifts[k].addScaledVector(d, support[j] - d.dot(hull[k]));
+      hits[k]++;
+    });
+    hull.forEach((p, i) => { if (hits[i]) p.addScaledVector(shifts[i], 1 / hits[i]); });
+  }
+  hull.forEach((p, i) => p.multiply(vec(1, 1.12, 1)).multiply(scale).add(centre).toArray(out.positions, (start + i) * 3));
+  out.positions[3 * top + 1] = centre.y + h;
+}
+
 function foliage(tree, far, bake) {
-  const mesh = part();
+  const leaves = part();
   function cluster([x, y, z, r, h], index) {
+    const mesh = far ? part() : leaves;
     const rng = seed(index * 31281 + (tree.seed ?? 4217));
     const phase = rng() * tau, centre = vec(x, y, z), warmth = rng();
     const tilt = circle(phase).multiplyScalar(.23 + .15 * rng());
@@ -245,31 +299,13 @@ function foliage(tree, far, bake) {
       }
       return rim;
     }
-    if (far) {
-      // Offset the lower and upper shoulders to soften the silhouette at
-      // grazing angles. The lower rim has a broad, shaded underside.
-      const start = mesh.positions.length / 3;
-      for (let j = 0; j < 2; ++j) {
-        for (let i = 0; i < 4; ++i) {
-          const d = circle(phase + i * tau / 4 + .72 * j);
-          const p = centre.clone().addScaledVector(vec(d.x, 0, .9 * d.z), r * (1.08 - .045 * j));
-          p.y += h * ((j ? .44 : -.69) + tilt.dot(d) + (rng() - .5) * .48);
-          vertex(p, d.setY(j ? .66 : -.88).normalize());
-        }
-      }
-      const top = vertex(centre.clone().setY(y + h), up.clone());
-      mesh.bridge(start, start + 4, 4);
-      mesh.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
-      for (let i = 0; i < 4; ++i)
-        mesh.indices.push(top, start + 4 + (i + 1) % 4, start + 4 + i);
-      return;
-    }
     const rim = lobe(centre, r, h, 8, false);
     for (const i of [0, 3, 5]) {
       const shoulder = rim[i].p.clone().lerp(centre, .24);
       shoulder.y += h * (rng() * .92 - .54);
       lobe(shoulder, r * (.32 + .24 * rng()), h * (.41 + .34 * rng()), 5, true);
     }
+    if (far) return distantLobe(leaves, mesh, centre, r, h, phase);
     // A pair of curved, back-to-back strips carries a pinnate branch. UV.x
     // above 1 identifies the strips; the solid masses have zero UVs.
     for (let i = 0; i < rim.length; ++i) {
@@ -299,7 +335,7 @@ function foliage(tree, far, bake) {
     }
   }
   [...tree.forks.flatMap(([, a, b]) => [a, b]), tree.leader].forEach(cluster);
-  return mesh;
+  return leaves;
 }
 
 // Oblique projections stretch the paint into long streaks under the canopy.
@@ -396,6 +432,6 @@ for (const [name, tree] of Object.entries(trees)) {
         p[i + 2] *= scale;
       }
     }
-    writeModel(`canopy-${name}${far ? '-far' : ''}.glb`, wood(tree, far, bake), far ? leaves : unwrapCrown(leaves));
+    writeModel(`canopy-${name}${far ? '-far' : ''}.glb`, wood(tree, far, bake), unwrapCrown(leaves));
   }
 }

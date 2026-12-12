@@ -112,6 +112,31 @@ async function main() {
     assert.equal(group.children.length, grove.drawCalls);
     let faces = 0;
     for (const mesh of group.children) faces += checkGeometry(mesh, T.Vector3);
+    // Coarse leaf tips and rims must be actual fine-mesh corners. Compare against the best of eight views in 67946cda.
+    for (const [kind, previous] of [['fern', .421], ['shrub', .805], ['rock', .986]]) {
+      const name = 'vegetation-grove-' + kind;
+      function anchors(suffix) {
+        const { attributes: { position, color }, index } = group.getObjectByName(name + suffix).geometry;
+        const corners = new Set(), faces = new Set(), blades = new Set();
+        for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+          const tri = [i, i + 1, i + 2].map(j => {
+            const k = index ? index.getX(j) : j;
+            return [position, color].flatMap(a => [a.getX(k), a.getY(k), a.getZ(k)]).join(',');
+          });
+          for (const v of tri) corners.add(v);
+          if (kind !== 'rock') continue;
+          const first = tri.indexOf([...tri].sort()[0]); // Only the moss blades have a reverse face.
+          const [a, b, c] = tri.slice(first).concat(tri.slice(0, first));
+          if (faces.has([a, c, b].join(';'))) blades.add(tri.sort().join(';'));
+          faces.add([a, b, c].join(';'));
+        }
+        return { corners, blades };
+      }
+      const far = anchors(''), near = anchors('-near');
+      assert(far.corners.size < near.corners.size && far.corners.isSubsetOf(near.corners), name + ' displaced or recoloured anchors');
+      if (kind === 'rock') assert(far.blades.size && far.blades.isSubsetOf(near.blades), 'missing or displaced moss blades');
+      checkOverlap(group, kind, .18, previous);
+    }
     // In 222d1a7a, even the best of the eight views reached only .750
     // and .650. The former solid crowns must fail this comparison.
     checkOverlap(group, 'side', .18, .750);
