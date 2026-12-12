@@ -2,13 +2,15 @@
 
 // Usage: <electron> scripts/check-landscape.cjs <fixture dir> <output dir> [evening,afternoon,night,walk,walk20,w1,lawn]
 // Optional walk20 starts a new world and follows the street past the first visible island grass.
+// Append prewarm-on or prewarm-off to a single walk20, w1 or lawn run to time cold entry.
 // Run once per revision. Screenshots use the benchmark clock. Walking uses real frames.
 const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
-const [fixture, destination, modes = 'evening,afternoon,night,walk'] = process.argv.slice(2);
+const [fixture, destination, modes = 'evening,afternoon,night,walk', trial] = process.argv.slice(2);
+if (trial && !['walk20', 'w1', 'lawn'].includes(modes)) throw Error('One cold route per fresh profile');
 if (!fixture || !destination) throw Error('Expected a fixture directory and a new output directory');
 const root = path.resolve(fixture), out = path.resolve(destination);
 const { createStaticServer } = require(path.join(root, 'scripts/baseline.cjs'));
@@ -83,7 +85,7 @@ async function capture(view) {
     calls, triangles, png: renderer.domElement.toDataURL('image/png').split(',')[1] };
 }
 
-async function walk({ view, extended }) {
+async function walk({ view, extended, measure }) {
   const { startWalking, walker, renderer } = window.worldBase;
   startWalking();
   walker.setView(view);
@@ -91,6 +93,8 @@ async function walk({ view, extended }) {
   const start = walker.worldPosition.toArray(), intervals = [];
   const duration = extended ? 20000 : 4400;
   const programs = renderer.info.programs.length, firstUse = [];
+  const northZ = [];
+  let firstGrass = null;
   let previous = programs;
   let begin, last;
   const key = event => window.dispatchEvent(new KeyboardEvent(event, { code: 'KeyW' }));
@@ -100,6 +104,11 @@ async function walk({ view, extended }) {
       function frame(now) {
         if (begin === undefined) begin = now;
         if (last !== undefined) intervals.push(now - last);
+        if (measure) {
+          northZ.push(walker.worldPosition.z);
+          const blades = window.worldBase.island.meadow.stats.blades;
+          if (!firstGrass && blades > 0) firstGrass = { frame: intervals.length, position: walker.worldPosition.toArray(), blades };
+        }
         last = now;
         if (extended && renderer.info.programs.length !== previous) {
           previous = renderer.info.programs.length;
@@ -118,7 +127,8 @@ async function walk({ view, extended }) {
   if (extended && start[2] - end[2] < 52) throw Error('Walk did not reach the north grass boundary');
   if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 10) throw Error('Walk did not advance 10 metres');
   return { view, start, end, ...(extended ? { programs, firstUse } : {}), fps: 1000 * sorted.length / (last - begin),
-    p95: sorted[Math.ceil(sorted.length * 0.95) - 1], max: sorted.at(-1), intervals };
+    p95: sorted[Math.ceil(sorted.length * 0.95) - 1], max: sorted.at(-1), intervals,
+    ...(measure ? { firstGrass, northZ } : {}) };
 }
 
 // Exercise a cold first turn towards the W1 shop or cross the lawn update
@@ -214,10 +224,11 @@ async function inspect(url, mode) {
   requests.onCompleted(filter, e => { if (e.statusCode >= 400) errors.push(e.statusCode + ' ' + e.url); });
   requests.onErrorOccurred(filter, e => errors.push(e.error + ' ' + e.url));
   async function check() {
-    const state = await call(() => ({
-      ready: !!window.worldBase?.ready, errors: window.worldBase?.errors ?? [],
+    const state = await call(measure => ({
+      ready: !!window.worldBase?.ready && (!measure || !!window.worldBase.entry?.interactiveMs),
+      errors: window.worldBase?.errors ?? [],
       gl: window.worldBase?.renderer?.getContext().getError(),
-    }));
+    }), !!trial);
     if (state.gl || errors.length || state.errors.length) throw Error(JSON.stringify({ ...state, errors, world: state.errors }));
     return state.ready;
   }
@@ -232,10 +243,12 @@ async function inspect(url, mode) {
     // walks report wall time, measured in Electron's main process.
     const readyMs = performance.now() - started;
     const meta = await call(prepare);
+    if (trial) meta.entry = await call(() => window.worldBase.entry);
     if (live) {
       meta.readyMs = readyMs;
       meta.stages = await call(() => window.worldBase.stages);
-      console.log('Navigation to first ready frame (200 ms polling):', readyMs, 'ms, decal rays:', meta.decalRays);
+      console.log(trial ? 'Navigation to observed input response:' : 'Navigation to first ready frame (200 ms polling):',
+        readyMs, 'ms, decal rays:', meta.decalRays);
     }
     console.log(mode, meta.gpu, meta.decals);
     save(mode + '-meta', meta);
@@ -244,6 +257,7 @@ async function inspect(url, mode) {
       const trace = await call(stationRoute, { shop, photos: false });
       await check();
       save(mode + '-walk', trace);
+      if (trial === 'prewarm-off') return;
       const photos = await call(stationRoute, { shop, photos: true });
       await check();
       for (const { id, png } of photos) fs.writeFileSync(path.join(out, mode + '-' + id + '.png'), Buffer.from(png, 'base64'));
@@ -252,8 +266,8 @@ async function inspect(url, mode) {
     }
     const rows = [];
     if (live) {
-      for (const view of ['first', 'third']) {
-        const row = await call(walk, { view, extended: mode === 'walk20' });
+      for (const view of trial === 'prewarm-off' ? ['first'] : ['first', 'third']) {
+        const row = await call(walk, { view, extended: mode === 'walk20', measure: !!trial });
         await check();
         console.log(view, row.fps, row.p95, row.max);
         rows.push(row);
@@ -277,6 +291,7 @@ async function inspect(url, mode) {
 async function run() {
   await app.whenReady();
   const server = createStaticServer(root);
+  if (trial) require('./measure-landscape-entry.cjs')(server, root, trial);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   try {
