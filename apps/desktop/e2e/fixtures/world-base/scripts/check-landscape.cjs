@@ -1,6 +1,7 @@
 'use strict';
 
-// Usage: <electron> scripts/check-landscape.cjs <fixture dir> <output dir> [evening,afternoon,night,walk]
+// Usage: <electron> scripts/check-landscape.cjs <fixture dir> <output dir> [evening,afternoon,night,walk,walk20]
+// Optional walk20 starts a new world and follows the street past the first visible island grass.
 // Run once per revision. Screenshots use the benchmark clock. Walking uses real frames.
 const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs');
@@ -80,12 +81,15 @@ async function capture(view) {
     calls, triangles, png: renderer.domElement.toDataURL('image/png').split(',')[1] };
 }
 
-async function walk(view) {
-  const { startWalking, walker } = window.worldBase;
+async function walk({ view, extended }) {
+  const { startWalking, walker, renderer } = window.worldBase;
   startWalking();
   walker.setView(view);
   await window.framesForReview(75);
   const start = walker.worldPosition.toArray(), intervals = [];
+  const duration = extended ? 20000 : 4400;
+  const programs = renderer.info.programs.length, firstUse = [];
+  let previous = programs;
   let begin, last;
   const key = event => window.dispatchEvent(new KeyboardEvent(event, { code: 'KeyW' }));
   key('keydown');
@@ -95,7 +99,11 @@ async function walk(view) {
         if (begin === undefined) begin = now;
         if (last !== undefined) intervals.push(now - last);
         last = now;
-        if (now - begin < 4400) requestAnimationFrame(frame);
+        if (extended && renderer.info.programs.length !== previous) {
+          previous = renderer.info.programs.length;
+          firstUse.push({ frame: intervals.length, position: walker.worldPosition.toArray(), programs: previous });
+        }
+        if (now - begin < duration) requestAnimationFrame(frame);
         else resolve();
       }
       requestAnimationFrame(frame);
@@ -105,13 +113,14 @@ async function walk(view) {
   }
   const sorted = [...intervals].sort((a, b) => a - b);
   const end = walker.worldPosition.toArray();
+  if (extended && start[2] - end[2] < 52) throw Error('Walk did not reach the north grass boundary');
   if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 10) throw Error('Walk did not advance 10 metres');
-  return { view, start, end, fps: 1000 * sorted.length / (last - begin),
+  return { view, start, end, ...(extended ? { programs, firstUse } : {}), fps: 1000 * sorted.length / (last - begin),
     p95: sorted[Math.ceil(sorted.length * 0.95) - 1], max: sorted.at(-1), intervals };
 }
 
 async function inspect(url, mode) {
-  const live = mode === 'walk';
+  const live = mode === 'walk' || mode === 'walk20';
   if (!live && !Object.hasOwn(filters, mode)) throw Error('Unknown mode ' + mode);
   const win = new BrowserWindow({
     width: 1440, height: 900, useContentSize: true, show: false,
@@ -144,7 +153,7 @@ async function inspect(url, mode) {
     const rows = [];
     if (live) {
       for (const view of ['first', 'third']) {
-        const row = await call(walk, view);
+        const row = await call(walk, { view, extended: mode === 'walk20' });
         await check();
         console.log(view, row.fps, row.p95, row.max);
         rows.push(row);
@@ -158,7 +167,7 @@ async function inspect(url, mode) {
         rows.push(record);
       }
     }
-    save(live ? 'walking' : mode + '-shots', rows);
+    save(live ? (mode === 'walk20' ? 'walking-20s' : 'walking') : mode + '-shots', rows);
     console.log(mode, rows.length, 'records, no renderer or asset errors');
   } finally {
     win.destroy();

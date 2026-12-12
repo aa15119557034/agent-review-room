@@ -400,6 +400,21 @@ async function init() {
       ...createReflControl(station.zones.uniforms) };
     console.info(`[world-base] street zone cubes: ${zonesBake.zones.length} zones x 6 faces @ ${zonesBake.res}px baked in ${zonesBake.ms} ms`);
   }
+  // No island grass is visible at spawn. Its pooled meshes are normally created
+  // only when a cell enters view, causing a first-use compile on the north walk.
+  // All painted grass shells share the same program. Prime one real pool entry
+  // with the pipeline's linear target, without drawing it or changing visibility.
+  if (island.meadow.sward) {
+    stage('正在准备草地材质…');
+    const grass = island.meadow.shells.find(shell => shell.kind === 'grass');
+    const target = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(look.pipeline.sceneRT);
+      await renderer.compileAsync(grass.mesh(0), camera, scene);
+    } finally {
+      renderer.setRenderTarget(target);
+    }
+  }
   stage('场景已就绪');
   document.querySelector('#loading').hidden = true;
   let last = performance.now(), sampleStart = last, samples = 0;
