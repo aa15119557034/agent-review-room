@@ -136,7 +136,7 @@ export class River {
       [[0, 2, -0.26], [2, 14, 0]],
       [[0, 14, 0]],
       [[0, 11, 0], [11, 14, 0.68]],
-      [[0, 4, 1.08], [4, 11, 0.43], [11, 14, -0.09]],
+      [[0, 6, 1.35], [6, 11, 0.33], [11, 14, -0.12]],
     ];
     // Shorter intervals near the pool resolve the acceleration of the fall.
     const FR = 152;
@@ -176,8 +176,10 @@ export class River {
             // of each central seam use the same bank coordinate and drift.
             const joined = curtain ? THREE.MathUtils.smoothstep(k, 0.54, 0.78) : 0;
             if (curtain) {
+              // The bank-side fold turns back under the middle jet. Leave
+              // the two outermost lobes free to break away from that fold.
               const depth = 1.24 - 0.057 * bank * bank + 0.48 * Math.sin(bank * 2.87 + 0.8)
-                + 0.22 * Math.sin(5.35 * bank + 2.1);
+                + 0.22 * Math.sin(5.35 * bank + 2.1) - 1.06 * THREE.MathUtils.smoothstep(bank, 2.35, 3.33);
               lane = THREE.MathUtils.lerp(lane, 2.17 * bank - 0.04, joined);
               distance = THREE.MathUtils.lerp(distance, k * (reach + depth), joined);
             }

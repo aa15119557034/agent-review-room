@@ -60,6 +60,43 @@ function outcrop(rubble) {
   return stone.geometry();
 }
 
+// Split the same facets for the close mesh. Evaluate relief at the shared
+// position, so chips and seams meet even across differently oriented faces.
+function weatheredStone(rubble) {
+  const source = outcrop(rubble), stone = surface();
+  const { position, color } = source.attributes;
+  const n = rubble ? 2 : 5;
+  for (let i = 0; i < position.count; i += 3) {
+    const points = [0, 1, 2].map(k => vec().fromBufferAttribute(position, i + k));
+    const colours = [0, 1, 2].map(k => vec().fromBufferAttribute(color, i + k));
+    const sample = (arr, a, b) => arr[0].clone().multiplyScalar(1 - a - b)
+      .addScaledVector(arr[1], a).addScaledVector(arr[2], b);
+    const rows = [];
+    for (let j = 0; j <= n; ++j) {
+      const row = [];
+      for (let k = 0; k <= n - j; ++k) {
+        const p = sample(points, j / n, k / n);
+        const grit = Math.sin(32 * p.x + 19 * p.y) * Math.cos(29 * p.z - 37 * p.y);
+        const layer = p.y + .18 * p.x - .12 * p.z + .035 * Math.sin(13 * p.x + p.z);
+        const split = Math.max(0, 1 - Math.abs(layer - .47) * 14);
+        const moss = rubble ? 0 : THREE.MathUtils.smoothstep(p.y + grit * .19, .53, .87);
+        const tint = sample(colours, j / n, k / n).multiplyScalar(1 + grit * .19 - split * .56);
+        p.multiplyScalar(1 + .022 * grit - .047 * split + .027 * moss);
+        row.push([p, mix(tint.toArray(), [.068, .149 + .052 * grit, .059], moss * .84)]);
+      }
+      rows.push(row);
+      if (!j) continue;
+      const prev = rows[j - 1];
+      for (let k = 0; k < row.length; k++) {
+        stone.triangle(prev[k], row[k], prev[k + 1]);
+        if (k + 1 < row.length) stone.triangle(prev[k + 1], row[k], row[k + 1]);
+      }
+    }
+  }
+  source.dispose();
+  return stone.geometry();
+}
+
 function bracken() {
   const fern = surface(), rng = rngFrom(961);
   const deep = [.025, .094, .053], sun = [.39, .74, .112];
@@ -115,8 +152,37 @@ function twig(mesh, start, end, width, taper) {
   }
 }
 
-function undergrowth() {
+function foldedLeaf(mesh, start, offset, width, colour) {
+  const axis = vec(-offset.z, .1 * offset.x, offset.x).setLength(width);
+  const shade = colour.map(c => c * .39);
+  const light = mix(colour, [.24, .43, .117], .14);
+  const row = (t, w) => {
+    const centre = start.clone().addScaledVector(offset, t);
+    centre.y += width * Math.sin(t * Math.PI) * .62;
+    const base = mix(shade, light, Math.sqrt(t));
+    const rib = [centre, base.map(c => c * 1.18)];
+    const edge = sign => {
+      const p = centre.clone().addScaledVector(axis, w * sign);
+      p.y -= width * w * (.27 + .16 * sign * Math.cos(4 * t));
+      return [p, base.map(c => c * (.84 + .11 * sign))];
+    };
+    return [edge(-1), rib, edge(1)];
+  };
+  const rows = [row(.21, .57), row(.46, .86), row(.73, .59), row(.87, .29)];
+  for (const [a, b] of [[0, 1], [1, 2]]) {
+    mesh.triangle([start, shade], rows[0][b], rows[0][a]);
+    for (let i = 1; i < rows.length; ++i) {
+      const p = rows[i - 1], q = rows[i];
+      mesh.triangle(p[a], p[b], q[a]);
+      mesh.triangle(q[a], p[b], q[b]);
+    }
+    mesh.triangle(rows.at(-1)[a], rows.at(-1)[b], [start.clone().add(offset), light]);
+  }
+}
+
+function undergrowth(detail = false) {
   const shrub = surface(), rng = rngFrom(315);
+  const foliage = detail ? foldedLeaf : leaf;
   const hidden = [.019, .074, .066], outer = [.135, .33, .113];
   // Dense inner leaves form a low cool core below the individual shoots.
   for (let j = 0; j < 3; ++j) {
@@ -124,7 +190,17 @@ function undergrowth() {
     const base = [centre.clone().setY(-.04), hidden];
     const tip = [centre.clone().add(vec(.07, .21, -.08)), mix(hidden, outer, .61)];
     const rim = Array.from({ length: 7 }, (_, i) => {
-      const point = ring(i * TAU / 7 + j).multiplyScalar(.47 + .13 * Math.sin(i * 4.1 + j));
+      const angle = i * TAU / 7 + j;
+      const point = ring(angle).multiplyScalar(.47 + .13 * Math.sin(i * 4.1 + j));
+      if (detail) {
+        point.multiplyScalar(.61);
+        for (let k = 0; k < 3; k++) {
+          const start = centre.clone().addScaledVector(point, .22).setY(centre.y + .086 - k * .104);
+          const shoot = ring(angle + (k - 1) * .43).multiplyScalar(.39 + .03 * k);
+          shoot.y = .091 - .118 * k + .054 * Math.cos(i * 2.71 + j);
+          foldedLeaf(shrub, start, shoot, .139, mix(hidden, outer, (.42 - .15 * k) * (.72 + .13 * j)));
+        }
+      }
       return [point.setY(.085 * Math.sin(i * 3.6 + j)).add(centre), mix(hidden, outer, .09 + .09 * j)];
     });
     rim.forEach((p, i) => {
@@ -147,7 +223,7 @@ function undergrowth() {
       for (const sign of [-1, 1]) {
         const tip = out.clone().multiplyScalar(.16 + .12 * rng())
           .addScaledVector(side, sign * (.10 + .09 * rng())).setY(.14 * t - .1 * rng());
-        leaf(shrub, bud, tip, .11 + .064 * rng(), mix(hidden, outer, (.21 + .095 * i) * (.22 + .78 * t)));
+        foliage(shrub, bud, tip, .11 + .064 * rng(), mix(hidden, outer, (.21 + .095 * i) * (.22 + .78 * t)));
       }
     }
   }
@@ -342,7 +418,7 @@ function pockets(ctx, trees, bushes, params, seed) {
   return patches;
 }
 
-// Six instanced draws for the island. Keep coherent patches together when
+// Six island draws and three near refinements. Keep coherent patches together when
 // compacting the nearby records, with no per-frame mesh creation or sorting.
 export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradientMap, aerial }) {
   const patches = pockets(ctx, trees, bushes, params, seed);
@@ -352,10 +428,10 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   const shade = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   const batches = [];
   let triangles = 0;
-  for (const [key, geometry, mat] of [
-    ['rock', outcrop(false), material], ['chip', outcrop(true), material],
+  for (const [key, geometry, mat, refined] of [
+    ['rock', outcrop(false), material, weatheredStone(false)], ['chip', outcrop(true), material, weatheredStone(true)],
     ['fern', bracken(), fronds], ['contact', contactPatch(), shade],
-    ['shrub', undergrowth(), fronds], ['limb', hangingBough(), fronds],
+    ['shrub', undergrowth(), fronds, undergrowth(true)], ['limb', hangingBough(), fronds],
   ]) {
     const items = patches.flatMap(p => p[key]);
     if (!items.length) continue;
@@ -364,8 +440,14 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
     const colours = mesh.instanceColor.array.slice(), matrices = mesh.instanceMatrix.array.slice();
     mesh.count = 0;
     for (const p of patches) p[key] = p[key].length;
-    batches.push({ mesh, key, colours, matrices });
+    batches.push({ mesh, key, colours, matrices, detail: false, split: !!refined });
     root.add(mesh);
+    if (refined) {
+      const close = makeBatch({ name: mesh.name + '-near', model: { geometry: refined }, material: mat, items });
+      close.count = 0;
+      batches.push({ mesh: close, key, colours, matrices, detail: true, split: true });
+      root.add(close);
+    }
   }
   const previous = vec(Infinity, 0, Infinity);
   function update(eye) {
@@ -374,16 +456,19 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
     previous.copy(eye);
     for (const p of patches) {
       const reach = p.near ? 78 : 70;
-      const visible = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 < reach * reach;
-      changed ||= p.near !== visible;
+      const d2 = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
+      const visible = d2 < reach * reach;
+      const detail = d2 < (p.detail ? 18 : 14) ** 2;
+      changed ||= p.near !== visible || p.detail !== detail;
+      p.detail = detail;
       p.near = visible;
     }
     if (!changed) return;
-    for (const { mesh, key, colours, matrices } of batches) {
+    for (const { mesh, key, colours, matrices, detail, split } of batches) {
       let read = 0, write = 0;
       for (const p of patches) {
         const n = p[key];
-        if (n && p.near) {
+        if (n && p.near && (!split || detail === p.detail)) {
           mesh.instanceMatrix.array.set(matrices.subarray(read * 16, (read + n) * 16), write * 16);
           mesh.instanceColor.array.set(colours.subarray(read * 3, (read + n) * 3), write * 3);
           write += n;

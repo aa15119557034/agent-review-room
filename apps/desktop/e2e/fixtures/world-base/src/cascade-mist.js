@@ -41,7 +41,7 @@ function impactFoam(island) {
   for (const [across, ahead, radius] of [
     [-8.7, 0.4, 0.93], [-6.45, 1.75, 1.45], [-4.4, 2.21, 1.32], [-3.0, 1.14, 1.35],
     [-0.4, 2.36, 1.89], [1.53, 2.07, 1.16], [3.89, 1.68, 1.64], [5.92, 1.12, 1.24],
-    [7.86, -0.25, 0.95],
+    [7.86, -0.25, 0.95], [8.28, -1.15, 0.83],
   ]) fans.push(across, ahead, radius, 2 + random());
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
@@ -73,9 +73,9 @@ void main(){
       float swell = sin(phase + uTime * 3.1 - u * 2.4);
       float curl = sin(3.14159 * v);
       float push = 0.5 - 0.5 * cos(phase + uTime * 3.1);
-      lane.x += ((1.05 + 0.46 * push) * u + 0.08 * swell + sign(lane.x) * push * curl * 0.62) * r;
-      lane.y += r * (1.5 * v - 0.60 - 0.43 * u*u + 0.15 * swell + 0.33 * curl + push * 0.42);
-      h = -0.17 + r * curl * (1.0 - u*u) * (1.13 - 0.45 * push + 0.21 * swell + 0.15 * pulse + 0.18 * fan);
+      lane.x += ((1.24 + 0.53 * push) * u + 0.08 * swell + sign(lane.x) * push * curl * 0.71) * r;
+      lane.y += r * (1.87 * v - 0.81 - 0.43 * u*u + 0.15 * swell + 0.37 * curl + push * 0.54);
+      h = -0.12 + r * curl * (1.0 - u*u) * (0.81 - 0.33 * push + 0.15 * swell + 0.13 * pulse + 0.13 * fan);
     } else if (aJet.w > 1.0) {
       float angle = (v - 0.50) * 3.14;
       float fold = sin(4.7 * u + phase + sin(uTime * 4.6 + phase) + v * 3.1);
@@ -83,9 +83,9 @@ void main(){
       lane += vec2(flight.y, -flight.x) * u * r;
       h = -0.17 + r * cos(angle) * (0.82 + 0.14 * pulse + 0.11 * fold) * (1.0 - u * u);
     } else {
-      lane += (v * (1.83 + 0.46 * pulse) - 0.53) * r * flight;
+      lane += (v * (1.98 + 0.46 * pulse) - 0.59) * r * flight;
       lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.38 * v);
-      h = -0.29 + 4.0 * v * (1.0 - v) * r * (0.46 + 0.25 * pulse + 1.19 * fan);
+      h = -0.23 + 4.0 * v * (1.0 - v) * r * (0.34 + 0.21 * pulse + 0.88 * fan);
     }
   } else {
     float speed = 4.7 + seed * 6.0;
@@ -123,13 +123,16 @@ void main(){
     float fringe = smoothstep(0.32, 0.82, abs(vSheet.x)) + smoothstep(0.51, 0.92, vSheet.y);
     if (vSeed > 2.0) {
       cover = smoothstep(0.24, 0.38, cell + 0.16 * rim - 0.11 * fringe);
-      white = smoothstep(0.36, 0.46, cell + 0.19 * rim + 0.07 * web - 0.08 * fringe);
+      float hollow = smoothstep(0.55, 0.87, vSheet.y + (cell - 0.5) * 0.39);
+      white = smoothstep(0.39, 0.48, cell + 0.19 * rim + 0.07 * web - 0.08 * fringe - 0.12 * hollow);
+      white *= 1.0 - 0.52 * hollow;
     } else if (vSeed > 1.0) {
       cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
       white = smoothstep(0.53, 0.69, cell + 0.13 * vWorld.y + 0.09 * web);
     } else {
       cover = smoothstep(0.35, 0.53, cell + 0.18 * web + rim * 0.08 - fringe * 0.17);
-      white = smoothstep(0.43, 0.55, cell + 0.09 * web + rim * 0.11);
+      white = smoothstep(0.43, 0.55, cell + 0.09 * web + rim * 0.11 - 0.07 * fringe);
+      white *= 0.68 + 0.32 * smoothstep(0.11, 0.53, vSheet.y + 0.27 * cell);
     }
   }
   if (cover < 0.42) discard;
