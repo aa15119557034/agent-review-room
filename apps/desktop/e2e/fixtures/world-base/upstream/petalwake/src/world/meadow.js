@@ -401,7 +401,9 @@ void main(){
   float accent = 0.0;
   float lift = 0.0;
   float natural = dens;
-  if (detail > 0.0 && splat.a > .55 && dens > .012) {
+  // Keep the cultivar fixed through the LOD hand-off. Outside the detail
+  // radius only a surviving native flower needs the swath lookup.
+  if ((detail > 0.0 || (dens >= .03 && r2.x <= dens * 1.08)) && splat.a > .55 && dens > .012) {
     vec4 swath = meadowSwath(xz);
     // Small knots inside the long swath. Preserve the native wildflowers
     // between them and strengthen only existing grass-covered habitat.
@@ -411,8 +413,8 @@ void main(){
     float openGrass = smoothstep(.55, .86, splat.a) * smoothstep(.012, .045, dens);
     dens += openGrass * (.048 * bloom + .34 * cluster) * (1.0 - smoothstep(.17, .55, dens));
     lift = detail * smoothstep(.27, .65, swath.b);
-    if (r2.y < .27 + .58 * cluster) {
-      accent = swath.g > .55 ? .94 : (swath.r < .39 ? .67 : .85);
+    if (r2.y < .39 + .50 * cluster) {
+      accent = swath.g > .62 ? .94 : (swath.r < .40 ? .67 : .85);
     }
   }
   #endif
@@ -450,23 +452,45 @@ void main(){
   species = clamp(species + (r2.y > 0.93 ? (r2.y - 0.965) * 9.0 : 0.0), 0.0, 1.0);
   #ifdef SWARD_ROOTS
   uSize *= mix(1.0, .76 + .28 * rnd.y, detail);
+  // Small, half-open flowers tucked among the blades. Occasional taller
+  // heads catch the sun. Retain the existing distant wash of colour.
+  float closeBloom = 1.0 - smoothstep(7.0, 34.0, d);
+  float maturity = smoothstep(.21, .93, r2.w);
+  uSize *= mix(1.0, .62 + .39 * maturity, closeBloom);
   #endif
   #endif
 
   vec3 petal = flowerPetal(species, rnd.z);
   #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
-  // Fade the gold and coral back to the distant field without changing the
-  // silhouette or switching petal count as the camera moves.
-  if (accent > 0.0) petal = mix(petal, flowerPetal(accent, rnd.z), .94 * detail);
+  // Use the local species for the cup, petal count, eye and stem together.
+  // Only the colour blends back to the terrain palette with distance.
+  if (accent > 0.0) {
+    petal = mix(petal, flowerPetal(accent, rnd.z), .94 * detail);
+  }
   #endif
   // species silhouettes
   vec4 shp = flowerShape(species);
   float count = shp.x, eye = shp.y;
   float eyeDark = (species >= SP4 && rnd.z < 0.66) ? 1.0 : 0.0;
+  #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
+  if (accent > 0.0) {
+    vec4 localShape = flowerShape(accent);
+    count = localShape.x;
+    eye = mix(eye, localShape.y, detail);
+    eyeDark = mix(eyeDark, (accent >= SP4 && rnd.z < .66) ? 1.0 : 0.0, detail);
+    shp.zw = mix(shp.zw, localShape.zw, detail);
+  }
+  #endif
   float headR = uSize * mix(0.052, 0.080, rnd.w) * shp.z;
   float stemH = mix(0.58, 1.04, rnd.x) * shp.w * (0.7 + 0.3 * splat.a);
   #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
+  // A few wider ray florets break up the long-petalled white drifts.
+  if (count > 10.0 && r2.z < .38) {
+    count = 8.0;
+    eye *= 1.0 - .28 * detail;
+  }
   stemH += (.045 * detail + .098 * lift) * (.7 + .45 * rnd.w);
+  stemH *= 1.0 + closeBloom * (.21 * maturity - .14);
   #endif
   #ifdef FLOWER_BED
   stemH *= mix(0.265, 0.365, smoothstep(0.62, 0.96, rnd.w));
@@ -524,8 +548,13 @@ void main(){
     // with distance a head stands in for a whole clump: it turns to face the eye, as a clump
     // seen from the side still shows its colour
     float facing = 0.16 + 0.50 * farK;
+    float cup = .34, rimSlope = .35;
     #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
-    facing += .13 * detail;
+    float nodding = (1.0 - maturity) * closeBloom;
+    hn = normalize(hn + l3 * (.48 * nodding) + vec3(-l3.z, 0.0, l3.x) * ((r2.y - .5) * .66 * closeBloom));
+    facing += .13 * detail - .16 * nodding;
+    cup += .19 * nodding - .11 * maturity * closeBloom;
+    rimSlope = cup + .01;
     #endif
     #ifdef FLOWER_BED
     facing += mix(0.16, 0.27, rnd.y);
@@ -534,8 +563,8 @@ void main(){
     vec3 tx = normalize(cross(hn, vec3(0.31, 0.2, 0.93)));
     vec3 ty = cross(hn, tx);
     float r = length(position.xy);
-    P = root + p2 * fade + (tx * position.x + ty * position.y) * headR * fade + hn * (r * r * headR * 0.34 * fade);
-    n = normalize(hn + (tx * position.x + ty * position.y) * -0.35);
+    P = root + p2 * fade + (tx * position.x + ty * position.y) * headR * fade + hn * (r * r * headR * cup * fade);
+    n = normalize(hn + (tx * position.x + ty * position.y) * -rimSlope);
     vDisc = vec3(position.xy, farK);
   }
   vWorld = P;
@@ -577,6 +606,9 @@ void main(){
   } else {
     float r = length(vDisc.xy);
     float a = atan(vDisc.y, vDisc.x);
+    #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
+    a += 6.2831853 * vInfo.y;
+    #endif
     float k = vShape.x;
     // distance from the petal's centre line (0) to the gap between petals (1)
     float pa = abs(fract(a * k / 6.2831853 + 0.5) - 0.5) * 2.0;

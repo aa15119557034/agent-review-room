@@ -257,10 +257,18 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
   const shut = !frost && (kind === 'std' || kind === 'big' || kind === 'mid') && r() < (S.shutterClosed ?? 0.08);
   if (!shut) {
     const privacy = frost && H.ctx.services.homeFittings;
-    const panel = privacy && !louver && (kind === 'slit' || cu > 0) ? 'int_film' : inter;
+    // Use the existing room selection and bay number. Adjacent living
+    // rooms can show a lit table, a bookcase or pulled curtains without
+    // advancing the building generator's random stream.
+    let panel = privacy && !louver && (kind === 'slit' || cu > 0) ? 'int_film' : inter;
+    if (pocket && role === 'balc' && S.apartmentFloor !== undefined && !frost) {
+      const living = ['int_room', 'int_curtain_pink', 'int_curtain_green', 'int_warm'];
+      panel = living[(S.bay + S.apartmentFloor * 2) % living.length];
+    }
     const tint = privacy ? (kind === 'high' ? '#a0b0b7' : '#9cb5c7') : '#ffffff';
     FF.box(M.atlas, tint, w - 0.04, h - 0.04, 0.01, cu, cy, 0.02 - pocket,
-      { uv: { rect: A.rects[panel], white: A.white }, skip: 'rltdb', contact: pocket ? [1, 1, 0.54] : null });
+      { uv: { rect: A.rects[panel], white: A.white }, skip: 'rltdb',
+        contact: pocket ? [1, 1, panel === 'int_warm' ? 0.92 : 0.54] : null });
   }
   // frame
   const fw = 0.055;

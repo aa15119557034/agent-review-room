@@ -43,11 +43,24 @@ def room(i, d):
     d.polygon([(0, 0), (256, 0), (205, 47), (23, 47)], fill=shadow)
     d.polygon([(205, 47), (256, 0), (256, 256), (205, 210)], fill=shadow)
     d.rectangle((14, 161, 240, 256), fill=shadow)
-    if i in (0, 2, 4, 7):
+    if i == 7:
+        # Desk and pinboard in a quieter room, with a shaded lamp.
+        d.rectangle((32, 48, 120, 123), fill=shadow)
+        for x, y, col in [(39, 60, '#ae865d'), (74, 72, '#adbaaa'), (53, 89, '#c2ab8b')]:
+            d.rectangle((x, y, x+31, y+25), fill=col)
+            d.ellipse((x+12, y+1, x+17, y+6), fill='#72433f')
+        d.line((170, 159, 189, 103, 155, 83), fill='#202d43', width=6)
+        d.polygon([(156, 76), (170, 89), (150, 111), (127, 87)], fill='#849f98')
+        d.line((128, 87, 150, 111), fill='#ffcc89', width=3)
+        d.rectangle((31, 157, 208, 167), fill='#9c7860')
+        for j in range(3):
+            x, y = 88 + (j % 2)*6, 151 - j*9
+            d.rectangle((x, y, x+48, y+6), fill=['#8a6267', '#e8c692', '#5b947e'][j])
+    elif i in (0, 2, 4):
         # Cupboards over a kitchen counter, with open shelves and enamelware.
         d.rectangle((31, 44, 208, 94), fill=shadow)
         for x in range(35, 208, 43):
-            d.rectangle((x, 45, x+39, 88), fill=wall if i == 7 else cloth)
+            d.rectangle((x, 45, x+39, 88), fill=cloth)
             d.line((x+27, 78, x+34, 78), fill=shadow, width=3)
         d.rectangle((40, 92, 202, 97), fill='#ffdfa2' if i == 2 else '#c8cec7')
         for x in [60, 73, 87, 158, 171, 191]:
@@ -55,19 +68,46 @@ def room(i, d):
             d.rectangle((x, y, x+9, 157), fill=['#e1ceaa', '#d7906c', '#385262'][x % 3])
             d.rectangle((x-1, y-4, x+10, y-1), fill=shadow)
         d.line((33, 159, 203, 159), fill='#d4b899', width=6)
-    elif i in (1, 3):
-        # Lit dining area. A framed coastal print sits behind the pendant.
+    elif i == 1:
+        # A cool reading nook. The sunlit edge of the picture frame and
+        # the side of the chair separate the furniture from the back wall.
+        d.rectangle((132, 79, 197, 145), fill='#553f4a')
         d.rectangle((126, 74, 192, 140), fill=shadow)
         d.rectangle((131, 79, 187, 135), fill='#c2d8d8')
         d.ellipse((163, 84, 180, 101), fill='#fff2ce')
         d.polygon([(131, 120), (147, 103), (171, 121), (187, 111), (187, 135), (131, 135)], fill='#527578')
         d.line((131, 127, 187, 127), fill='#96b3b1', width=4)
-        x = 86 if i == 1 else 105
-        d.line((x, 0, x, 64), fill='#393c50', width=3)
-        d.ellipse((x-10, 65, x+10, 88), fill='#fff7db')
-        d.polygon([(x-13, 54), (x+13, 54), (x+30, 76), (x-30, 76)], fill='#ffd599')
-        d.line((x-30, 76, x+30, 76), fill='#fffbe4', width=4)
-        d.rectangle((46, 153, 205, 160), fill='#c09274')
+        d.line((126, 140, 126, 74, 192, 74), fill='#f8d59d', width=3)
+        d.rounded_rectangle((100, 149, 212, 226), 14, fill='#524155')
+        d.rounded_rectangle((104, 152, 202, 195), 11, fill='#a15845')
+        d.polygon([(147, 156), (178, 162), (173, 192), (138, 185)], fill='#f0c491')
+        d.rounded_rectangle((98, 184, 208, 201), 6, fill='#cf7857')
+        d.rounded_rectangle((98, 181, 125, 221), 6, fill='#80434b')
+        for j in range(3):
+            x, y = 47 + j*17, 75 + j*10
+            d.rectangle((x, y, x+13, 115), fill=[cloth, '#40566a', '#d9ad68'][j])
+        d.line((36, 116, 110, 116), fill='#593848', width=7)
+        d.line((36, 113, 110, 113), fill='#ffe6b6', width=3)
+    elif i == 3:
+        # Paper lantern over a low dinner table, beyond the curtain folds.
+        d.rectangle((42, 54, 200, 143), fill='#693e3e')
+        for x in range(48, 194, 19):
+            d.rectangle((x, 58, x+13, 138), fill='#ac6842')
+        d.rectangle((43, 145, 206, 207), fill='#603542')
+        d.line((88, 0, 88, 56), fill='#49313b', width=4)
+        d.ellipse((55, 47, 121, 107), fill='#ffd076')
+        d.ellipse((64, 52, 112, 104), fill='#fff9d5')
+        for y in (59, 72, 86, 97):
+            d.line((59, y, 117, y), fill='#eab575', width=2)
+        for y in (47, 107):
+            d.line((76, y, 100, y), fill=shadow, width=4)
+        d.polygon([(62, 155), (183, 155), (210, 186), (34, 186)], fill='#e6a96a')
+        d.rectangle((36, 186, 207, 196), fill='#844b3b')
+        d.line((36, 185, 207, 185), fill='#ffd696', width=4)
+        for x in (75, 157):
+            d.ellipse((x-17, 165, x+19, 173), fill='#905435')
+            d.pieslice((x-15, 141, x+15, 169), 0, 180, fill='#eae2c3')
+            d.ellipse((x-15, 151, x+15, 158), fill='#67404a', outline='#ffefbe', width=2)
     else:
         for y in (74, 114, 154):
             d.rectangle((55, y, 197, y+39), fill=shadow)
@@ -178,6 +218,13 @@ def bake():
         canvas = Image.new('RGB', (256, 256), '#fff7eb')
         surface(i, ImageDraw.Draw(canvas))
         image = np.asarray(canvas).astype(float)
+        if i == 3:
+            # Local warm falloff stays inside the room, below the glazing.
+            lantern = np.exp(-((X-88)/72)**2 - ((Y-79)/80)**2)
+            image += lantern[..., None] * [95, 63, 29]
+        if i == 2:
+            counter = np.exp(-((Y-103)/30)**2 - ((X-123)/82)**4)
+            image += counter[..., None] * [82, 54, 19]
         if i < 12:
             image *= (1 - .2 * (1 - Y/256)**2)[..., None]
             image += (np.clip(.98 - Y/338 - X/980, 0, 1)**2)[...,None] * [18, 30, 45]

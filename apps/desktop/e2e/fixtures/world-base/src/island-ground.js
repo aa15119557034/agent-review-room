@@ -518,10 +518,18 @@ void main(){`, 'flower bed dapple');
     const shadow = 'light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));';
     shader = insert(shader, shadow, `${shadow}
   light.r = max(light.r, 0.38 * swardCrest(xz));
-  light.r *= 1.0 - 0.81 * swardTreeShade(root, distance(root, uCamPos));`, 'meadow crest flower light');
+  float canopyShade = swardTreeShade(root, distance(root, uCamPos));
+  light.r *= 1.0 - 0.81 * canopyShade;
+  #ifndef FLOWER_BED
+  // The ambient term is independent of the sun. Cool the understorey
+  // without losing the shaded flowers or dimming an opening in the canopy.
+  light.g *= 1.0 - .72 * canopyShade;
+  #endif`, 'meadow crest flower light');
     const silhouette = 'vec4 shp = flowerShape(species);';
     shader = insert(shader, silhouette, `#ifdef FLOWER_BED
   petal *= mix(vec3(1.0), vec3(0.88, 0.94, 1.0), swardDapple(xz, uTime));
+  #else
+  petal *= mix(vec3(1.0), vec3(.62, .72, .88), canopyShade);
   #endif
   ${silhouette}`, 'flower bed shade');
     const stem = 'float stemH = mix(0.58, 1.04, rnd.x) * shp.w * (0.7 + 0.3 * splat.a);';

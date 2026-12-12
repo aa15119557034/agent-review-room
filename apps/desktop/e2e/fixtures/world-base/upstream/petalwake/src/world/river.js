@@ -512,11 +512,19 @@ void main(){
   white *= 1.0 - 0.53 * shelf * (1.0 - streak);
   // Break long reflections into overlapping patches of light above the
   // darker curtain. Keep the pale rim of each pocket moving with the fall.
-  float sheet = smoothstep(0.465, 0.509, 0.62 * mass + 0.38 * folds.y);
+  float sheet = smoothstep(0.455, 0.517, 0.62 * mass + 0.38 * folds.y);
   float fleck = smoothstep(0.615, 0.654, pockets + 0.038 * margin);
   vec3 scatter = mix(vec3(0.04, 0.265, 0.41), vec3(0.235, 0.576, 0.76), sheet);
   scatter = mix(scatter, vec3(0.022, 0.158, 0.274), shelf * 0.66);
+  // Broad, lit folds give way to a cooler face just above the pool.
+  // Modulate the boundary with the same travelling pockets as the spray.
+  float height = vWorld.y + 6.4 * (mass - 0.5) + 4.3 * (folds.x - 0.5) + 0.68 * sin(seed * 2.1 + u);
+  float turning = smoothstep(6.1, 7.2, height) * (1.0 - smoothstep(10.8, 16.0, height));
+  vec3 foldLight = mix(vec3(0.103, 0.43, 0.62), vec3(0.31, 0.68, 0.79), sheet);
+  scatter = mix(scatter, foldLight, turning * 0.88);
+  scatter = mix(scatter, vec3(0.012, 0.16, 0.31), (1.0 - smoothstep(4.7, 7.1, height)) * (0.73 - 0.27 * sheet));
   veil = mix(veil, scatter, breakup * (0.63 + 0.26 * curtain));
+  white *= 1.0 - 0.42 * breakup * (1.0 - margin) * (1.0 - smoothstep(6.1, 11.0, height));
   white = max(white, fleck * breakup * (1.0 - 0.28 * apron));
   // Thin banks catch light through the broken margins.
   white = max(white, opening * smoothstep(0.475, 0.61, pockets) * (0.36 + 0.45 * margin));

@@ -31,7 +31,7 @@ function impactFoam(island) {
       // Spray loses volume as it spreads downstream. A thinner fan edge
       // leaves open patches of blue between adjacent folds.
       const spread = Math.max(0, ahead - 0.6) / 3.2;
-      fans.push(x, ahead, radius * (0.92 - 0.32 * spread), random() + (i < 50 ? 0 : 1));
+      fans.push(x, ahead, radius * (0.61 + 0.29 * pressure - 0.21 * spread), random() + (i < 50 ? 0 : 1));
     } else {
       drops.push(x, (random() - 0.30) * 3.4, 0.026 + random() ** 2.2 * 0.064, random());
     }
@@ -39,9 +39,9 @@ function impactFoam(island) {
   // Overlapping rolls along the waterline hold the larger splashes together.
   // Keep the breakers discontinuous on both sides of the central current.
   for (const [across, ahead, radius] of [
-    [-8.7, 0.4, 0.93], [-6.45, 1.75, 1.45], [-4.4, 2.21, 1.32], [-3.0, 1.14, 1.35],
-    [-0.4, 2.36, 1.89], [1.53, 2.07, 1.16], [3.89, 1.68, 1.64], [5.92, 1.12, 1.24],
-    [7.86, -0.25, 0.95], [8.28, -1.15, 0.83],
+    [-8.7, 0.5, 0.63], [-6.45, 1.1, 1.24], [-4.7, 1.45, 2.24], [-3.0, 1.73, 1.03],
+    [-0.4, 2.95, 0.92], [1.53, 1.92, 1.74], [3.89, 1.25, 2.14], [5.92, 1.12, 0.83],
+    [7.86, -0.25, 1.29], [8.28, -1.15, 0.62],
   ]) fans.push(across, ahead, radius, 2 + random());
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
@@ -72,16 +72,17 @@ void main(){
       // flattens at its ends rather than meeting the pool in a vertical wall.
       float swell = sin(phase + uTime * 3.1 - u * 2.4);
       float curl = sin(3.14159 * v);
+      float shoulder = sin(4.9 * u + 1.8 * v + phase - uTime * 3.1);
       float push = 0.5 - 0.5 * cos(phase + uTime * 3.1);
       lane.x += ((1.24 + 0.53 * push) * u + 0.08 * swell + sign(lane.x) * push * curl * 0.71) * r;
-      lane.y += r * (1.87 * v - 0.81 - 0.43 * u*u + 0.15 * swell + 0.37 * curl + push * 0.54);
-      h = -0.12 + r * curl * (1.0 - u*u) * (0.81 - 0.33 * push + 0.15 * swell + 0.13 * pulse + 0.13 * fan);
+      lane.y += r * (1.78 * v - 0.86 - 0.43 * u*u + 0.15 * swell + (0.25 + 0.11 * shoulder) * curl + push * 0.39);
+      h = -0.12 + r * curl * (1.0 - u*u) * (0.79 - 0.29 * push + 0.16 * shoulder + 0.12 * pulse + 0.16 * fan);
     } else if (aJet.w > 1.0) {
       float angle = (v - 0.50) * 3.14;
       float fold = sin(4.7 * u + phase + sin(uTime * 4.6 + phase) + v * 3.1);
       lane += flight * (sin(angle) * 0.62 + 0.13 * pulse + 0.07 * fold) * r;
       lane += vec2(flight.y, -flight.x) * u * r;
-      h = -0.17 + r * cos(angle) * (0.82 + 0.14 * pulse + 0.11 * fold) * (1.0 - u * u);
+      h = -0.13 + r * cos(angle) * (0.65 + 0.14 * pulse + 0.12 * fold) * (1.0 - u * u);
     } else {
       lane += (v * (1.98 + 0.46 * pulse) - 0.59) * r * flight;
       lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.38 * v);
@@ -107,6 +108,7 @@ varying vec3 vWorld;
 varying vec2 vSheet;
 varying float vSeed;
 uniform float uTime;
+uniform vec2 uFlow;
 ${NOISE_TEX}
 ${ATMOSPHERE}
 void main(){
@@ -115,28 +117,39 @@ void main(){
     cover = 1.0 - smoothstep(0.58, 0.98, length(vSheet * vec2(1.0, 2.0) - vec2(0.0, 1.0)));
     white = 0.98;
   } else {
-    vec2 uv = vSheet * vec2(51.0, 65.0) + vec2(vSeed * 118.0, -uTime * 40.0);
+    vec2 uv = vSheet * vec2(114.0, 132.0) + vec2(vSeed * 118.0, -uTime * 61.0);
     vec2 billow = ntex(uv).rg;
     float cell = billow.x * 0.69 + ntex(uv * 2.24).a * 0.31;
-    float rim = 1.0 - smoothstep(0.085, 0.29, abs(vSheet.y - 0.47));
+    float lip = vSheet.y + (billow.y - 0.5) * 0.29;
+    float rim = 1.0 - smoothstep(0.071, 0.22, abs(lip - 0.46));
     float web = 1.0 - smoothstep(0.0, 0.054, abs(billow.x - billow.y));
     float fringe = smoothstep(0.32, 0.82, abs(vSheet.x)) + smoothstep(0.51, 0.92, vSheet.y);
     if (vSeed > 2.0) {
-      cover = smoothstep(0.24, 0.38, cell + 0.16 * rim - 0.11 * fringe);
-      float hollow = smoothstep(0.55, 0.87, vSheet.y + (cell - 0.5) * 0.39);
-      white = smoothstep(0.39, 0.48, cell + 0.19 * rim + 0.07 * web - 0.08 * fringe - 0.12 * hollow);
-      white *= 1.0 - 0.52 * hollow;
+      // Leave a teal face under the narrow crest. Break the leading edge
+      // into small outward streaks before it joins the foam on the pool.
+      float hollow = smoothstep(0.52, 0.71, lip);
+      float lace = smoothstep(0.70, 0.95, lip);
+      float froth = ntex(uv * vec2(4.7, 2.7) + 24.0 * billow).b;
+      cover = smoothstep(0.34, 0.44, cell + 0.15 * rim + 0.16 * lace * web - 0.13 * fringe - 0.04 * hollow + (froth - 0.5) * 0.43);
+      white = smoothstep(0.49, 0.58, cell + 0.16 * rim + 0.065 * web - 0.055 * fringe - 0.11 * hollow);
+      white = max(white, max(lace * web, smoothstep(0.56, 0.64, froth + 0.06 * web - 0.09 * lace)));
     } else if (vSeed > 1.0) {
       cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
-      white = smoothstep(0.53, 0.69, cell + 0.13 * vWorld.y + 0.09 * web);
+      white = smoothstep(0.51, 0.65, cell + 0.10 * rim + 0.075 * web - 0.046 * fringe);
     } else {
       cover = smoothstep(0.35, 0.53, cell + 0.18 * web + rim * 0.08 - fringe * 0.17);
-      white = smoothstep(0.43, 0.55, cell + 0.09 * web + rim * 0.11 - 0.07 * fringe);
+      white = smoothstep(0.48, 0.58, cell + 0.07 * web + rim * 0.13 - 0.07 * fringe);
       white *= 0.68 + 0.32 * smoothstep(0.11, 0.53, vSheet.y + 0.27 * cell);
     }
+    // Keep a broken shadow under each crest even where several white
+    // splashes overlap. Anchor its foot to the pool, independent of fan UVs.
+    vec2 current = ntex(vWorld.xz * 64.0 - uFlow * (uTime * 44.0)).ra;
+    float foot = 1.0 - smoothstep(0.27, 0.82, vWorld.y + (current.x - 0.5) * 0.58);
+    white *= 1.0 - 0.91 * foot * smoothstep(0.35, 0.58, current.y);
+    cover *= 1.0 - 0.81 * foot * smoothstep(0.61, 0.73, current.x);
   }
   if (cover < 0.42) discard;
-  vec3 silk = mix(vec3(0.085, 0.34, 0.43), vec3(0.84, 0.92, 0.96), white);
+  vec3 silk = mix(vec3(0.073, 0.323, 0.427), vec3(0.81, 0.90, 0.94), white);
   vec3 light = (uSunColor * 0.15 + uAmbSky * 0.66) * ${island.timeOfDay === 'afternoon' ? '0.68' : island.timeOfDay === 'night' ? '4.4' : '0.93'};
   gl_FragColor = vec4(applyAtmosphere(silk * light, vWorld), 0.0);
 }`,

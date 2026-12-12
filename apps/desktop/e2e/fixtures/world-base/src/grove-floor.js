@@ -28,7 +28,7 @@ function surface() {
 
 function outcrop(rubble) {
   const stone = surface(), rng = rngFrom(rubble ? 298 : 451);
-  const slate = [.119, .155, .181], moss = [.091, .188, .086];
+  const slate = [.151, .181, .188], moss = [.098, .165, .074];
   const sides = rubble ? 5 : 8;
   const outline = Array.from({ length: sides }, (_, i) => {
     const a = (i + rng() * .4) * TAU / sides;
@@ -44,7 +44,7 @@ function outcrop(rubble) {
       const h = [-.53, .16 + .13 * cut, .72 - lip, .82 - lip, .93][tier] + .13 * p.x;
       const q = p.clone().multiplyScalar(radius).setY(h);
       q.z += h * .16;
-      const colour = mix(slate, moss, rubble ? .08 * cut : [0, .08, .28, .59, .88][tier] * (.57 + .55 * cut));
+      const colour = mix(slate, moss, rubble ? .08 * cut : [0, .03, .10, .33, .77][tier] * (.54 + .52 * cut));
       const exposure = [.19, .52, .83, .92, 1.07][tier] * (.88 + .22 * cut);
       return [q, colour.map(c => c * exposure)];
     });
@@ -65,7 +65,22 @@ function outcrop(rubble) {
 function weatheredStone(rubble) {
   const source = outcrop(rubble), stone = surface();
   const { position, color } = source.attributes;
-  const n = rubble ? 2 : 5;
+  const n = rubble ? 3 : 9, rng = rngFrom(651);
+  const mossLight = [.177, .291, .065];
+  // Break the moss line with little tufts attached to the displaced ledge.
+  function tuft(origin, size) {
+    const dark = [.078, .148, .063], tip = [.346, .475, .095];
+    for (let i = 0; i < 5; i++) {
+      const yaw = rng() * TAU, offset = ring(yaw).multiplyScalar(size * (.1 + .44 * rng()));
+      const centre = origin.clone().addScaledVector(offset, .32).setY(origin.y - .2 * size);
+      const edge = ring(yaw + Math.PI / 2).multiplyScalar(size * (.09 + .10 * rng()));
+      const a = [centre.clone().sub(edge), dark], b = [centre.clone().add(edge), dark];
+      const leaf = [centre.clone().addScaledVector(offset, 1.14).setY(origin.y + size * (.37 + .49 * rng())),
+        mix(mossLight, tip, rng())];
+      stone.triangle(a, b, leaf);
+      stone.triangle(b, a, leaf);
+    }
+  }
   for (let i = 0; i < position.count; i += 3) {
     const points = [0, 1, 2].map(k => vec().fromBufferAttribute(position, i + k));
     const colours = [0, 1, 2].map(k => vec().fromBufferAttribute(color, i + k));
@@ -77,12 +92,14 @@ function weatheredStone(rubble) {
       for (let k = 0; k <= n - j; ++k) {
         const p = sample(points, j / n, k / n);
         const grit = Math.sin(32 * p.x + 19 * p.y) * Math.cos(29 * p.z - 37 * p.y);
+        const stain = Math.cos(9 * p.x + 5 * p.z) * Math.sin(7 * p.z - 4 * p.y);
         const layer = p.y + .18 * p.x - .12 * p.z + .035 * Math.sin(13 * p.x + p.z);
-        const split = Math.max(0, 1 - Math.abs(layer - .47) * 14);
-        const moss = rubble ? 0 : THREE.MathUtils.smoothstep(p.y + grit * .19, .53, .87);
-        const tint = sample(colours, j / n, k / n).multiplyScalar(1 + grit * .19 - split * .56);
-        p.multiplyScalar(1 + .022 * grit - .047 * split + .027 * moss);
-        row.push([p, mix(tint.toArray(), [.068, .149 + .052 * grit, .059], moss * .84)]);
+        const split = Math.max(0, 1 - Math.abs(layer - .47) * 19);
+        const moss = rubble ? 0 : THREE.MathUtils.smoothstep(p.y + grit * .104 + stain * .33, .64, .84);
+        const tint = sample(colours, j / n, k / n).multiplyScalar(1 + grit * .18 + stain * .13 - split * .62);
+        p.multiplyScalar(1 + .002 * grit + .013 * stain - .009 * split + .009 * moss);
+        row.push([p, mix(tint.toArray(), [.08 + grit * .036, .149 + .069 * grit, .049], moss * .96)]);
+        if (moss > .63 && j && k && j + k < n && rng() < .19) tuft(p, .048 + .087 * rng());
       }
       rows.push(row);
       if (!j) continue;
@@ -97,7 +114,7 @@ function weatheredStone(rubble) {
   return stone.geometry();
 }
 
-function bracken() {
+function bracken(detail = false) {
   const fern = surface(), rng = rngFrom(961);
   const deep = [.025, .094, .053], sun = [.39, .74, .112];
   for (let i = 0; i < 7; ++i) {
@@ -112,8 +129,22 @@ function bracken() {
     for (let j = 0; j < 5; j++) {
       const t = j * .2, w = [.03, .141, .14, .105, .061][j];
       const a = point(t, 0), b = point(t + .2, 0);
-      fern.triangle(a, point(t + .19, w), b);
-      fern.triangle(a, b, point(t + .17, -w));
+      if (!detail) {
+        fern.triangle(a, point(t + .19, w), b);
+        fern.triangle(a, b, point(t + .17, -w));
+        continue;
+      }
+      const edge = point(t + .1, .016);
+      fern.triangle(a, edge, b);
+      fern.triangle(a, b, point(t + .1, -.016));
+      for (const sign of [-1, 1]) {
+        for (let k = 0; k < 2; ++k) {
+          const u = t + k * .089;
+          const [stem, colour] = point(u, 0);
+          const [tip] = point(u + .11, sign * w * (k ? .78 : 1));
+          foldedLeaf(fern, stem, tip.sub(stem), .024 + .057 * w, colour);
+        }
+      }
     }
   }
   return fern.geometry();
@@ -193,12 +224,16 @@ function undergrowth(detail = false) {
       const angle = i * TAU / 7 + j;
       const point = ring(angle).multiplyScalar(.47 + .13 * Math.sin(i * 4.1 + j));
       if (detail) {
-        point.multiplyScalar(.61);
+        point.multiplyScalar(.47);
         for (let k = 0; k < 3; k++) {
           const start = centre.clone().addScaledVector(point, .22).setY(centre.y + .086 - k * .104);
-          const shoot = ring(angle + (k - 1) * .43).multiplyScalar(.39 + .03 * k);
+          const shoot = ring(angle + (k - 1) * .43).multiplyScalar(.31 + .024 * k);
           shoot.y = .091 - .118 * k + .054 * Math.cos(i * 2.71 + j);
-          foldedLeaf(shrub, start, shoot, .139, mix(hidden, outer, (.42 - .15 * k) * (.72 + .13 * j)));
+          const tone = mix(hidden, outer, (.42 - .15 * k) * (.72 + .13 * j));
+          foldedLeaf(shrub, start, shoot, .068, tone);
+          const bud = start.clone().addScaledVector(shoot, .35);
+          const spur = ring(angle + (k % 2 ? -.82 : .82)).multiplyScalar(.19).setY(.046 - .064 * k);
+          foldedLeaf(shrub, bud, spur, .041, tone);
         }
       }
       return [point.setY(.085 * Math.sin(i * 3.6 + j)).add(centre), mix(hidden, outer, .09 + .09 * j)];
@@ -223,7 +258,7 @@ function undergrowth(detail = false) {
       for (const sign of [-1, 1]) {
         const tip = out.clone().multiplyScalar(.16 + .12 * rng())
           .addScaledVector(side, sign * (.10 + .09 * rng())).setY(.14 * t - .1 * rng());
-        foliage(shrub, bud, tip, .11 + .064 * rng(), mix(hidden, outer, (.21 + .095 * i) * (.22 + .78 * t)));
+        foliage(shrub, bud, tip, .056 + .037 * rng(), mix(hidden, outer, (.21 + .095 * i) * (.22 + .78 * t)));
       }
     }
   }
@@ -355,7 +390,7 @@ function pockets(ctx, trees, bushes, params, seed) {
       patch.contact.push({ matrix: shadow });
     }
     if (mossy) {
-      const bank = .37 + .38 * rng() + .12 * shade;
+      const bank = .32 + .32 * rng() + .10 * shade;
       scatter('rock', 0, 0, 1.28, bank, .72 + .28 * rng());
       scatter('rock', 1.08, -.24, .72, bank * (.38 + .4 * rng()), .64);
       for (let i = 0; i < 6; ++i) {
@@ -370,7 +405,7 @@ function pockets(ctx, trees, bushes, params, seed) {
       const u = (j - .5 * (clumps - 1)) * .96 + .38 * (rng() - .5);
       const width = .78 + .66 * rng();
       scatter('shrub', u, mossy ? -.83 - .36 * rng() : -.28 + .87 * rng(),
-        width, .58 + .47 * shade + .53 * rng(), width * .91);
+        width, (.58 + .47 * shade + .53 * rng()) * (mossy ? .65 : .87), width * .73);
     }
     const count = mossy ? 6 : 8;
     for (let i = 0; i < count; ++i) {
@@ -410,7 +445,7 @@ function pockets(ctx, trees, bushes, params, seed) {
           ctx.obstacle(x, z, 1.6, blockers, { walk: 2, corr: 1, bld: 1 }) ||
           ctx.roadDist(x, z, 30)?.over < 3 || ctx.island.town.nameAt(x, z)) continue;
       const width = .94 + .51 * rng();
-      const matrix = settle(ctx, x, z, a, width, .86 + .59 * rng(), width * .78);
+      const matrix = settle(ctx, x, z, a, width, .68 + .46 * rng(), width * .68);
       patch.shrub.push({ matrix, tint: .73 + .32 * rng() });
     }
     if (patch.shrub.length >= 2) patches.push(patch);
@@ -418,7 +453,7 @@ function pockets(ctx, trees, bushes, params, seed) {
   return patches;
 }
 
-// Six island draws and three near refinements. Keep coherent patches together when
+// Six island draws and four near refinements. Keep coherent patches together when
 // compacting the nearby records, with no per-frame mesh creation or sorting.
 export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradientMap, aerial }) {
   const patches = pockets(ctx, trees, bushes, params, seed);
@@ -430,7 +465,7 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   let triangles = 0;
   for (const [key, geometry, mat, refined] of [
     ['rock', outcrop(false), material, weatheredStone(false)], ['chip', outcrop(true), material, weatheredStone(true)],
-    ['fern', bracken(), fronds], ['contact', contactPatch(), shade],
+    ['fern', bracken(), fronds, bracken(true)], ['contact', contactPatch(), shade],
     ['shrub', undergrowth(), fronds, undergrowth(true)], ['limb', hangingBough(), fronds],
   ]) {
     const items = patches.flatMap(p => p[key]);

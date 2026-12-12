@@ -143,6 +143,7 @@ def bake():
     crest = smooth(-.46, .62, .54*(medium - broad) + .27*(broad - shoulder) + flecks)
     ambient = np.clip(ambient + .18*(crest - .44), 0, 1)
     envelope = np.where(weight > .5, .48*fine + .52*medium, -25)
+    fold = smooth(-.29, .32, fine - medium + .33 * (medium - broad))
 
     def sunlight(azimuth, altitude):
         angle = np.deg2rad(azimuth) - az
@@ -168,7 +169,15 @@ def bake():
             cover += smooth(.08, .49 + .31*t, blocker - envelope + facing*t)
         shade = .075 * blur(cover, 1.72) * smooth(.06, 1.23, edge)
         lit = scatter * (.37 + .27 * relief + .23 * ambient + .24 * crest)
-        return np.clip(lit * (1 - shade) + rim, 0, 1)
+        # The small folds still cast shadows inside a broad, sun-facing
+        # shoulder. Keep their relief in the light channels as well as B.
+        lit *= .83 + .21 * fold
+        # A continuous shoulder leaves space for thin silver edges above
+        # the crest, where straight clipping would merge adjacent lobes.
+        energy = lit * (1 - shade) + rim
+        knee = .58
+        excess = np.maximum(energy - knee, 0)
+        return np.minimum(energy, knee) + (1 - knee) * np.tanh(excess / (1 - knee))
 
     # Directions from the terrain's afternoon world-space sun and evening.json.
     texels = np.stack([sunlight(-165, 8.5), sunlight(-128, 34), ambient, alpha], axis=2)
