@@ -137,6 +137,13 @@ def bake():
     alpha = smooth(-soft, soft, edge + flecks * 1.8) * (.60 + .40 * smooth(-10, 4, fine))
     alpha *= smooth(.1, 4., elev) * (.56 + .44*smooth(2., 14., elev))
 
+    # Shallow folds within each crown. Retain the sign of the relief over
+    # several scales, including the broad shoulders between small lobes.
+    shoulder = surface(38)
+    crest = smooth(-.46, .62, .54*(medium - broad) + .27*(broad - shoulder) + flecks)
+    ambient = np.clip(ambient + .18*(crest - .44), 0, 1)
+    envelope = np.where(weight > .5, .48*fine + .52*medium, -25)
+
     def sunlight(azimuth, altitude):
         angle = np.deg2rad(azimuth) - az
         a = np.deg2rad(altitude)
@@ -150,7 +157,18 @@ def bake():
         front = np.maximum(-facing, 0)
         direct = diffuse + (relief - .53) * (.76 + .25*front) + flecks + front*(ambient - .72)*.62
         scatter = .76*smooth(-.25,1.08,direct) + .18*smooth(.14,.75,direct)
-        return np.clip(scatter * (.48 + .36 * relief + .25 * ambient) + rim, 0, 1)
+        # Check which neighbouring lobes intercept the sun. Project a short
+        # segment into the panorama, allowing the penumbra to open out with
+        # distance. Thin rims transmit more of the evening light.
+        cover = np.zeros_like(x)
+        for t in (.58, 1.18, 2.17, 3.65, 5.84):
+            px = (x + sx * (P*t)).astype(np.float32)
+            py = np.clip(y + sy * (P*t), 0, H-1).astype(np.float32)
+            blocker = cv2.remap(envelope, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+            cover += smooth(.08, .49 + .31*t, blocker - envelope + facing*t)
+        shade = .075 * blur(cover, 1.72) * smooth(.06, 1.23, edge)
+        lit = scatter * (.37 + .27 * relief + .23 * ambient + .24 * crest)
+        return np.clip(lit * (1 - shade) + rim, 0, 1)
 
     # Directions from the terrain's afternoon world-space sun and evening.json.
     texels = np.stack([sunlight(-165, 8.5), sunlight(-128, 34), ambient, alpha], axis=2)

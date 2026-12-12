@@ -19,7 +19,7 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
   function underside(F, y, w, depth, z = 0.008) {
     const p = [], n = [], uv = [], idx = [];
     for (const [i, d] of [depth * 1.5, depth * 0.41, 0].entries()) {
-      const blocked = d >= depth ? 0 : (1 - d / Math.hypot(d, depth)) * 0.48;
+      const blocked = d >= depth ? 0 : (1 - d / Math.hypot(d, depth)) * 0.65;
       for (const [j, x] of [-w / 2 - 0.035, -w / 2 + 0.09, w / 2 - 0.09, w / 2 + 0.035].entries()) {
         p.push(x, y - d, z); n.push(0, 0, 1); uv.push(0, 0);
         shadowColours.push(1, 1, 1, j === 1 || j === 2 ? blocked : 0);
@@ -45,7 +45,7 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     for (let i = 0; i <= count; i++) {
       const x = span * (i / count - 0.5);
       if (timber) {
-        F.box(M.plain, trim, 0.083, 0.081, d - 0.089, x, -0.169, -(d + 0.07) / 2, { skip: 'bt' });
+        F.box(M.plain, trim, 0.083, 0.081, d - 0.089, x, -0.169, -(d + 0.07) / 2, { skip: 'bt', contact: [2, 0.43, 1] });
       } else if (gutter) {
         F.box(M.plain, metal, 0.048, 0.065, 0.128, x, -0.083, 0.06, { skip: 'bt' });
       }
@@ -60,7 +60,7 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     F.box(M.plain, '#d9c7ab', span, 0.02, 0.052, 0, y - 0.264, 0.516, { skip: 'tb' });
     for (const s of [-1, 1]) {
       const x = s * (w / 2 + 0.052);
-      F.beam(M.plain, metal, [x, y - 0.423, 0.012], [x, y - 0.159, 0.429], 0.035, 0.038, { skip: 'fb' });
+      F.beam(M.plain, metal, [x, y - 0.423, 0.012], [x, y - 0.159, 0.429], 0.035, 0.038, { skip: 'fb', contact: [2, 0.4, 0.95] });
     }
     underside(F, y - 0.032, span, 0.475);
     stats.awnings++;
@@ -106,7 +106,7 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
       const x = side * (w / 2 - 0.068 - k * 0.061);
       const height = h - 0.148 - 0.023 * (k % 3);
       F.box(M.plain, tint, 0.081, height, 0.006, x, h - 0.044 - height / 2, -0.156,
-        { ry: (k % 2 ? 1 : -1) * 0.69, skip: 'rltbd' });
+        { ry: (k % 2 ? 1 : -1) * 0.69, skip: 'rltbd', contact: [1, 0.94, 0.5] });
     }
   }
 
@@ -193,8 +193,8 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
       // window below. Each bracket carries the front edge of the floor slab.
       F.box(M.plain, '#848993', w - 0.035, 0.047, 0.092, 0, -0.098, -0.009, { skip: 'b' });
       const joint = w / 2 - 0.176;
-      F.box(M.plain, metal, 0.08, 0.074, d - 0.046, joint, -0.173, -d / 2, { skip: 'bt' });
-      F.beam(M.plain, '#707b80', [joint, -0.61, -d + 0.003], [joint, -0.198, -0.24], 0.059, 0.076, { skip: 'fb' });
+      F.box(M.plain, metal, 0.08, 0.074, d - 0.046, joint, -0.173, -d / 2, { skip: 'bt', contact: [2, 0.42, 0.92] });
+      F.beam(M.plain, '#707b80', [joint, -0.61, -d + 0.003], [joint, -0.198, -0.24], 0.059, 0.076, { skip: 'fb', contact: [2, 0.36, 0.84] });
       if (bay % 2 === 1) {
         const service = F.sub(joint - 0.26, -1.244, -d);
         P.elecMeter(service, 0, 0);

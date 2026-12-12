@@ -472,17 +472,17 @@ void main(){`, 'cascade rock toes');
       'foam = max(foam, smoothstep(0.75 - boil * 0.75, 0.95 - boil * 0.55, bubbles + ring * 0.12 * (1.0 - boil)));',
       `vec2 delta = P.xz - uFallBase.xy;
     vec2 wash = vec2(dot(delta, vec2(-uCascadeFlowDir.y, uCascadeFlowDir.x)), dot(delta, uCascadeFlowDir));
-    float radius = length(wash * vec2(0.54, 1.0));
+    float radius = length(wash * vec2(0.50, 1.0));
     vec2 downstream = normalize(wash + vec2(0.01, 2.0)) * 1.8;
     vec2 uv = wash * vec2(0.63, 0.82) + N.xz * 0.59;
     float surge = sin(radius * 2.2 - uTime * 4.9 + bubbles * 4.1 + N.z * 1.6);
     float plume = ntex(uv * 18.0 + vec2(0.0, -uTime * 14.0)).g;
     float surgeDist = radius + (plume - 0.5) * 2.8;
-    float core = 1.0 - smoothstep(1.8, 4.6, surgeDist);
+    float core = 1.0 - smoothstep(2.45, 5.1, surgeDist);
     float washMask = 1.0 - smoothstep(4.3, 10.5, surgeDist);
     // Two advecting noise channels create a web of foam around clear pools.
-    vec2 cellNoise = ntex(uv * 29.0 + vec2(0.0, -uTime * 22.0) + downstream * 3.0).ra;
-    float lace = 1.0 - smoothstep(0.013 + core * 0.07, 0.062 + core * 0.125, abs(cellNoise.x - cellNoise.y));
+    vec2 cellNoise = ntex(uv * 23.0 + vec2(0.0, -uTime * 18.0) + downstream * 3.0).ra;
+    float lace = 1.0 - smoothstep(0.025 + core * 0.084, 0.075 + core * 0.153, abs(cellNoise.x - cellNoise.y));
     float crest = smoothstep(0.90, 0.99, surge) * smoothstep(0.39, 0.64, bubbles);
     float rim = max(crest, lace * washMask) * (1.0 - smoothstep(8.5, 14.0, surgeDist));
     float splash = max(core * (0.26 + 0.67 * lace + plume * 0.12), rim);

@@ -127,17 +127,16 @@ export class River {
       [-0.70, -0.23, -5.5, 2.87, 0.74],
       [-0.23, 0.40, -0.7, 3.91, -0.59],
       [0.40, 0.82, 4.7, 2.44, 0.87],
-      [0.82, 1, 8.1, 0.88, -1.16],
+      [0.82, 1, 8.1, 0.88, -1.51],
     ];
-    // Divide the original fourteen spans at the lip into unequal lobes.
-    // Each lobe has a different forward throw: from the pool the observer
-    // looks almost straight along the width of the waterfall.
+    // Keep the centre of the fall connected. Only the banks break into
+    // independent jets. The forward throw matters from the side of the pool.
     const lobes = [
       [[0, 4, -0.56], [4, 11, 0.32], [11, 14, 0.83]],
-      [[0, 2, -0.26], [2, 11, 0.85], [11, 14, 0.32]],
-      [[0, 3, -0.37], [3, 12, 1.38], [12, 14, 0.17]],
-      [[0, 3, 0.68], [3, 14, 0.18]],
-      [[0, 4, 0.95], [4, 10, 0.20], [10, 14, -0.17]],
+      [[0, 2, -0.26], [2, 14, 0]],
+      [[0, 14, 0]],
+      [[0, 11, 0], [11, 14, 0.68]],
+      [[0, 4, 1.08], [4, 11, 0.43], [11, 14, -0.09]],
     ];
     // Shorter intervals near the pool resolve the acceleration of the fall.
     const FR = 152;
@@ -149,6 +148,7 @@ export class River {
         const FA = end - start + 1;
         const id = L * 7.1 + start * 1.37;
         const fine = end - start <= 3 || L === 4;
+        const curtain = end - start >= 11;
         const part = (fine ? 0.72 : 0.83) + 0.085 * (0.5 + 0.5 * Math.sin(4.31 * id));
         const half = width * (end - start) / 14;
         const base0 = fpos.length / 3;
@@ -167,16 +167,26 @@ export class River {
             const u = across * 2 - 1;
             const bank = (left + (right - left) * across) * last.hw * 1.12;
             const spread = center + u * width;
-            const lane = bank + (spread - bank) * k - pinch * u + drift - opening * half * q * (fine ? 0.29 : 0.07);
+            let lane = bank + (spread - bank) * k - pinch * u + drift - opening * half * q * (fine ? 0.29 : 0.07);
             const fold = 0.96 - u * u + 0.15 * Math.sin(8 * u + L);
             const fluting = 0.12 * Math.sin(11 * u + 3 * L + k * 4) + 0.09 * Math.cos(5 * u - L);
             const lobe = throwDelta + Math.min(1.15, half * 0.78) * (0.64 - q*q + 0.38 * q);
-            const distance = k * (reach + offset + THREE.MathUtils.lerp(width * (fold * 0.49 + fluting), lobe, opening));
+            let distance = k * (reach + offset + THREE.MathUtils.lerp(width * (fold * 0.49 + fluting), lobe, opening));
+            // A continuous, folded curtain below the rock teeth. Both sides
+            // of each central seam use the same bank coordinate and drift.
+            const joined = curtain ? THREE.MathUtils.smoothstep(k, 0.54, 0.78) : 0;
+            if (curtain) {
+              const depth = 1.24 - 0.057 * bank * bank + 0.48 * Math.sin(bank * 2.87 + 0.8)
+                + 0.22 * Math.sin(5.35 * bank + 2.1);
+              lane = THREE.MathUtils.lerp(lane, 2.17 * bank - 0.04, joined);
+              distance = THREE.MathUtils.lerp(distance, k * (reach + depth), joined);
+            }
             fpos.push(last.x + last.tx * distance - last.tz * lane,
               last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
             fa.push(u, t, k, L);
             banks.push(bank);
-            filaments.push(q, opening, id, half);
+            // Signed blend: negative joins the curtain, positive peels a jet.
+            filaments.push(q, curtain ? -joined : opening, id, half);
           }
         }
         for (let i = 0; i < FR; i++) for (let j = 0; j < FA - 1; j++) {
@@ -409,13 +419,20 @@ void main(){
   // Keep both copies of every seam coincident until they separate. Moving
   // bulges and constrictions follow the same time of flight as the foam.
   vFilament = aFilament.xy;
-  float q = aFilament.x, part = aFilament.y, seed = aFilament.z;
+  float q = aFilament.x, part = abs(aFilament.y), seed = aFilament.z;
   float parcel = (aFall.y - uTime) * 17.6 + seed;
   float bend = sin(parcel) * 0.21 + sin(2.27 * parcel + 0.7 * seed) * 0.104;
   float neck = sin(parcel * 1.43 + 1.4) * 0.28 + cos(2.6 * parcel) * 0.16;
   vec2 across = vec2(-uFlowDir.y, uFlowDir.x);
-  vWorld.xz += part * (uFlowDir * (bend + q * min(0.48, 0.73 * aFilament.w) * (0.75 + 1.6 * neck))
-                    + across * (q * aFilament.w * neck * 0.79 + 0.10 * sin(1.7 * parcel)));
+  if (aFilament.y < 0.0) {
+    float slide = (aFall.y - uTime) * 13.0 + aBank * 2.2;
+    vec2 fold = uFlowDir * (0.4 * sin(slide) + 0.17 * cos(slide * 1.84 + aBank))
+              + across * (0.17 * cos(slide + 1.1) + 0.08 * sin(slide * 2.18));
+    vWorld.xz = mix(vWorld.xz, position.xz + fold, part);
+  } else {
+    vWorld.xz += part * (uFlowDir * (bend + q * min(0.48, 0.73 * aFilament.w) * (0.75 + 1.6 * neck))
+                      + across * (q * aFilament.w * neck * 0.79 + 0.10 * sin(1.7 * parcel)));
+  }
   // The far river grid rises and narrows with terrain LOD. Match its lip.
   float d = distance(position, cameraPosition);
   float join = 1.0 - smoothstep(0.0, 0.35, aFall.z);
@@ -459,7 +476,11 @@ void main(){
   float fray = folds.y * 0.61 + bubbles.y * 0.39;
   edge += breakup * (1.12 * (fray - 0.5) + 0.06 * sin(17.0 * u + 10.0 * travel + seed));
   flow += breakup * (0.52 * (pockets - 0.5) + 0.24 * (bubbles.y - 0.5));
-  float q = vFilament.x, opening = vFilament.y;
+  float q = vFilament.x, opening = max(vFilament.y, 0.0);
+  float curtain = max(-vFilament.y, 0.0);
+  // The interior folds reflect light, but are not free edges.
+  float freeEdge = step(0.5, (seed - 2.0) * q);
+  edge *= 1.0 - curtain * (1.0 - freeEdge);
   float splitEdge = abs(q) + 0.94 * (fray - 0.46) + 0.33 * (bubbles.x - 0.48);
   edge = max(edge, splitEdge * opening + smoothstep(0.87, 1.0, abs(u)) * opening * (bubbles.g - 0.42));
   // The post pass treats alpha as outline coverage. Cut torn edges here,
@@ -489,12 +510,14 @@ void main(){
   white *= 1.0 - 0.53 * shelf * (1.0 - streak);
   // Break long reflections into overlapping patches of light above the
   // darker curtain. Keep the pale rim of each pocket moving with the fall.
-  float sheet = smoothstep(0.46, 0.52, 0.62 * mass + 0.38 * folds.y);
+  float sheet = smoothstep(0.465, 0.509, 0.62 * mass + 0.38 * folds.y);
   float fleck = smoothstep(0.615, 0.654, pockets + 0.038 * margin);
   vec3 scatter = mix(vec3(0.04, 0.265, 0.41), vec3(0.235, 0.576, 0.76), sheet);
-  scatter = mix(scatter, vec3(0.022, 0.158, 0.274), shelf * 0.84);
-  veil = mix(veil, scatter, breakup * 0.63);
+  scatter = mix(scatter, vec3(0.022, 0.158, 0.274), shelf * 0.66);
+  veil = mix(veil, scatter, breakup * (0.63 + 0.26 * curtain));
   white = max(white, fleck * breakup * (1.0 - 0.28 * apron));
+  // Thin banks catch light through the broken margins.
+  white = max(white, opening * smoothstep(0.475, 0.61, pockets) * (0.36 + 0.45 * margin));
   vec3 col = mix(veil * (1.0 - 0.20 * apron), vec3(0.67, 0.83, 0.88), white) * light;
   float lip = 1.0 - smoothstep(0.0, 0.11, k);
   col = mix(col, vec3(0.069, 0.33, 0.39) * light, lip * (1.0 - 0.55 * white));

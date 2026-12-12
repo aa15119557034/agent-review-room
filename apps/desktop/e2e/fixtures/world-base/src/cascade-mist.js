@@ -36,6 +36,13 @@ function impactFoam(island) {
       drops.push(x, (random() - 0.30) * 3.4, 0.026 + random() ** 2.2 * 0.064, random());
     }
   }
+  // Overlapping rolls along the waterline hold the larger splashes together.
+  // Keep the breakers discontinuous on both sides of the central current.
+  for (const [across, ahead, radius] of [
+    [-8.7, 0.4, 0.93], [-6.45, 1.75, 1.45], [-4.4, 2.21, 1.32], [-3.0, 1.14, 1.35],
+    [-0.4, 2.36, 1.89], [1.53, 2.07, 1.16], [3.89, 1.68, 1.64], [5.92, 1.12, 1.24],
+    [7.86, -0.25, 0.95],
+  ]) fans.push(across, ahead, radius, 2 + random());
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
   const material = new THREE.ShaderMaterial({
@@ -60,7 +67,16 @@ void main(){
     float fan = (1.0 - u*u) * (0.79 + 0.23 * sin(u * 6.3 + phase - 3.5 * uTime));
     float yaw = 1.19 * sin(phase * 3.0);
     vec2 flight = vec2(sin(yaw), cos(yaw));
-    if (aJet.w > 1.0) {
+    if (aJet.w > 2.0) {
+      // A travelling, curling crest with a steep trailing face. Each crest
+      // flattens at its ends rather than meeting the pool in a vertical wall.
+      float swell = sin(phase + uTime * 3.1 - u * 2.4);
+      float curl = sin(3.14159 * v);
+      float push = 0.5 - 0.5 * cos(phase + uTime * 3.1);
+      lane.x += ((1.05 + 0.46 * push) * u + 0.08 * swell + sign(lane.x) * push * curl * 0.62) * r;
+      lane.y += r * (1.5 * v - 0.60 - 0.43 * u*u + 0.15 * swell + 0.33 * curl + push * 0.42);
+      h = -0.17 + r * curl * (1.0 - u*u) * (1.13 - 0.45 * push + 0.21 * swell + 0.15 * pulse + 0.18 * fan);
+    } else if (aJet.w > 1.0) {
       float angle = (v - 0.50) * 3.14;
       float fold = sin(4.7 * u + phase + sin(uTime * 4.6 + phase) + v * 3.1);
       lane += flight * (sin(angle) * 0.62 + 0.13 * pulse + 0.07 * fold) * r;
@@ -105,7 +121,10 @@ void main(){
     float rim = 1.0 - smoothstep(0.085, 0.29, abs(vSheet.y - 0.47));
     float web = 1.0 - smoothstep(0.0, 0.054, abs(billow.x - billow.y));
     float fringe = smoothstep(0.32, 0.82, abs(vSheet.x)) + smoothstep(0.51, 0.92, vSheet.y);
-    if (vSeed > 1.0) {
+    if (vSeed > 2.0) {
+      cover = smoothstep(0.24, 0.38, cell + 0.16 * rim - 0.11 * fringe);
+      white = smoothstep(0.36, 0.46, cell + 0.19 * rim + 0.07 * web - 0.08 * fringe);
+    } else if (vSeed > 1.0) {
       cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
       white = smoothstep(0.53, 0.69, cell + 0.13 * vWorld.y + 0.09 * web);
     } else {

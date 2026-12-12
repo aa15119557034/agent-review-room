@@ -259,14 +259,16 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
     const privacy = frost && H.ctx.services.homeFittings;
     const panel = privacy && !louver && (kind === 'slit' || cu > 0) ? 'int_film' : inter;
     const tint = privacy ? (kind === 'high' ? '#a0b0b7' : '#9cb5c7') : '#ffffff';
-    FF.box(M.atlas, tint, w - 0.04, h - 0.04, 0.01, cu, cy, 0.02 - pocket, { uv: { rect: A.rects[panel], white: A.white }, skip: 'rltdb' });
+    FF.box(M.atlas, tint, w - 0.04, h - 0.04, 0.01, cu, cy, 0.02 - pocket,
+      { uv: { rect: A.rects[panel], white: A.white }, skip: 'rltdb', contact: pocket ? [1, 1, 0.54] : null });
   }
   // frame
   const fw = 0.055;
-  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + h - fw / 2 + 0.01, centre, { skip: 'btrl' });
-  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + fw / 2 - 0.01, centre, { skip: 'bdrl' });
-  FF.box(M.plain, fc, fw, h + 0.02, deep, cu - w / 2 + fw / 2 - 0.01, cy, centre, { skip: 'btd' });
-  FF.box(M.plain, fc, fw, h + 0.02, deep, cu + w / 2 - fw / 2 + 0.01, cy, centre, { skip: 'btd' });
+  const contact = pocket ? [2, 0.32, 1] : null;
+  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + h - fw / 2 + 0.01, centre, { skip: 'btrl', contact });
+  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + fw / 2 - 0.01, centre, { skip: 'bdrl', contact });
+  FF.box(M.plain, fc, fw, h + 0.02, deep, cu - w / 2 + fw / 2 - 0.01, cy, centre, { skip: 'btd', contact });
+  FF.box(M.plain, fc, fw, h + 0.02, deep, cu + w / 2 - fw / 2 + 0.01, cy, centre, { skip: 'btd', contact });
   if (kind !== 'high' && kind !== 'slit' && w > 0.7 && !louver) FF.box(M.plain, fc, 0.05, h - 0.06, 0.03, cu + 0.012, cy, pocket ? glassZ + 0.015 : front - 0.012, { skip: 'btd' });
   if (kind === 'big' || kind === 'std') { if (r() < 0.3) FF.box(M.plain, fc, w - 0.08, 0.03, 0.02, cu, yb + h * 0.62, glassZ - 0.001, { skip: 'brl' }); }
   if (!shut) FF.box(frost && !louver ? M.frost : M.glass, null, w - 0.06, h - 0.06, 0.004, cu, cy, glassZ, { shadow: false, skip: 'rltdb' });
@@ -401,7 +403,7 @@ function buildBalcony(H, face, b, S, out) {
   buildWindow(H, FF, b.u, yF + 0.05, Math.min(1.69, bw - 0.6), 1.9, 'big', { ...S, shutterStyle: S.shutterStyle === 'tobukuro' ? 'none' : S.shutterStyle }, r, lod, 'balc', 0);
   // slab
   FF.box(M.plain, S.balconySlab, bw, 0.18, bd, b.u, yF - 0.06, bd / 2);
-  FF.box(M.plain, S.soffitColor, bw - 0.06, 0.02, bd - 0.06, b.u, yF - 0.155, bd / 2);
+  FF.box(M.plain, S.soffitColor, bw - 0.06, 0.02, bd - 0.06, b.u, yF - 0.155, bd / 2, { contact: [2, 0.39, 0.94] });
   // railing
   const rh = 1.05;
   if (b.rail === 'panel') {
@@ -498,7 +500,8 @@ function buildRoof(H, F, v, R, S, out, isMain) {
     collectEave(xm, z, dir < 0 ? Math.PI : 0, L);
     RF.box(M.plain, trimC, L, 0.19, 0.04, xm, yE - tv - 0.05, z - dir * 0.02);
     const sz = (Math.abs(z) - D / 2) - 0.04;
-    RF.box(M.plain, soff, L - 0.04, 0.02, sz, xm, yE - tv - 0.12, dir * (D / 2 + sz / 2));
+    RF.box(M.plain, soff, L - 0.04, 0.02, sz, xm, yE - tv - 0.12, dir * (D / 2 + sz / 2),
+      { contact: dir > 0 ? [2, 0.43, 0.93] : [2, 0.93, 0.43] });
     if (rm.edge && lod >= 1) RF.box(rm.edge, col, L, 0.1, 0.07, xm, yE - 0.05, z - dir * 0.02, { uv: { world: 0.3, worldV: 0.1 } });
     if (S.gutters !== false) RF.box(M.plain, gut, L, 0.09, 0.11, xm, yE - tv - 0.06, z + dir * 0.06);
   };
@@ -507,7 +510,8 @@ function buildRoof(H, F, v, R, S, out, isMain) {
     collectEave(x, zm, dir * Math.PI / 2, L);
     RF.box(M.plain, trimC, 0.04, 0.19, L, x - dir * 0.02, yE - tv - 0.05, zm);
     const sx = (Math.abs(x) - W / 2) - 0.04;
-    RF.box(M.plain, soff, sx, 0.02, L - 0.04, dir * (W / 2 + sx / 2), yE - tv - 0.12, zm);
+    RF.box(M.plain, soff, sx, 0.02, L - 0.04, dir * (W / 2 + sx / 2), yE - tv - 0.12, zm,
+      { contact: dir > 0 ? [0, 0.43, 0.93] : [0, 0.93, 0.43] });
     if (rm.edge && lod >= 1) RF.box(rm.edge, col, 0.07, 0.1, L, x - dir * 0.02, yE - 0.05, zm, { uv: { world: 0.3, worldV: 0.1 } });
     if (S.gutters !== false) RF.box(M.plain, gut, 0.11, 0.09, L, x + dir * 0.06, yE - tv - 0.06, zm);
   };
@@ -615,7 +619,7 @@ export function buildPent(H, FF, u0, u1, y, d, p, R, S, gutter, o = {}) {
   const L = u1 - u0, um = (u0 + u1) / 2;
   FF.box(M.plain, S.fasciaColor, L, 0.17, 0.04, um, yLow - 0.02, d - 0.02);
   if (rm.edge) FF.box(rm.edge, R.color, L, 0.09, 0.07, um, yLow + tv - 0.04, d - 0.02, { uv: { world: 0.3, worldV: 0.09 } });
-  FF.box(M.plain, S.soffitColor, L - 0.06, 0.02, d - 0.06, um, yLow - 0.1, d / 2);
+  FF.box(M.plain, S.soffitColor, L - 0.06, 0.02, d - 0.06, um, yLow - 0.1, d / 2, { contact: [2, 0.43, 0.93] });
   if (gutter && S.gutters !== false) FF.box(M.plain, S.gutterColor, L, 0.08, 0.1, um, yLow - 0.05, d + 0.05);
   // flashing against the wall
   FF.box(M.plain, S.flashColor, L, 0.06, 0.05, um, y + tv + 0.02, 0.02);

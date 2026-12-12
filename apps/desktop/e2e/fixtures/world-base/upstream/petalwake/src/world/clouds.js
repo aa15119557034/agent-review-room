@@ -244,7 +244,10 @@ void main(){
     float rim = pow(light, uCloudP3.y) * uCloudP3.x;
     float lining = 0.14 + 0.32 * pow(max(0.0, mu), 4.0);
     vec3 beam = uSunColor * uCloudP0.rgb * (light * uCloudP0.w + rim * lining);
-    vec3 amber = mix(vec3(0.86, 0.53, 0.38), vec3(1.04, 1.06, 0.91), smoothstep(0.14, 0.91, light));
+    // Warm light in the thinner folds, peach-white on the exposed crowns.
+    float crest = smoothstep(0.37, 0.97, 0.66 * light + 0.34 * f.b);
+    vec3 amber = mix(vec3(0.79, 0.37, 0.22), vec3(1.04, 1.12, 0.99), crest);
+    amber *= mix(0.72, 1.03, smoothstep(0.19, 0.89, f.b));
     beam *= mix(vec3(1.0), amber, dusk);
     vec3 S = shade + beam;
     S += dusk * vec3(0.125, 0.041, 0.032) * air * (0.38 + f.b);

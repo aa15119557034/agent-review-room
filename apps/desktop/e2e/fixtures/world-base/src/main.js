@@ -393,6 +393,39 @@ async function init() {
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
   look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group);
+  // Submit link requests in the actual pass, after the camera, target and
+  // visibility have settled. Leave all diagnostics to Three's normal first use.
+  const beforePass = scene.onBeforeRender;
+  let submittedCube = false;
+  scene.onBeforeRender = function (r, activeScene, view, target) {
+    beforePass.call(this, r, activeScene, view, target);
+    const main = target === look.pipeline.sceneRT;
+    const cube = refl && target?.isWebGLCubeRenderTarget;
+    if (!main && (!cube || submittedCube)) return;
+    if (main) scene.onBeforeRender = beforePass;
+    else submittedCube = true;
+
+    // All six directions are drawn for the street cubes. The main camera
+    // needs only its first frustum, including objects exempt from culling.
+    const frustum = main && new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse),
+      r.coordinateSystem, view.reversedDepth);
+    const selected = [];
+    activeScene.traverseVisible(object => {
+      if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite)) return;
+      if (!object.layers.test(view.layers)) return;
+      const m = object.material;
+      if (Array.isArray(m) ? !m.some(part => part.visible) : !m.visible) return;
+      if (frustum && object.frustumCulled &&
+          !(object.isSprite ? frustum.intersectsSprite(object) : frustum.intersectsObject(object))) return;
+      selected.push(object);
+    });
+    // The source group supplies only renderables, without reparenting them.
+    // Lights come once from the target scene, including its current shadows.
+    const batch = new THREE.Group();
+    batch.traverse = visit => selected.forEach(visit);
+    r.compile(batch, view, activeScene);
+  };
   if (refl) {
     stage('正在烘焙湿路分区反射…');
     const zonesBake = await bakeStreetZones({ world: worldBase, layout: layoutModule, params: refl, uniforms: station.zones.uniforms,

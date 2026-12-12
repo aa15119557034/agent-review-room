@@ -35,7 +35,8 @@ export function buildApartment(H, F, w, depth, r) {
     const sl = slabF(pts, tv, (q) => [q[0] / 1.08, -(hz - s * q[2]) * 1.02]);
     H.gb.mesh(M.metal, '#6d7680', sl.p, sl.n, sl.u, sl.i, RF.M(0, 0, 0));
     RF.box(M.plain, '#e9e6df', 2 * hx, 0.2, 0.04, 0, yE - tv - 0.05, s * (hz - 0.02));
-    RF.box(M.plain, '#e9e6df', 2 * hx - 0.04, 0.02, o - 0.04, 0, yE - tv - 0.12, s * (bd / 2 + o / 2));
+    RF.box(M.plain, '#e9e6df', 2 * hx - 0.04, 0.02, o - 0.04, 0, yE - tv - 0.12, s * (bd / 2 + o / 2),
+      { contact: s > 0 ? [2, 0.43, 0.93] : [2, 0.93, 0.43] });
     RF.box(M.plain, '#8e949b', 2 * hx, 0.09, 0.1, 0, yE - tv - 0.06, s * (hz + 0.05));
     H.ctx.services.homeFittings?.eaves.push({
       FF: RF.sub(0, yE - tv, s * hz, s < 0 ? Math.PI : 0), w: 2 * hx, d: o,
@@ -77,7 +78,7 @@ export function buildApartment(H, F, w, depth, r) {
       // front 1F: tiny private garden; 2F: balcony
       if (fl === 1) {
         const BF = FR;
-        BF.box(M.plain, '#dcd6c8', uw, 0.16, 0.95, uc, y0 - 0.06, 0.475);
+        BF.box(M.plain, '#dcd6c8', uw, 0.16, 0.95, uc, y0 - 0.06, 0.475, { contact: [2, 0.39, 1] });
         BF.boxB(M.plain, '#d8d2c4', uw, 1.0, 0.07, uc, y0 + 0.03, 0.915);
         BF.box(M.plain, trim, uw, 0.05, 0.1, uc, y0 + 1.06, 0.915);
         if (i < n - 1) BF.boxB(M.plain, '#cfd6da', 0.04, 1.8, 0.9, uc + uw / 2, y0 + 0.03, 0.45); // partition 隔て板

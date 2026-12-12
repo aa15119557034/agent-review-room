@@ -98,13 +98,18 @@ async function checkCascade(T) {
     assert.ok(attr.array.every(Number.isFinite));
   }
   assert.ok(index.array.every(n => n < position.count));
-  const seams = new Map(), foot = [];
+  const seams = new Map(), curtain = new Map(), foot = [];
   for (let i = 0; i < position.count; ++i) {
     if (aFall.getZ(i) === 1) {
       assert.ok(position.getY(i) < 0, 'jet ends below the water surface');
       foot.push(position.getZ(i));
     }
     if (Math.abs(aFilament.getX(i)) !== 1) continue;
+    if (aFilament.getY(i) === -1) {
+      const key = [attributes.aBank.getX(i), aFall.getZ(i)].join('/');
+      if (!curtain.has(key)) curtain.set(key, []);
+      curtain.get(key).push(i);
+    }
     const key = [aFall.getW(i), aFall.getX(i), aFall.getZ(i)].join('/');
     if (!seams.has(key)) seams.set(key, []);
     seams.get(key).push(i);
@@ -114,7 +119,7 @@ async function checkCascade(T) {
   for (const pair of seams.values()) {
     if (pair.length < 2) continue;
     const [a, b] = pair;
-    if (aFall.getZ(a) <= 0.70) {
+    if (aFall.getZ(a) <= 0.54) {
       assert.equal(aFilament.getY(a) + aFilament.getY(b), 0);
       assert.ok(at(a).distanceTo(at(b)) < 1e-5, 'no daylight between lobes above separation');
       joined++;
@@ -122,6 +127,14 @@ async function checkCascade(T) {
     if (aFall.getZ(a) === 1 && at(a).distanceTo(at(b)) > 0.06) split++;
   }
   assert.ok(joined > 0 && split >= 5);
+  let closed = 0;
+  for (const [a, b] of curtain.values()) {
+    if (b === undefined) continue;
+    assert.ok(at(a).distanceTo(at(b)) < 1e-5, 'central stream must be watertight');
+    closed++;
+  }
+  assert.ok(closed > 0, 'connected lower curtain');
+  console.log('PASS joined central curtain samples', closed);
   assert.ok(Math.max(...foot) - Math.min(...foot) > 2, 'stagger the landing depths');
   console.log('PASS cascade, joined seam samples', joined, 'split tips', split, 'triangles', index.count / 3);
 }
