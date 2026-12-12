@@ -160,6 +160,9 @@ export class River {
           // two rock teeth. The thicker central channel spreads again at impact.
           const split = Math.sin(Math.PI * k ** 0.67) * Math.min(1, k / 0.115);
           const pinch = split * [0.12, 0.39, 0.33, 0.31, 0.19][L];
+          // Fan out across the cliff, then gather at the surveyed breakers.
+          // A shared lateral scale keeps the interior seams coincident.
+          const fan = THREE.MathUtils.smoothstep(k, 0.065, 0.57) * (1 - THREE.MathUtils.smoothstep(k, 0.66, 0.965));
           const drift = split * (0.11 + 0.075 * L) * Math.sin(4.9 * k + 2.2 * L);
           for (let j = 0; j < FA; j++) {
             const q = j / (FA - 1) * 2 - 1;
@@ -174,7 +177,7 @@ export class River {
             let distance = k * (reach + offset + THREE.MathUtils.lerp(width * (fold * 0.49 + fluting), lobe, opening));
             // A continuous, folded curtain below the rock teeth. Both sides
             // of each central seam use the same bank coordinate and drift.
-            const joined = curtain ? THREE.MathUtils.smoothstep(k, 0.54, 0.78) : 0;
+            const joined = curtain ? THREE.MathUtils.smoothstep(k, 0.54, 0.715) : 0;
             if (curtain) {
               // The bank-side fold turns back under the middle jet. Leave
               // the two outermost lobes free to break away from that fold.
@@ -190,6 +193,7 @@ export class River {
               lane -= tuck * (start === 11 ? 0.40 : 0.18);
               distance += tuck * (start === 11 ? 0.48 : 0.57) + opening * 0.17 * (1 - q*q);
             }
+            lane *= 1 + 0.19 * fan;
             fpos.push(last.x + last.tx * distance - last.tz * lane,
               last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
             fa.push(u, t, k, L);
@@ -408,6 +412,7 @@ precision highp float;
 attribute vec4 aFall;
 attribute float aBank;
 attribute vec4 aFilament;
+varying float vBank;
 varying vec3 vFilament;
 varying vec4 vFall;
 varying vec3 vWorld;
@@ -415,6 +420,7 @@ uniform vec2 uFlowDir;
 uniform float uTime;
 void main(){
   vFall = aFall;
+  vBank = aBank;
   float phase = (aFall.y - uTime) * 5.6 + aFall.w * 3.7;
   vec2 swirl = vec2(sin(phase + 2.4 * aFall.x), cos(phase * 1.36 + aFall.x));
   vWorld = position;
@@ -456,6 +462,7 @@ void main(){
 
 const FALL_FRAG = /* glsl */`
 precision highp float;
+varying float vBank;
 varying vec3 vFilament;
 varying vec4 vFall;
 varying vec3 vWorld;
@@ -481,7 +488,8 @@ void main(){
   // Long streaks stretch to several metres at the foot of the drop.
   // Cross them with short, travelling pockets of entrained air. Use
   // separate flight-time scales instead of scaling time by height.
-  float breakup = smoothstep(0.45, 0.94, k) * (1.0 - smoothstep(38.0, 132.0, distance(cameraPosition, vWorld)));
+  float detail = 1.0 - smoothstep(38.0, 132.0, distance(cameraPosition, vWorld));
+  float breakup = smoothstep(0.45, 0.94, k) * detail;
   vec2 folds = ntex(vec2(uv.x * 3.85 + thread * 29.0, travel * 654.0 + mass * 48.0 + u * 14.0)).rg;
   vec2 bubbles = ntex(vec2(uv.x * 9.7, travel * 1176.0) + folds.yx * vec2(23.0, 37.0)).ba;
   float pockets = 0.48 * folds.x + 0.36 * bubbles.x + 0.16 * ribbons.y;
@@ -538,6 +546,15 @@ void main(){
   vec3 foldLight = mix(vec3(0.103, 0.43, 0.62), vec3(0.31, 0.68, 0.79), sheet);
   scatter = mix(scatter, foldLight, turning * 0.88);
   scatter = mix(scatter, vec3(0.012, 0.16, 0.31), (1.0 - smoothstep(4.7, 7.1, height)) * (0.73 - 0.27 * sheet));
+  // Keep broad blue folds readable beyond the range of the individual bubbles.
+  // Their boundaries travel with the water, including across joined seams.
+  float layer = smoothstep(0.15, 0.64, k) * (1.0 - detail);
+  vec2 wash = ntex(vec2(vBank * 11.0 + 4.5 * mass, travel * 97.0)).rg;
+  float plane = smoothstep(0.42, 0.54, wash.r * 0.77 + 0.23 * mass);
+  vec3 blue = mix(vec3(0.028, 0.195, 0.37), vec3(0.125, 0.465, 0.685), plane);
+  blue = mix(blue, scatter, 0.29 + 0.66 * (1.0 - smoothstep(8.0, 19.0, height)));
+  veil = mix(veil, blue, layer * 0.89);
+  white *= 1.0 - layer * (0.24 + 0.65 * (1.0 - smoothstep(0.38, 0.58, wash.g))) * (1.0 - margin);
   veil = mix(veil, scatter, breakup * (0.63 + 0.26 * curtain));
   white *= 1.0 - 0.42 * breakup * (1.0 - margin) * (1.0 - smoothstep(6.1, 11.0, height));
   white = max(white, fleck * breakup * (1.0 - 0.28 * apron));

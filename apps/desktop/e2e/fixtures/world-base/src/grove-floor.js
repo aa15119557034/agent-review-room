@@ -1,3 +1,5 @@
+import { groundFor } from './island-ground.js';
+import { groveTree } from './grove-tree.js';
 import * as THREE from 'three';
 import { fbm, hash32, rngFrom, makeBatch, makeMaterial, TAU } from './scatter-common.js';
 
@@ -1132,11 +1134,163 @@ function pockets(ctx, trees, bushes, params, seed, shadeVolumes = []) {
   return patches;
 }
 
-// Nine island draws and six near refinements. Keep coherent patches together when
-// compacting the nearby records, with no per-frame mesh creation or sorting.
+// West plateau. The gap between the two stands follows the existing
+// walkable saddle. Keep the branch geometry continuous through the clearing.
+function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
+  const trees = [
+    [-349, -512.55, 1.57, 1.21, .91, .93],
+    [-351.7, -517.2, -.4, .92, 1.22, .8],
+    [-354.5, -506.4, .84, 1.35, 1.2, .84],
+    [-346.1, -504.7, -1.33, 1.11, .79, 1.07],
+    [-344.6, -515.4, 3.04, 1.27, .98, 1.04],
+    [-341.2, -512.95, .88, .7, .78, .87],
+    [-350.7, -503.8, 2.74, .84, 1.19, .89],
+    [-345.1, -520.7, -.9, .97, 1.17, .94],
+    [-340.2, -519.8, .37, 1.32, 1.31, .96],
+    [-338, -502.6, .27, .79, .8, 1.1],
+    [-336.6, -517.1, -1.89, .85, .8, 1.16],
+    [-326.4, -520.8, .74, 1.14, .89, .94],
+    [-328.3, -501, 2.64, 1.03, 1.03, 1.08],
+  ].map(([x, z, yaw, sx, sy, tr]) => ({ x, z, yaw, sx, sy, tr, y: ctx.groundY(x, z) - .11 }));
+  const wood = makeMaterial({ gradientMap, aerial, name: 'vegetation-west-wood' });
+  const leaf = makeMaterial({ gradientMap, aerial, name: 'vegetation-west-leaf' });
+  leaf.side = THREE.DoubleSide;
+  const obstacles = [], matrix = new THREE.Matrix4();
+  let triangles = 0, drawCalls = 0;
+  for (const seed of [63, 1]) {
+    const model = groveTree(seed);
+    const variant = trees.filter((_, i) => i % 2 === (seed === 63 ? 0 : 1));
+    triangles += variant.length * (model.wood.index.count + model.leaves.index.count) / 3;
+    for (const items of [variant.filter(t => t.x < -339), variant.filter(t => t.x >= -339)]) {
+      const trunk = makeBatch({ name: 'vegetation-west-tree', model: { geometry: model.wood }, material: wood, items });
+      const crown = makeBatch({ name: 'vegetation-west-crown', model: { geometry: model.leaves }, material: leaf, items });
+      root.add(trunk, crown);
+      drawCalls += 2;
+      items.forEach((tree, i) => {
+        trunk.getMatrixAt(i, matrix);
+        const fans = [];
+        obstacles.push({ x: tree.x, z: tree.z, r: .59 * tree.sx, h: 4 * tree.sy, fans });
+        for (const tip of model.fans) {
+          const { x, y, z } = tip.clone().applyMatrix4(matrix);
+          const fan = { x, y, z, r: .85 * tree.sx, h: .54 * tree.sy };
+          fans.push(fan);
+          shadeVolumes.push(fan);
+        }
+      });
+    }
+  }
+
+  // Fracture runs across the bank, alternating exposed faces with bracken.
+  const rng = rngFrom(5174);
+  for (const [x, z, span, rise, yaw] of [
+    [-352.2, -512.65, 1.46, .63, .42], [-348, -513.1, 1.72, 1.04, -.34],
+    [-346.5, -513.4, .88, .53, 1], [-351.4, -505.9, 2.18, 1.27, -.67],
+    [-347.2, -506.8, 1.14, .45, .48], [-343.8, -507.6, .8, .51, .87],
+    [-342, -514, 1.73, .84, 1.5], [-339.1, -505.4, 1.45, .96, -.62],
+    [-334.5, -515, 1.2, .42, .6], [-329.6, -505, .95, .46, .23],
+    [-325.7, -514, 1.5, .91, .94], [-321.3, -506.4, 1.04, .65, -1.21],
+  ]) {
+    const patch = { x, z, rock: [], shrub: [], chip: [], fern: [], contact: [] };
+    function anchor(key, px, pz, angle, w, h, d) {
+      const matrix = settle(ctx, px, pz, angle, w, h, d);
+      patch[key].push({ matrix, tint: .8 + rng() * .35 });
+      if (key === 'chip') return;
+      const shadow = matrix.clone().scale(vec(1.32, 1, 1.32));
+      shadow.elements[13] += .028;
+      patch.contact.push({ matrix: shadow });
+      if (key === 'rock') {
+        shadeVolumes.push({ x: px, z: pz, y: matrix.elements[13] + .34 * h, r: .46 * (w + d), h: .48 * h });
+        obstacles.push({ x: px, z: pz, r: .48 * w, h });
+      }
+    }
+    anchor('rock', x, z, yaw, span, rise, .74 * span);
+    const side = Math.sign(z + 510);
+    for (let i = 0; i < 18; ++i) {
+      const angle = TAU * rng();
+      const px = x + Math.cos(angle) * (span * .59 + rng());
+      const pz = z + Math.sin(angle) * (.41 * span + rng());
+      if (Math.abs(pz + 510) < 1.42) continue;
+      const big = i < 4 && (pz - z) * side > -.23;
+      const key = big ? 'shrub' : i % 3 ? 'fern' : 'chip';
+      const w = (big ? 1.05 : i % 3 ? .58 : .24) * (.68 + .8 * rng());
+      anchor(key, px, pz, angle, w, w * (.64 + .31 * rng()), .81 * w);
+    }
+    patches.push(patch);
+  }
+  // Partially buried chips collect at the edge of the tread.
+  const ground = groundFor(ctx.groundY, ctx.terrain.cell);
+  const gravel = { x: -335, z: -510, chip: [] };
+  for (let i = 0; i < 74; ++i) {
+    const cx = -355 + 38 * rng(), side = rng() < .5 ? -1 : 1;
+    const cz = -510 + .38 * Math.sin(.46 * (cx + 335)) - .26 * Math.cos(.74 * (cx + 335));
+    const edge = side * (.14 + .43 * rng());
+    for (let j = 0; j < 5; ++j) {
+      const x = cx + (rng() - .5) * .84, z = cz + edge + (rng() - .5) * .36;
+      const w = .034 + .106 * rng() ** 2;
+      const matrix = settle(ctx, x, z, TAU * rng(), w, w * .25, .68 * w);
+      matrix.elements[13] = ground(x, z) - .035 * w;
+      gravel.chip.push({ matrix, tint: .94 + rng() * .67, tr: 1.22 });
+    }
+  }
+  patches.push(gravel);
+  // The same broken stone reaches just under the shallow wash. Small
+  // scatter only, so a step cannot be stopped by the verge of the beach.
+  const shore = { x: -214, z: -488, pebble: [] };
+  for (let i = 0; i < 36; ++i) {
+    const cx = -218 + 9 * rng(), cz = -487.7 + 2.9 * (rng() - .5);
+    for (let j = 0; j < 9; ++j) {
+      const x = cx + (rng() - .5) * 1.28, z = cz + (rng() - .5) * .68;
+      const w = .027 + .13 * rng() ** 3;
+      const matrix = settle(ctx, x, z, TAU * rng(), w, w * .36, w * .66);
+      matrix.elements[13] = ground(x, z) - .055 * w;
+      shore.pebble.push({ matrix, tint: 1.07 + rng() * .75, tr: 1.1 });
+    }
+  }
+  // Eroded banks leave short shelves with open breaks between them.
+  for (const [cx, z, width] of [
+    [-217.3, -490.1, .52], [-216.62, -489.84, .32], [-216.08, -489.18, .26],
+    [-215.43, -488.48, .39], [-214.94, -488.34, .19], [-214.1, -487.6, .37],
+  ]) {
+    for (let i = 0; i < 15; i++) {
+      const x = cx + (rng() - .5) * width * 1.8;
+      const pz = z + (x - cx) * .81 + (rng() - .5) * .33;
+      const w = width * (i ? .12 + rng() * .31 : .63);
+      const matrix = settle(ctx, x, pz, -.89 + 1.14 * rng(), w, .39 * w, .74 * w);
+      matrix.elements[13] = ground(x, pz) - .054 * w;
+      shore.pebble.push({ matrix, tint: .78 + rng() * .85, tr: .93 });
+    }
+  }
+  patches.push(shore);
+  return { obstacles, triangles, drawCalls };
+}
+
+// Water-worn shingle. Bake the darker contact edge and the faint warm
+// grazing light into the shared rounded stone before instancing.
+function riverPebble() {
+  const geometry = new THREE.IcosahedronGeometry(.5, 1);
+  const p = geometry.attributes.position;
+  const color = [];
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const shoulder = Math.sin(x * 7 + z * 4 + y * 3);
+    const gain = (.34 + .66 * Math.min(1, Math.max(0, y * 2.4 + .24))) * (1 + .13 * shoulder);
+    color.push(.174 * gain, .16 * gain, .145 * gain);
+    p.setXYZ(i, x * (1 + .11 * shoulder), y * (.82 + .09 * shoulder), z * (1 + .16 * x));
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  return geometry;
+}
+
+// Compact nearby patches in place, without per-frame mesh creation or sorting.
 export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradientMap, aerial }) {
   const shadeVolumes = [];
   const patches = pockets(ctx, trees, bushes, params, seed, shadeVolumes);
+  const west = westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes);
+  for (const t of trees) {
+    if (Math.abs(t.x + 337) < 25 && Math.abs(t.z + 510) < 10) {
+      west.obstacles.push({ x: t.x, z: t.z, r: .6, h: 5 });
+    }
+  }
   const material = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-floor' });
   const fronds = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-fern' });
   fronds.side = THREE.DoubleSide;
@@ -1144,6 +1298,7 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   const batches = [];
   let triangles = 0;
   for (const [key, geometry, mat, refined] of [
+    ['pebble', riverPebble(), material],
     ['ledge', weatheredStone('ledge'), fronds],
     ['rock', weatheredStone('rock', false), material, weatheredStone('rock')],
     ['chip', outcrop(true), material, weatheredStone('chip')],
@@ -1206,5 +1361,5 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
       }
     }
   }
-  return { update, patches: patches.length, triangles, drawCalls: batches.length, shadeVolumes };
+  return { update, patches: patches.length, triangles: triangles + west.triangles, drawCalls: batches.length + west.drawCalls, shadeVolumes, obstacles: west.obstacles };
 }

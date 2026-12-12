@@ -9,7 +9,7 @@ const { pathToFileURL } = require('node:url');
 function forest(rng) {
   const ctx = {
     groundY: (x, z) => 20 + .033 * x + .01 * z, slope: () => .125,
-    island: { town: { nameAt: () => false } }, isWater: () => false,
+    terrain: { cell: 1.5 }, island: { town: { nameAt: () => false } }, isWater: () => false,
     cover: () => 1, inStation: () => false, obstacle: () => false,
     roadDist: x => ({ over: Math.abs(x) - 4 }),
   };
@@ -93,6 +93,66 @@ function checkOverlap(group, kind, pitch, previous) {
   assert(mean > previous, name + ' mean overlap did not improve');
 }
 
+// Exercise the actual keyboard path in both camera modes, including the
+// tangent of the low west crown and cleanup of the shared wake uniforms.
+async function checkWalk(url, T, U, obstacles) {
+  const { groundFor } = await import(url('src/island-ground.js'));
+  const { createTrailWalker, createShoreWalker } = await import(url('src/trail-walk.js'));
+  const heights = groundFor((x, z) => x * z, 2);
+  // At a cell centre the even diagonal connects (1,1) to (3,3).
+  assert.equal(heights(2, 2), 5);
+  assert.equal(heights(4, 2), 7);
+  assert.equal(heights(-2, -2), 5);
+  const dom = new EventTarget(), camera = new T.PerspectiveCamera(58, 1.6, .2, 16000);
+  const island = { heightAt: (x, z) => 20 + .033 * x + .01 * z, terrain: { cell: 1.5 }, U };
+  globalThis.window = new EventTarget();
+  globalThis.document = {};
+  const move = down => window.dispatchEvent(Object.assign(new Event(down ? 'keydown' : 'keyup'), { code: 'KeyW' }));
+  try {
+    const trail = createTrailWalker(island, camera, dom, obstacles);
+    trail.setEnabled(true);
+    trail.setView('third');
+    move(true);
+    let last = 0;
+    const eye = new T.Vector3();
+    for (let i = 0; i < 800; ++i) {
+      const feet = trail.update(1 / 60);
+      eye.copy(feet);
+      eye.y += 1.52;
+      const boom = eye.distanceTo(camera.position);
+      if (i) assert(Math.abs(last - boom) < .25, 'sudden change in third-person distance');
+      last = boom;
+    }
+    move(false);
+    assert(trail.position.x >= -315.26 && trail.position.x < -315);
+    assert.equal(trail.position.z, -510);
+    trail.setView('first');
+    assert(camera.position.distanceTo(eye) < 1e-5);
+    trail.dispose();
+
+    const field = U.uWake.value, map = U.uWakeTex.value;
+    // A submerged floor guarantees contact even at a trough.
+    const shore = createShoreWalker({ ...island, heightAt: () => -.42 }, camera, dom);
+    shore.setEnabled(true);
+    move(true);
+    for (let i = 0; i < 25; ++i) shore.update(1 / 60);
+    assert.notEqual(U.uWakeTex.value, map);
+    assert(U.uWakeTex.value.image.data.some(v => v > 0));
+    move(false);
+    for (let i = 0; i < 115; ++i) shore.update(1 / 60);
+    assert.equal(U.uWakeTex.value, map);
+    move(true);
+    for (let i = 0; i < 25; ++i) shore.update(1 / 60);
+    assert.notEqual(U.uWakeTex.value, map);
+    shore.dispose();
+    assert.equal(U.uWakeTex.value, map);
+    assert.equal(U.uWake.value, field);
+  } finally {
+    delete globalThis.window;
+    delete globalThis.document;
+  }
+}
+
 async function main() {
   const root = process.argv[2] || path.resolve(__dirname, '..');
   const url = relative => pathToFileURL(path.resolve(root, relative)).href;
@@ -111,6 +171,7 @@ async function main() {
     const stand = forest(rngFrom(43433));
     const { groundY } = stand.ctx;
     const grove = createGroveFloor({ ...stand, root: group, gradientMap: null, aerial: { island: { U } } });
+    await checkWalk(url, T, U, grove.obstacles);
     assert.equal(group.children.length, grove.drawCalls);
     let faces = 0;
     for (const mesh of group.children) faces += checkGeometry(mesh, T.Vector3);

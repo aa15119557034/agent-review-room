@@ -234,6 +234,8 @@ void main(){
   // Broad sweeps of taller grass, interleaved with cropped patches.
   float crest = smoothstep(.34, .65, sweep.b);
   hgt *= mix(.62, 1.86, crest) * (1.0 - .35 * swardMeadow(xz));
+  float tread = westTread(xz);
+  hgt *= mix(1.0, .086 + .11 * rnd.w, smoothstep(.1, .75, tread));
   wid *= smoothstep(0.12, 0.75, cover) * clamp(hgt / uBlade.y, 0.38, 1.0);
   root.y -= 0.012;
   #endif
@@ -246,6 +248,9 @@ void main(){
   float flutter = sin(uTime * (3.4 + rnd.x * 3.1) + rnd.y * 6.2831) * (0.035 + 0.11 * gust);
   vec2 lean = rdir * (0.16 + 0.26 * cl.z) + wdir * (0.10 + 0.82 * gust) * uWind.z * uLeanK + vec2(-wdir.y, wdir.x) * flutter;
   #ifdef PAINTED_SWARD
+  lean += vec2(1.07, .21 * rdir.y) * tread;
+  // Flattened stems lie in the soil stain instead of showing as dark pins.
+  root.y -= .035 * smoothstep(.22, .76, tread);
   lean += (sweep.rg - .5) * 1.28 + wdir * (.14 + .36 * gust) * crest;
   #endif
   vec4 wk = wakeAt(xz);

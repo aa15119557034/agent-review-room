@@ -1,3 +1,4 @@
+import { createTrailWalker, createShoreWalker } from './trail-walk.js';
 import * as THREE from 'three';
 import { createIsland, clearVegetationAreas } from './island.js';
 import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandShadowTint, shadowTintUniforms, shopInteriorBoxes } from './shadow-tint.js';
@@ -63,7 +64,13 @@ if (toonEnabled()) installToonHook(); // round 28: before any material exists
 const look = createLook(renderer, camera);
 worldBase.look = look;
 worldBase.styleState = { toon: true, flightEffects: false };
-let island, station, walker;
+let island, station, stationWalker, walker;
+function leaveWalk() {
+  if (walker !== stationWalker) walker.dispose();
+  else walker.setEnabled(false);
+  worldBase.walker = walker = stationWalker;
+  worldBase.cameraMode = stationWalker.view;
+}
 let skyFill;
 let originalFillColor, toonFillColor;
 const toWorld = (values) => station.toWorld(new THREE.Vector3(...values)).toArray();
@@ -71,7 +78,7 @@ const labels = { 'station-street': '车站区街道', 'station-port': '车站望
 function setView(name) {
   const view = worldBase.views.find(item => item.name === name);
   if (!view) throw new Error(`Unknown fixed camera: ${name}`);
-  walker.setEnabled(false);
+  leaveWalk();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   camera.fov = view.fov;
   camera.updateProjectionMatrix();
@@ -85,14 +92,19 @@ function setView(name) {
   document.querySelector('#walk').textContent = '进入步行';
 }
 worldBase.setView = setView;
-function startWalking() {
+function startWalking(area = 'station') {
+  leaveWalk();
+  if (area === 'trail') walker = createTrailWalker(island, camera, canvas, worldBase.vegetation?.trailObstacles ?? []);
+  if (area === 'shore') walker = createShoreWalker(island, camera, canvas);
+  worldBase.walker = walker;
+  look.pipeline.hasPrev = false;
   camera.fov = 58;
   camera.updateProjectionMatrix();
-  walker.setPose(station.spawn, 4, -8);
+  if (walker === stationWalker) walker.setPose(station.spawn, 4, -8);
   walker.setEnabled(true);
-  walker.setView(worldBase.cameraMode);
+  if (walker === stationWalker) walker.setView(worldBase.cameraMode);
   worldBase.currentView = 'walking';
-  document.querySelector('#mode').textContent = '步行 · 车站区';
+  document.querySelector('#mode').textContent = '步行 · ' + ({ station: '车站区', trail: '林缘望瀑', shore: '浅滩踏水' })[area];
   document.querySelector('#walk').textContent = '回到街道';
   document.querySelectorAll('[data-view]').forEach(button => button.classList.remove('active'));
   canvas.focus();
@@ -294,7 +306,7 @@ async function init() {
     worldBase.townGreenRect = [rect[0] + o.x, rect[1] + o.z, rect[2] + o.x, rect[3] + o.z];
     look.setTownGreenery(worldBase.townGreenRect);
   }
-  walker = station.createWalker(canvas);
+  stationWalker = walker = station.createWalker(canvas);
   worldBase.walker = walker;
   worldBase.views = [
     { name: 'station-street', fov: 58, position: toWorld([-1.2, 2.4, 36]), target: toWorld([0, 2.0, -25]) },
@@ -331,6 +343,7 @@ async function init() {
   ];
   setView('station-street');
   document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
+  document.querySelectorAll('[data-walk]').forEach(button => button.addEventListener('click', () => startWalking(button.dataset.walk)));
   document.querySelector('#walk').addEventListener('click', () => walker.enabled ? setView('station-street') : startWalking());
   document.querySelector('#camera').addEventListener('click', () => {
     worldBase.cameraMode = walker.view === 'third' ? 'first' : 'third';
@@ -392,7 +405,7 @@ async function init() {
   if (toonEnabled() && signLinesEnabled(worldBase.toon27?.params)) worldBase.toonSigns = markSignMaterials(scene);
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
-  look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group);
+  const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group);
   // Submit link requests in the actual pass, after the camera, target and
   // visibility have settled. Leave all diagnostics to Three's normal first use.
   const beforePass = scene.onBeforeRender;
@@ -455,16 +468,18 @@ async function init() {
   document.querySelector('#loading').hidden = true;
   let last = performance.now(), sampleStart = last, samples = 0;
   let shadowFrames = 0;
-  let pendingFrame;
+  let pendingFrame, pendingCascade;
   // The offscreen review ends while the world is still drawing. Stop the
   // page-owned frame loop before releasing materials and render targets.
   worldBase.dispose = () => {
     if (!worldBase.ready) return;
     worldBase.ready = false;
     cancelAnimationFrame(pendingFrame);
+    if (pendingCascade !== undefined) cancelIdleCallback(pendingCascade);
     removeEventListener('resize', resize);
     worldBase.weatheringDecals.dispose();
     worldBase.weathering.dispose();
+    leaveWalk();
     station.dispose();
     look.pipeline.dispose();
     renderer.dispose();
@@ -479,6 +494,7 @@ async function init() {
       island.update(dt, now / 1000);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       look.render(scene, dt);
+      if (!worldBase.ready) pendingCascade = requestIdleCallback(() => prepareCascade(renderer, camera));
       worldBase.ready = true;
       worldBase.cameraMode = walker.view;
       document.querySelector('#camera').textContent = `${walker.view === 'first' ? '第一' : '第三'}人称 · V`;

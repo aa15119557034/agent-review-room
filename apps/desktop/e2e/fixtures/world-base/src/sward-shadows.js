@@ -20,6 +20,11 @@ float swardTreeShade(vec3 p, float dist) {
     float gaps = vnoise(p.xz * .48) * .43 + vnoise(p.xz * 1.8) * .17;
     under = (.76 + .21 * gaps) * (1.0 - smoothstep(.38, 1.17, edge + gaps - .31));
   }
+  vec2 stand = (p.xz + vec2(351.0, 510.0)) / vec2(11.5, 8.0);
+  if (dot(stand, stand) < 1.44) {
+    float edge = dot(stand, stand) + .44 * vnoise(p.xz * vec2(.53, .31));
+    under = .9 * (1.0 - smoothstep(.48, 1.29, edge));
+  }
   vec3 q = (uSwardProjection * vec4(p, 1.0)).xyz;
   vec2 occluder = textureLod(uSwardDepth, q.xy, 0.0).rg;
   float falloff = uSwardShade * (1.0 - smoothstep(36.0, 55.0, dist));

@@ -163,13 +163,26 @@ void main(){
   moss *= max(spur, smoothstep(0.01, 0.10, min(vWeather.y, 1.0 - vWeather.y))) * fringe;
   moss *= smoothstep(0.3, 1.8, vP.y);
   moss *= mix(1.0, smoothstep(0.36, 0.55, chip * 0.30 + patina * 0.70), spur);
+  // Tilt the bedding across the tall spurs, with a chipped lip above
+  // each seam. Leave the low, wet pool ledges on their original material.
+  float cliff = spur * smoothstep(42.0, 64.0, vP.y);
+  float layer = vP.y + dot(vP.xz, vec2(0.15, -0.22)) + 0.54 * (patina - 0.5);
+  vec4 fault = ntex(vec2(dot(vP.xz, vec2(0.57, 0.82)), layer) * vec2(1.75, 8.0));
+  float parting = fault.r + 0.065 * (chip - 0.5) - 0.52;
+  float cut = cliff * smoothstep(0.37, 0.57, fault.b);
+  float fissure = 1.0 - smoothstep(0.012, 0.039, abs(parting));
+  float ridge = 1.0 - smoothstep(0.018, 0.054, abs(parting - 0.062));
+  float lichen = smoothstep(0.38, 0.59, 0.45 * fault.g + 0.33 * chip + 0.22 * wear.r);
+  moss *= mix(1.0, (0.28 + 0.51 * lichen) * (1.0 - 0.66 * fissure), cliff);
   vec3 stone = vRock * (0.36 + wear.r * 0.86);
+  stone *= 1.0 + cut * (0.14 * ridge - 0.33 * fissure) + cliff * (0.16 * smoothstep(0.49, 0.56, fault.a) - 0.08);
   stone *= mix(vec3(1.10, 1.00, 0.90), vec3(0.63, 0.76, 0.93), damp * 0.51);
   stone *= mix(vec3(0.48, 0.66, 0.85), vec3(1.0), smoothstep(0.0, 1.3, vP.y));
   stone *= 0.88 + 0.10 * smoothstep(0.35, 0.53, patina) + 0.12 * smoothstep(0.49, 0.63, chip);
   stone = mix(stone, mix(vec3(0.057, 0.078, 0.030), vec3(0.184, 0.254, 0.056), wear.r), moss);
   vec3 broken = stoneDetail(stone, vP, n.y, damp, moss);
-  stone = mix(stone, broken, nearby * (0.72 + 0.16 * spur));
+  // Let the mineral underneath show through the thin margin of the moss.
+  stone = mix(stone, broken, nearby * (0.72 + 0.16 * spur) * (1.0 - cliff * (0.48 - 0.32 * lichen)));
   float baked = texture(uLightTex, worldUV(vP.xz)).r;
   float sun = max(0.0, dot(n, uSunDir));
   sun = mix(sun, floor(sun * 4.0 + 0.5) / 4.0, 0.52);

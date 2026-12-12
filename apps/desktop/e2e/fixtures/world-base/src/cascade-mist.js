@@ -36,8 +36,8 @@ function impactFoam(island) {
       drops.push(x, (random() - 0.30) * 3.4, 0.026 + random() ** 2.2 * 0.064, random());
     }
   }
-  // Overlapping rolls along the waterline hold the larger splashes together.
-  // Keep the breakers discontinuous on both sides of the central current.
+  // The last grids span consecutive sections of a single breaker at close range.
+  const firstRoll = fans.length / 4;
   for (const [across, ahead, radius] of [
     [-8.7, 0.5, 0.63], [-6.45, 1.1, 1.24], [-4.7, 1.45, 2.24], [-3.0, 1.73, 1.03],
     [-0.4, 2.95, 0.92], [1.53, 1.92, 1.74], [3.89, 1.25, 2.14], [5.92, 1.12, 0.83],
@@ -54,12 +54,15 @@ uniform float uTime;
 varying vec3 vWorld;
 varying vec2 vSheet;
 varying float vSeed;
+varying float vRoll;
 void main(){
   vec2 lane = aJet.xy;
   float r = aJet.z, seed = fract(aJet.w);
   float phase = 6.283 * seed;
   float h;
   float u = position.x, v = uv.y;
+  // Both ends of a joint use the same distance from the fall.
+  vRoll = 1.0 - smoothstep(6.5, 14.0, distance(cameraPosition, modelMatrix[3].xyz));
   vSeed = aJet.w;
   vSheet = vec2(u, v);
   if (r > 0.2) {
@@ -77,6 +80,26 @@ void main(){
       lane.x += ((1.24 + 0.53 * push) * u + 0.08 * swell + sign(lane.x) * push * curl * 0.71) * r;
       lane.y += r * (1.78 * v - 0.86 - 0.43 * u*u + 0.15 * swell + (0.25 + 0.11 * shoulder) * curl + push * 0.39);
       h = -0.12 + r * curl * (1.0 - u*u) * (0.79 - 0.29 * push + 0.16 * shoulder + 0.12 * pulse + 0.16 * fan);
+      if (vRoll > 0.0) {
+        // Two pressure maxima drive one lateral crest. The leading edge
+        // rolls over the hollow and trails off in the direction of flow.
+        float section = float(gl_InstanceID - ${firstRoll}) + 0.5 * (u + 1.0);
+        float x = section * (20.0 / ${(fans.length / 4 - firstRoll).toFixed(1)}) - 10.0;
+        vec2 jets = (vec2(x) - vec2(-4.7, 2.5)) / vec2(2.1, 3.0);
+        float force = dot(exp(-jets * jets), vec2(1.0));
+        float wave = 1.93 * x - 3.25 * uTime;
+        float eddy = sin(0.87 * x + 2.51 * uTime + 0.53 * sin(wave));
+        float tongue = sin(wave + 0.68 * eddy + 2.4 * v);
+        float edge = 1.0 - smoothstep(8.0, 10.0, abs(x));
+        float span = 0.63 + 0.92 * force + 0.16 * eddy + 0.13 * tongue;
+        float front = 1.74 - 0.021 * x*x - 0.088 * x + 0.4 * force + 0.32 * eddy;
+        float hook = 1.38 * v - 0.71 + 0.48 * curl + 0.21 * sin(6.283 * (v - 0.32));
+        vec2 sheet = vec2(x + 0.17 * curl * eddy, front + hook * span + 0.12 * tongue);
+        float rise = curl * (0.86 + 0.22 * cos(3.14 * v) + 0.11 * sin(3.7 * x - uTime * 5.3 + v));
+        lane = mix(lane, sheet, vRoll);
+        h = mix(h, -0.13 + edge * rise * span, vRoll);
+        vSheet.x = mix(u, x / 10.0, vRoll);
+      }
     } else if (aJet.w > 1.0) {
       float angle = (v - 0.50) * 3.14;
       float fold = sin(4.7 * u + phase + sin(uTime * 4.6 + phase) + v * 3.1);
@@ -87,6 +110,12 @@ void main(){
       lane += (v * (1.98 + 0.46 * pulse) - 0.59) * r * flight;
       lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.38 * v);
       h = -0.23 + 4.0 * v * (1.0 - v) * r * (0.34 + 0.21 * pulse + 0.88 * fan);
+    }
+    // Keep the higher thrown tongues behind the wave while flattening
+    // the little detached fans on the downstream side.
+    if (aJet.w < 2.0) {
+      float forward = smoothstep(0.15, 2.45, lane.y);
+      h = mix(h, (h + 0.16) * (0.84 - 0.53 * forward) - 0.16, vRoll);
     }
   } else {
     float speed = 4.7 + seed * 6.0;
@@ -107,6 +136,7 @@ void main(){
 varying vec3 vWorld;
 varying vec2 vSheet;
 varying float vSeed;
+varying float vRoll;
 uniform float uTime;
 uniform vec2 uFlow;
 ${NOISE_TEX}
@@ -118,6 +148,11 @@ void main(){
     white = 0.98;
   } else {
     vec2 uv = vSheet * vec2(114.0, 132.0) + vec2(vSeed * 118.0, -uTime * 61.0);
+    if (vSeed > 2.0 && vRoll > 0.0) {
+      // Carry the foam over the whole sheet without resetting at joins.
+      vec2 stream = vec2(207.0 * vSheet.x - 8.0 * uTime, 147.0 * vSheet.y - 72.0 * uTime);
+      uv = mix(uv, stream, vRoll);
+    }
     vec2 billow = ntex(uv).rg;
     float cell = billow.x * 0.69 + ntex(uv * 2.24).a * 0.31;
     float lip = vSheet.y + (billow.y - 0.5) * 0.29;
@@ -133,6 +168,11 @@ void main(){
       cover = smoothstep(0.34, 0.44, cell + 0.15 * rim + 0.16 * lace * web - 0.13 * fringe - 0.04 * hollow + (froth - 0.5) * 0.43);
       white = smoothstep(0.49, 0.58, cell + 0.16 * rim + 0.065 * web - 0.055 * fringe - 0.11 * hollow);
       white = max(white, max(lace * web, smoothstep(0.56, 0.64, froth + 0.06 * web - 0.09 * lace)));
+      float line = 1.0 - smoothstep(0.036, 0.112, abs(lip - 0.50 + 0.055 * (froth - 0.5)));
+      float skin = smoothstep(0.39, 0.48, cell + 0.14 * rim + 0.09 * web - 0.105 * lace + 0.21 * (froth - 0.5));
+      float trace = smoothstep(0.53, 0.63, cell + 0.095 * web + 0.11 * rim - 0.085 * hollow);
+      cover = mix(cover, max(skin, line), vRoll);
+      white = mix(white, max(line, max(trace, web * lace)), vRoll);
     } else if (vSeed > 1.0) {
       cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
       white = smoothstep(0.51, 0.65, cell + 0.10 * rim + 0.075 * web - 0.046 * fringe);
@@ -145,7 +185,9 @@ void main(){
     // splashes overlap. Anchor its foot to the pool, independent of fan UVs.
     vec2 current = ntex(vWorld.xz * 64.0 - uFlow * (uTime * 44.0)).ra;
     float foot = 1.0 - smoothstep(0.27, 0.82, vWorld.y + (current.x - 0.5) * 0.58);
-    white *= 1.0 - 0.91 * foot * smoothstep(0.35, 0.58, current.y);
+    float nearFoam = 1.0 - smoothstep(2.5, 7.0, distance(cameraPosition, vWorld));
+    white *= 1.0 - (0.91 - .42 * nearFoam) * foot * smoothstep(0.35, 0.58, current.y);
+    white = mix(white, .69 + .31 * white, nearFoam * .56 * (1.0 - vRoll));
     cover *= 1.0 - 0.81 * foot * smoothstep(0.61, 0.73, current.x);
   }
   if (cover < 0.42) discard;
@@ -161,7 +203,7 @@ void main(){
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 21);
     return mesh;
   }
-  const foam = jets('cascade-impact-foam', new THREE.PlaneGeometry(2, 2, 9, 8), fans);
+  const foam = jets('cascade-impact-foam', new THREE.PlaneGeometry(2, 2, 16, 14), fans);
   foam.position.copy(impact);
   foam.add(jets('cascade-impact-droplets', new THREE.PlaneGeometry(2, 2), drops));
   return foam;

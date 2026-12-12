@@ -256,21 +256,41 @@ const spurs = [
   [10.8, -22.65, 115.0, 3.55, 2.17, 0.18, 0.61, 0.21],
   [15.4, -21.9, 115.72, 3.05, 1.7, 0.12, 0.37, 0.31],
 ];
+// Back the tall overhangs with buttresses. Place the heads inside the
+// existing masses, keep a recess under their broken front edges and let
+// the lower courses recede into the surveyed cliff below each bench.
+// [outlet cross/along, top, radii, yaw, crest shear, vertical run]
+const roots = [
+  [42, -4, 104, 8.3, 7.5, -0.41, -1, 1, 28],    // central crown
+  [43, -4, 92, 9.8, 7.6, 0.26, -3, 1, 50],
+  [58, 28, 101, 11.5, 11.2, 0.30, 7, 3, 62],      // upstream shoulder
+  [-31, 5, 107, 7.8, 8, -0.58, -1, 0, 40],    // opposite bank
+  [-42, 23, 111, 10.4, 12.4, -0.42, -1, 0, 53],
+];
 const verts = [...pos], coords = [...uv], paint = [...colors];
 const outline = [[-0.98,-0.37],[-0.75,-0.82],[-0.33,-1],[0.54,-0.93],[0.87,-0.72],
   [1,-0.15],[0.92,0.44],[0.64,0.89],[-0.07,0.98],[-0.73,0.76],[-1.0,0.45]];
-for (const [id, [a, d, top, width, depth, turn, da, dd]] of spurs.entries()) {
+for (const [id, [a, d, top, width, depth, turn, da, dd, run]] of spurs.concat(roots).entries()) {
+  const root = run !== undefined;
   const anchorX = ox - dz * a + dx * d, anchorZ = oz + dx * a + dz * d;
   const size = Math.min(width, depth);
   const bed = height(anchorX, anchorZ);
   const high = top > 11 && width >= 5;
   const crown = top > 110 && width > 1 && !high;
-  const base = high ? Math.max(-7, top - 1.55 * size - width * 1.28)
+  const base = root ? top - run : high ? Math.max(-7, top - 1.55 * size - width * 1.28)
     : Math.min(top - (crown ? 11 : size), bed - size * 0.7);
   const rise = top - base;
   const bevel = Math.min(size * 0.32, rise * 0.21);
-  const tilt = (hash(id, 448) - 0.5) * bevel * 2.56;
-  const sections = [[0, 0.80], [0.12, 1.18], [0.31, 1.24], [0.44, 1.05],
+  const tilt = (hash(id, 448) - 0.5) * bevel * (root ? 1.72 : 2.56);
+  // Roots follow a stepped bedding plane. Alternate rock that breaks back
+  // sharply with longer slabs which fan out at the foot. The change of
+  // course varies between stacks so the faults do not meet in a straight line.
+  const fault = hash(id, 723) * 0.10;
+  const sections = root ? [[0, 0.72], [0.13, 0.89], [0.24, 0.94], [0.34, 1.02],
+    [0.39, 0.96], [0.426, 0.98], [0.45, 1.02], [0.49, 0.99],
+    [0.56 + fault, 0.95], [0.59 + fault, 0.98], [0.64 + fault, 1.01],
+    [0.68 + fault, 0.87], [0.825, 0.88], [0.927, 0.62], [1, 0.43]]
+    : [[0, 0.80], [0.12, 1.18], [0.31, 1.24], [0.44, 1.05],
     [0.52, 1.04], [0.56, 0.87], [0.72, 0.94], [0.81, 0.85], [0.93, 0.68], [1, 0.39]];
   // Trace the actual backing slope at each course. Tuck the base well
   // inside it, bulge over a broken bench and taper back towards the crest.
@@ -278,6 +298,7 @@ for (const [id, [a, d, top, width, depth, turn, da, dd]] of spurs.entries()) {
   const length = Math.hypot(a, d - anchorD);
   const along = a / length, across = (d - anchorD) / length;
   const contact = t => {
+    if (root && t >= 0.56) return 0;
     if (crown) return 2.8 * size * (1 - ramp(0, 0.46, t));
     if (!high) return 0;
     const y = Math.min(108, base + t * rise);
@@ -286,6 +307,7 @@ for (const [id, [a, d, top, width, depth, turn, da, dd]] of spurs.entries()) {
       oz + dz * anchorD + (dz * across + dx * along) * r) < y && r < 163) r += 0.2;
     const footprint = Math.hypot(width * along, depth * across);
     const setback = 1.43 * (1 - ramp(0, 0.34, t)) + 0.29 * ramp(0.42, 1, t);
+    if (root) return Math.max(0, r - length + footprint * 1.75) * (1 - ramp(0.03, 0.51, t));
     return r - length + footprint * (setback - 0.46 + 0.11 * Math.sin(10 * t + id));
   };
   const offsets = new Map(sections.map(([t]) => [t, contact(t)]));
@@ -293,8 +315,12 @@ for (const [id, [a, d, top, width, depth, turn, da, dd]] of spurs.entries()) {
   const ring = outline.length;
   const tile = 0.15 + 0.70 * hash(id, 192);
   const point = (u, v, y, t, light) => {
-    const s = u * Math.cos(turn) - v * Math.sin(turn) + da * t * 0.63 + offsets.get(t) * along;
-    const r = u * Math.sin(turn) + v * Math.cos(turn) + dd * t * 0.63 + offsets.get(t) * across;
+    // The first shoulder leans downstream, the other crosses beneath the
+    // overhanging diagonal slab. Recess the underside to retain edge shade.
+    const skew = root ? Math.sin(t * 7.3 + id * 2.83) * ramp(0.09, 0.45, t) * (1 - ramp(0.80, 1, t)) : 0;
+    const lip = root && a < -40 ? ramp(0.54, 0.72, t) * (1 - ramp(0.75, 0.93, t)) : 0;
+    const s = u * Math.cos(turn) - v * Math.sin(turn) + da * t * 0.63 + offsets.get(t) * along + skew * width * 0.21 + lip * 2.95;
+    const r = u * Math.sin(turn) + v * Math.cos(turn) + dd * t * 0.63 + offsets.get(t) * across - skew * depth * 0.21 + lip * 0.85;
     const x = anchorX - dz * s + dx * r, z = anchorZ + dx * s + dz * r;
     verts.push(x, y, z);
     // Negative U selects a dry-face bake. Fold it back in the shader, so
@@ -307,11 +333,13 @@ for (const [id, [a, d, top, width, depth, turn, da, dd]] of spurs.entries()) {
   for (const [level, [t, radius]] of sections.entries()) {
     for (const [j, [u, v]] of outline.entries()) {
       const notch = hash(j, id + 37) - 0.5;
-      const offset = notch * 0.36 + (hash(j + id, level + 32) - 0.5) * 0.20;
+      const offset = notch * 0.36 + (hash(j + id, level + 32) - 0.5) * (root ? 0.14 : 0.20)
+        + (root ? 0.19 * Math.sin(u * 3.1 + id * 4.9 + t * 11.5 + 2.2 * v) : 0);
       const shear = Math.sin(t * 4.6 + id) * (0.12 + 0.27 * hash(id, 90));
-      const y = base + t * rise + (u + v * 0.6) * tilt + notch * bevel * 0.91 + (hash(id + j, level) - 0.5) * bevel * 0.32;
+      const y = base + t * rise + (u + v * 0.6) * tilt + notch * bevel * 0.91 + (hash(id + j, level) - 0.5) * bevel * (root ? 0.12 : 0.32);
       point(width * (u * (radius + offset) + shear), depth * v * (radius + offset), y, t,
-        0.68 + 0.32 * ramp(0.09, 0.93, t) + 0.09 * hash(j, id + 45));
+        (0.68 + 0.32 * ramp(0.09, 0.93, t) + 0.09 * hash(j, id + 45)) *
+          (root ? 0.72 + 0.14 * ramp(0.46, 0.58, t) - 0.19 * ramp(0.69, 0.94, t) : 1));
       if (level > 0) {
         const b = start + level * ring, l = b + j, r = b + (j + 1) % ring;
         idx.push(l - ring, r - ring, l, l, r - ring, r);
@@ -332,6 +360,40 @@ model.setIndex(idx);
 model.computeVertexNormals();
 model.computeBoundingBox();
 const modelCount = verts.length / 3;
+// Bake short-range sky occlusion from the adjacent rock faces, including
+// overhangs. Keep the original shoreline lighting and atlas intact.
+const blocks = [];
+for (let i = count; i < modelCount; ++i) {
+  if (verts[i * 3 + 1] < 42) continue;
+  blocks.push(i);
+}
+const triangles = [], point = i => new THREE.Vector3().fromBufferAttribute(model.attributes.position, i);
+for (let i = 0; i < idx.length; i += 3) {
+  if (idx[i] < count) continue;
+  const tri = new THREE.Triangle(point(idx[i]), point(idx[i + 1]), point(idx[i + 2]));
+  if (Math.max(tri.a.y, tri.b.y, tri.c.y) >= 42) triangles.push(tri);
+}
+const ray = new THREE.Ray(), hit = new THREE.Vector3();
+const dirs = Array.from({ length: 16 }, (_, j) => {
+  const h = (j + 0.5) / 16, r = Math.sqrt(1 - h * h);
+  return new THREE.Vector3(Math.sin(j * 2.4) * r, h, Math.cos(j * 2.4) * r);
+});
+for (const i of blocks) {
+  const p = point(i), normal = new THREE.Vector3().fromBufferAttribute(model.attributes.normal, i);
+  ray.origin.copy(p).addScaledVector(normal, 0.09);
+  const candidates = triangles.filter(t => t.closestPointToPoint(p, hit).distanceToSquared(p) < 100);
+  let shadow = 0;
+  for (const dir of dirs) {
+    ray.direction.copy(dir);
+    let d = 10;
+    for (const { a, b, c } of candidates) {
+      if (ray.intersectTriangle(a, b, c, false, hit)) d = Math.min(d, hit.distanceTo(ray.origin));
+    }
+    shadow += 1 - ramp(0.03, 10, d);
+  }
+  const light = 1 - 0.44 * ramp(42, 64, p.y) * shadow / dirs.length;
+  for (let channel = 0; channel < 3; ++channel) paint[i * 4 + channel] = Math.round(paint[i * 4 + channel] * light);
+}
 if (modelCount > 65535) throw Error('Gorge exceeds Uint16 vertex limit');
 
 // Static indexed mesh, with an occluded limestone vertex colour for offline viewing.
@@ -368,5 +430,5 @@ for (const [name, data] of [['cascade-gorge.glb', glb], ['gorge-erosion.png', pn
     if (!fs.readFileSync(file).equals(data)) throw Error('Stale generated asset: ' + name);
   } else fs.writeFileSync(file, data);
 }
-console.log({ vertices: modelCount, spurs: spurs.length, triangles: idx.length / 3, buried, boundary: 2 * (cols + rows),
+console.log({ vertices: modelCount, spurs: spurs.length, roots: roots.length, triangles: idx.length / 3, buried, boundary: 2 * (cols + rows),
   minAO: Math.min(...shade), modelBytes: glb.length, textureBytes: png.length });

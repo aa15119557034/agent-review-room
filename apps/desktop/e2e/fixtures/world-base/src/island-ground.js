@@ -45,10 +45,26 @@ vec3 swardDetail(vec2 xz, float pixel) {
 }
 `;
 export const SWARD_DAPPLE = /* glsl */`
+// The bend crosses the open shoulder, then fades out before the exposed
+// rim. Soil and individual blade roots use the same world-space footprint.
+float westTread(vec2 xz) {
+  vec2 d = xz + vec2(335.0, 510.0);
+  if (abs(d.x) > 23.0 || abs(d.y) > 2.4) return 0.0;
+  float track = d.y - .38 * sin(.46 * d.x) + .26 * cos(.74 * d.x);
+  float width = .29 + .47 * vnoise(xz * vec2(.4, 1.6));
+  float scuff = vnoise(xz * vec2(1.9, 4.0));
+  float edge = abs(track) + .31 * (scuff - .52);
+  return (1.0 - smoothstep(15.5, 22.0, abs(d.x))) *
+    (1.0 - smoothstep(.28 * width, 1.53 * width, edge)) * (.7 + .3 * scuff);
+}
+float westGlade(vec2 xz) {
+  vec2 d = (xz + vec2(330.0, 510.0)) / vec2(14.0, 7.4);
+  return 1.0 - smoothstep(.25, 1.3, dot(d, d));
+}
 float swardMeadow(vec2 xz) {
   float hillside = 1.0 - smoothstep(85.0, 155.0, distance(xz, vec2(1060.0, 557.0)));
   float headland = 1.0 - smoothstep(31.0, 58.0, distance(xz, vec2(174.0, -1231.0)));
-  return max(hillside, headland);
+  return max(westGlade(xz), max(hillside, headland));
 }
 float swardCrest(vec2 xz) {
   vec2 d = xz - vec2(1060.0, 565.0);
@@ -95,6 +111,11 @@ export const SWARD_EXPOSURE = /* glsl */ `    tone *= mix(0.53, 1.0, sunlit);
       light *= 1.0 + 0.42 * crestLight;
       dappleShade *= 1.0 - 0.57 * crestLight;
     }
+    float glade = westGlade(P.xz) * sunlit;
+    float openingLight = glade * (.53 + .47 * smoothstep(.26, .66, field));
+    warmth = mix(warmth, .52, openingLight);
+    light *= 1.0 + .14 * openingLight;
+    dappleShade *= 1.0 - .87 * glade;
     float canopy = swardTreeShade(P, dist);
     light *= 1.0 - canopy * mix(0.19, 0.36, sunlit);
     warmth *= 1.0 - 0.61 * canopy;
@@ -421,6 +442,12 @@ ${SWARD_EXPOSURE}
     float strokes = smoothstep(0.30, 0.72, nzA.g * 0.45 + nzB.a * 0.55);
     paintLit *= 1.0 + (strokes - 0.5) * 0.24 * (1.0 - smoothstep(65.0, 200.0, dist));
     paintLit = mix(paintLit, fcol * (uSunColor * dif * sh + amb), saturate(tintAmt));
+    float tread = westTread(P.xz);
+    if (tread > 0.0) {
+      float grit = .58 * vnoise(P.xz * vec2(2.8, 4.2)) + .42 * vnoise(P.xz * vec2(23.0, 38.0));
+      vec3 soil = mix(vec3(.46, .31, .21), vec3(.67, .54, .32), smoothstep(.26, .75, grit));
+      paintLit = mix(paintLit, soil * light * mix(.6, 1.0, sunlit), tread * smoothstep(.12, .68, tread));
+    }
     paintLit *= swardDetail(localXZ, lawnPixel);
     paintLit *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     col = mix(col, paintLit, paintCover * soft);
@@ -552,4 +579,22 @@ void main(){`, 'flower bed dapple');
   uSize *= mix(1.0, 0.69, bedMix);`, 'wildflower spacing');
   }
   return shader;
+}
+
+// At walking distance Terrain._buildMesh subdivides each 1.5 m cell
+// along alternating diagonals. The texture's bilinear surface can differ
+// appreciably from the rendered triangles at the edge of the plunge pool.
+export function groundFor(heightAt, cell) {
+  return (x, z) => {
+    // Terrain.update places the first vertex on the texel centre.
+    const i = Math.floor(x / cell - .5), j = Math.floor(z / cell - .5);
+    const u = x / cell - .5 - i, v = z / cell - .5 - j;
+    const x0 = (i + .5) * cell, z0 = (j + .5) * cell;
+    const a = heightAt(x0, z0), b = heightAt(x0 + cell, z0);
+    const c = heightAt(x0, z0 + cell), d = heightAt(x0 + cell, z0 + cell);
+    if ((i + j) & 1) return u + v <= 1
+      ? a + (b - a) * u + (c - a) * v
+      : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+    return u < v ? a + (c - a) * v + (d - c) * u : a + (b - a) * u + (d - b) * v;
+  };
 }

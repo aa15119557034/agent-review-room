@@ -236,6 +236,7 @@ ${SWARD_EXPOSURE}
     float opening = sunlit * (1.0 - max(dappleShade, canopy));
     vec3 tip = mix(vec3(.98, 1.10, 1.31), vec3(1.88, 1.47, .86), opening);
     vec3 blade = ground * mix(vec3(1.0), tip, t * (0.83 + 0.34 * gust));
+    blade *= mix(vec3(1.0), vec3(.83, .89, 1.09), westGlade(P.xz) * opening);
     return blade + vec3(.082, .054, .008) * (opening * t * t * uBladeExposure);
 }`;
 
@@ -636,6 +637,20 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   });
   for (const g of keptTufts) push(g.kind, g);
   const beds = plantFlowerBeds(ctx, habitats, SP.grass.models, P.seed);
+  const wildflowers = [], countsWest = [];
+  for (const [index, cluster] of [
+    [-350.5, -511.65, .72, 26, .56, .64], [-346.3, -508.4, .86, 29, .56, .87],
+    [-342.5, -512.2, .84, 26, .85, .56], [-340, -511.5, .55, 18, .56, .64],
+    [-338.5, -506.8, 1.32, 43, .56, .87], [-335.9, -507.4, 1.13, 34, .85, .56],
+    [-333.5, -512.8, 1.67, 68, .56, .87], [-331.6, -511.75, .74, 16, .56, .87],
+    [-328.8, -513.4, 1.24, 38, .85, .56], [-326.1, -507.8, 1.42, 41, .56, .87],
+    [-324.5, -507.2, .91, 22, .64, .87], [-321.2, -512.7, .73, 19, .56, .87],
+  ].entries()) {
+    const { roots } = growFlowerCluster(ctx, cluster, rngFrom(hash32(P.seed, 111, index)), .31, wildflowers);
+    wildflowers.push(...roots);
+    countsWest.push(roots.length);
+  }
+  beds.push({ name: 'west', flowers: wildflowers, counts: countsWest, grass: [] });
   const grassBands = plantGrassBands(ctx, habitats, P.seed);
   const meadowSward = plantShortSward(ctx, habitats, P.seed);
   const carpetMaterial = paintedSward ? hillsideBladeMaterial(island) : null;
@@ -716,7 +731,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     grassBands: grassBands.map(({ name, counts }) => ({ name, tuftsPerBand: counts })),
     meadowSward: meadowSward.map(({ name, cells }) => ({ name, cells: cells.size, tiles: [...cells.values()].reduce((n, c) => n + c.items.length, 0) })) };
   const hillsideBatch = carpetMaterial && root.children.find(mesh => mesh.material === carpetMaterial);
-  worldBase.scatter = { ...(worldBase.scatter ?? {}), veg: { root, counts, summary, update, lods, materials, hillsideBatch, drawCalls, triangles, rejects, attempts, ms: +(performance.now() - t0).toFixed(1),
+  worldBase.scatter = { ...(worldBase.scatter ?? {}), veg: { root, trailObstacles: grove.obstacles, counts, summary, update, lods, materials, hillsideBatch, drawCalls, triangles, rejects, attempts, ms: +(performance.now() - t0).toFixed(1),
     trees: keptTrees.map(t => ({ kind: t.kind, x: t.x, z: t.z, r: t.r })), bushes: [...keptBushes, ...hedgeBushes].map(t => ({ kind: t.kind, x: t.x, z: t.z, r: t.r })), hedges: items[hk]?.map(h => ({ x: h.x, z: h.z })) ?? [], grass: keptTufts.map(t => ({ x: t.x, z: t.z })) } };
   console.info('[world-base] vegetation', JSON.stringify({ ...summary, drawCalls, triangles, ms: worldBase.scatter.veg.ms }));
   return worldBase.scatter.veg;
