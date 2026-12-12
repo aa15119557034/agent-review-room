@@ -139,6 +139,29 @@ async function checkCascade(T) {
   console.log('PASS cascade, joined seam samples', joined, 'split tips', split, 'triangles', index.count / 3);
 }
 
+async function checkShopSpill(T) {
+  const { groundSpillFronts } = await import(url('src/shop-spill.js'));
+  const root = new T.Group();
+  root.position.set(-92, 7, 114);
+  // The raised landing ends just short of the x = 0 sample and its bucket.
+  // The original barycentric tolerance still includes this point.
+  const paving = new T.Mesh(new T.PlaneGeometry(12, 6).rotateX(-Math.PI / 2));
+  const step = new T.Mesh(new T.PlaneGeometry(2, 4).toNonIndexed().rotateX(-Math.PI / 2));
+  step.position.set(-1.00005, .16, 0);
+  root.add(step, paving);
+  const fronts = [0, 3, 20].map(x => ({ center: [x, 0, 0], width: 2, normal: [0, 0, 1] }));
+  const [door, next, empty] = groundSpillFronts(fronts, [root],
+    { depth: 1.5, cell: .5, rayLift: .35 }, root.position);
+  const ys = f => f.positions.filter((_, i) => i % 3 === 1);
+  const close = (a, b) => Math.abs(a - b) < 1e-6;
+  assert.ok(ys(door).every((y, i) => close(y, door.positions[i * 3] <= 0 ? .18 : .02)));
+  assert.ok(ys(next).every(y => close(y, .02)));
+  assert.equal(next.index.length, 4 * 3 * 6);
+  assert.equal(door.index.length, 3 * 3 * 6, 'exclude quads that bridge the step');
+  assert.equal(empty.index.length, 0);
+  console.log('PASS spill grid, shared mesh, translated step, tolerant bucket boundary and empty front');
+}
+
 async function main() {
   const hook = registerHooks({ resolve(specifier, ctx, next) {
     return specifier === 'three' ? { url: three, shortCircuit: true } : next(specifier, ctx);
@@ -149,6 +172,7 @@ async function main() {
     await checkCascade(T);
     await checkHarbourLod(T);
     await checkDecals(T);
+    await checkShopSpill(T);
   } finally { hook.deregister(); }
 }
 

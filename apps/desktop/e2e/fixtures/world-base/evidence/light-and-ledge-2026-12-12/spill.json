@@ -1,0 +1,25 @@
+[
+  {
+    "faces": 2,
+    "bytes": 10512,
+    "msABBA": [
+      523,
+      366,
+      315,
+      513
+    ],
+    "sha256": "9f36da1734bb8f15c446bbe2564ffcd4166a79437b149f9fc7ae42e1f2634c54"
+  },
+  {
+    "faces": 10,
+    "first": "konbini",
+    "bytes": 178044,
+    "msABBA": [
+      3209,
+      472,
+      504,
+      3375
+    ],
+    "sha256": "c0bdd7af07f90edae7d39ad49e1bc6922d2fd6b48b32f91ca8c605e838169cc2"
+  }
+]
