@@ -8,24 +8,45 @@ uniform mat4 uSwardProjection;
 uniform float uSwardShade;
 float swardTreeShade(vec3 p, float dist) {
   if (dist >= 55.0) return 0.0;
+  // The two overlapping stands beside the clearing block skylight
+  // between their trunks. Brush out the edge toward the uphill opening.
+  vec2 grove = p.xz - vec2(66.5, 77.0);
+  float under = 0.0;
+  if (dot(grove, grove) < 576.0) {
+    vec2 bank = vec2(dot(grove, vec2(.97, -.24)), dot(grove, vec2(.24, .97))) / vec2(1.12, 1.17);
+    vec2 lee = (bank - vec2(-3.6, 7.0)) / vec2(7.8, 9.2);
+    vec2 roots = bank / vec2(13.0, 7.1);
+    float edge = min(dot(roots, roots), dot(lee, lee));
+    float gaps = vnoise(p.xz * .48) * .43 + vnoise(p.xz * 1.8) * .17;
+    under = (.76 + .21 * gaps) * (1.0 - smoothstep(.38, 1.17, edge + gaps - .31));
+  }
   vec3 q = (uSwardProjection * vec4(p, 1.0)).xyz;
   vec2 occluder = textureLod(uSwardDepth, q.xy, 0.0).rg;
-  if (occluder.g < 0.01) return 0.0;
+  float falloff = uSwardShade * (1.0 - smoothstep(36.0, 55.0, dist));
+  if (occluder.g < 0.01) return under * falloff;
   // Linear filtering interpolates coverage and premultiplied depth together.
   float depth = occluder.r / occluder.g;
   float shade = smoothstep(q.z + 0.001, q.z + 0.009, depth) * occluder.g;
   // The depth window snaps as we travel. Leaf gaps must stay on the ground.
   float leaf = vnoise(p.xz * vec2(2.7, 3.4));
-  return shade * (0.50 + 0.50 * smoothstep(0.18, 0.52, leaf))
-    * uSwardShade * (1.0 - smoothstep(36.0, 55.0, dist));
+  return max(under, shade * (0.50 + 0.50 * smoothstep(0.18, 0.52, leaf))) * falloff;
 }`;
 
 // Each closed leaf mass in build-canopy.cjs's far mesh is a separate
 // connected component. Recover its bounds once, before instancing, so the
 // gaps between major limbs track the individual tree plan at either LOD.
-function crownVolumes(geometry) {
+export function crownVolumes(geometry) {
   const { position, stationCrown } = geometry.attributes;
   const parent = Uint16Array.from({ length: position.count }, (_, i) => i);
+  // Box-projected UVs duplicate corners along texture seams. Reconnect
+  // coincident leaf vertices only for the shadow bounds, leaving UVs intact.
+  const corners = new Map();
+  for (let i = 0; i < position.count; i++) {
+    if (!stationCrown.getX(i)) continue;
+    const key = [position.getX(i), position.getY(i), position.getZ(i)].join(',');
+    if (corners.has(key)) parent[i] = corners.get(key);
+    else corners.set(key, i);
+  }
   function root(i) {
     while (parent[i] !== i) i = parent[i];
     return i;

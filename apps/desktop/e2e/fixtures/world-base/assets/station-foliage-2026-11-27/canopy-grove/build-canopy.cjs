@@ -339,7 +339,7 @@ function foliage(tree, far, bake) {
 }
 
 // Oblique projections stretch the paint into long streaks under the canopy.
-// Bake box-projected UVs per solid triangle in the close mesh, sharing a
+// Bake box-projected UVs per solid triangle at both distances, sharing a
 // vertex wherever the projection axis agrees. Negative U tags these islands.
 function unwrapCrown(mesh) {
   const out = part(), mapped = new Map();

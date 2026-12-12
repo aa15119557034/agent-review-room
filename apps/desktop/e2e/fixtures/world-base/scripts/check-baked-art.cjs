@@ -14,6 +14,9 @@ const three = url(vendor + 'build/three.module.js');
 async function checkModels(T) {
   const { GLTFLoader } = await import(url(vendor + 'examples/jsm/loaders/GLTFLoader.js'));
   const loader = new GLTFLoader();
+  const { crownVolumes } = await import(url('src/sward-shadows.js'));
+  const { mergeGeometries } = await import(url(vendor + 'examples/jsm/utils/BufferGeometryUtils.js'));
+  const volumes = [];
   const files = ['harbour-cart/citrus.glb', 'cascade-rocks/cascade-gorge.glb'];
   for (const tree of ['a', 'b', 'c', 'd']) for (const lod of ['', '-far']) files.push(`canopy-grove/canopy-${tree}${lod}.glb`);
   const a = new T.Vector3(), b = a.clone(), c = a.clone();
@@ -42,9 +45,23 @@ async function checkModels(T) {
     assert.ok(triangles > 0);
     const bounds = new T.Box3().setFromObject(scene);
     if (!file.startsWith('cascade-')) assert.ok(Math.abs(bounds.min.y) < 0.01, file + ' root height');
-    if (file.includes('-far')) assert.ok(triangles <= 304);
+    if (file.includes('-far')) {
+      assert.ok(triangles <= 304);
+      // Keep the wood in the merged geometry, with the same crown mask as scatter-common.
+      const parts = [];
+      scene.traverse(o => {
+        if (!o.isMesh) return;
+        const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        const mask = new Uint8Array(g.attributes.position.count).fill(o.userData.stationCrown === true ? 1 : 0);
+        g.setAttribute('stationCrown', new T.BufferAttribute(mask, 1));
+        parts.push(g);
+      });
+      volumes.push(crownVolumes(mergeGeometries(parts, false)).length);
+    }
     console.log('PASS', file, triangles, 'triangles');
   }
+  console.log('Crown shadow volumes', volumes);
+  assert.deepEqual(volumes, [13, 13, 11, 11], 'One shadow volume per far canopy lobe (A–D), across UV seams');
 }
 
 async function checkHarbourLod(T) {
