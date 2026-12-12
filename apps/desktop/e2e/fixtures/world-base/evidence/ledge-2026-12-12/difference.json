@@ -1,0 +1,644 @@
+[
+  {
+    "id": "afternoon-art-a-street",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sample-e-harbour",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sample-f-hillside",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sample-g-rail",
+    "changed": 1,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "afternoon-sample-h-north",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-cascade-overview",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-cascade-bank",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-cart-crate",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-cart-side",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-cart-rims",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-cascade-leaf-detail",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-lawn",
+    "changed": 6,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "afternoon-meadow",
+    "changed": 39074,
+    "over16": 24831,
+    "max": 219
+  },
+  {
+    "id": "afternoon-hill-turn",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-harbour-side",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-forest",
+    "changed": 60767,
+    "over16": 41588,
+    "max": 221
+  },
+  {
+    "id": "afternoon-edge",
+    "changed": 8743,
+    "over16": 5454,
+    "max": 211
+  },
+  {
+    "id": "afternoon-lip",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-basin",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-river-bend",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-river-run",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-lip-top",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-art-a-street",
+    "changed": 23,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-art-b-konbini",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-art-c-alley",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-art-d-laundry",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sample-e-harbour",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sample-f-hillside",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sample-g-rail",
+    "changed": 2,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-sample-h-north",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-shop-interior",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-cascade-overview",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-cascade-bank",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-cart-crate",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-cart-side",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-cart-rims",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-cascade-leaf-detail",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-ground-01",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-ground-02",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-spawn-1",
+    "changed": 5,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-spawn-3",
+    "changed": 4,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-cross-shop",
+    "changed": 13,
+    "over16": 0,
+    "max": 6
+  },
+  {
+    "id": "evening-corner",
+    "changed": 2,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-lawn",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-blind-1",
+    "changed": 2,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-blind-2",
+    "changed": 6,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-blind-3",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-blind-4",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-blind-5",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-meadow",
+    "changed": 44880,
+    "over16": 22694,
+    "max": 217
+  },
+  {
+    "id": "evening-hill-turn",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-headland",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-harbour-side",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-forest",
+    "changed": 116523,
+    "over16": 50901,
+    "max": 226
+  },
+  {
+    "id": "evening-edge",
+    "changed": 11990,
+    "over16": 5640,
+    "max": 218
+  },
+  {
+    "id": "evening-road-1",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-road-2",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-road-3",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-lip",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-basin",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-e3",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-river-bend",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-river-run",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-lip-top",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-new-1",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-new-2",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-new-3",
+    "changed": 3,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "evening-new-4",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-new-5",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-art-a-street",
+    "changed": 28,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "night-art-b-konbini",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-art-c-alley",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-art-d-laundry",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-shop-interior",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-cascade-bank",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-cart-crate",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-cart-side",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-cart-rims",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-ground-01",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-ground-02",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-spawn-1",
+    "changed": 5,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "night-cross-shop",
+    "changed": 13,
+    "over16": 0,
+    "max": 1
+  },
+  {
+    "id": "night-forest",
+    "changed": 60502,
+    "over16": 26421,
+    "max": 204
+  },
+  {
+    "id": "evening-sky-e-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sky-e-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sky-w-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sky-w-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sky-s-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sky-s-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sky-n-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "evening-sky-n-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-e-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-e-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-w-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-w-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-s-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-s-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-n-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "afternoon-sky-n-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-e-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-e-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-w-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-w-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-s-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-s-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-n-0",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  },
+  {
+    "id": "night-sky-n-15",
+    "changed": 0,
+    "over16": 0,
+    "max": 0
+  }
+]
