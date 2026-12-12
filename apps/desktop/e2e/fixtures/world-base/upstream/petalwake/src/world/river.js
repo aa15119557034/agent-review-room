@@ -368,9 +368,10 @@ void main(){
   vWorld.xz += (swirl.x * uFlowDir + swirl.y * vec2(-uFlowDir.y, uFlowDir.x)) * (aFall.z * 0.34);
   // The two edges of a jet contract out of phase as it breaks up. Keep
   // the surveyed lip fixed, and taper the displacement under the spray.
-  float ripple = sin(phase * 1.7 + 5.3 * aFall.x + 1.9 * aFall.w);
+  float ripple = sin(phase * 1.7 + 5.3 * aFall.x + 1.9 * aFall.w)
+               + 0.55 * cos(phase * 2.75 - 3.9 * aFall.x + 5.0 * aFall.z);
   float broken = smoothstep(0.38, 0.92, aFall.z) * (1.0 - smoothstep(0.98, 1.0, aFall.z));
-  vWorld.xz += vec2(-uFlowDir.y, uFlowDir.x) * ripple * broken * (0.046 + 0.11 * abs(aFall.x));
+  vWorld.xz += vec2(-uFlowDir.y, uFlowDir.x) * ripple * broken * (0.07 + 0.22 * abs(aFall.x));
   // The far river grid rises and narrows with terrain LOD. Match its lip.
   float d = distance(position, cameraPosition);
   float join = 1.0 - smoothstep(0.0, 0.35, aFall.z);
@@ -410,8 +411,9 @@ void main(){
   vec2 folds = ntex(vec2(uv.x * 3.85 + thread * 29.0, travel * 654.0 + mass * 48.0 + u * 14.0)).rg;
   vec2 bubbles = ntex(vec2(uv.x * 9.7, travel * 1176.0) + folds.yx * vec2(23.0, 37.0)).ba;
   float pockets = 0.48 * folds.x + 0.36 * bubbles.x + 0.16 * ribbons.y;
-  edge += breakup * (0.44 * (folds.y - 0.5) + 0.25 * (bubbles.y - 0.5));
-  flow += breakup * (0.35 * (pockets - 0.5) + 0.12 * (bubbles.y - 0.5));
+  float fray = folds.y * 0.61 + bubbles.y * 0.39;
+  edge += breakup * (1.12 * (fray - 0.5) + 0.06 * sin(17.0 * u + 10.0 * travel + seed));
+  flow += breakup * (0.52 * (pockets - 0.5) + 0.24 * (bubbles.y - 0.5));
   // The post pass treats alpha as outline coverage. Cut torn edges here,
   // keeping a bright thread along the torn margin instead of a black stroke.
   if (mix(abs(u), edge, smoothstep(0.015, 0.18, k)) > 1.0) discard;
@@ -430,7 +432,8 @@ void main(){
   white = max(white, streak * (0.74 + 0.18 * thread));
   white = max(white, margin * torn * (0.48 + glint * 0.51));
   float aerated = smoothstep(0.56, 0.675, pockets + 0.08 * apron + 0.045 * margin);
-  white = mix(white, max(white * (0.35 + 0.65 * smoothstep(0.26, 0.6, folds.x)), aerated * 0.88), breakup);
+  float shortStreak = smoothstep(0.34, 0.69, 0.62 * folds.x + 0.38 * bubbles.y);
+  white = mix(white, max(white * (0.17 + 0.80 * shortStreak), aerated * 0.78), breakup);
   veil = mix(veil, mix(vec3(0.019, 0.118, 0.198), vec3(0.10, 0.51, 0.52), smoothstep(0.26, 0.66, pockets)), breakup * 0.36);
   vec3 col = mix(veil * (1.0 - 0.20 * apron), vec3(0.64, 0.80, 0.86), white) * light;
   float lip = 1.0 - smoothstep(0.0, 0.11, k);

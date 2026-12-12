@@ -26,7 +26,9 @@ const STREET_BEAM = /* glsl */`
     float strength = smoothstep(-6.1, -3.0, along)
                    * (1.0 - smoothstep(4.9, 6.3, along))
                    * mix(0.40, 1.0, smoothstep(-5.15, 4.7, along));
-    float beam = gap * strength;
+    // The shopfronts occlude the centre of the street. Keep the low sun
+    // on the east paving and let it die away just inside the parking lane.
+    float beam = gap * strength * smoothstep(1.45, 3.85, along);
     if (beam < 0.001) return 0.0;
 
     // Project the east curb pole and the shop's A-board along the same light ray.
@@ -207,10 +209,13 @@ function makeMask(root, layout) {
       const rut = Math.abs(Math.abs(cross + 0.075 * drift) - 0.69);
       const wear = Math.sin(8.1 * x + 1.1 * z) * Math.sin(3.5 * z - 2.3 * x)
                  + 0.51 * Math.sin(21.2 * x + 7.1 * z) + 0.23 * Math.sin(34.0 * x - 12.5 * z);
-      const depression = 1 - smooth(0.06, 0.54, rut + 0.12 * wear);
+      // Darkened damp shoulders are wider than the low point where a
+      // coherent reflection can form. Do not let grain bridge the two ruts.
+      const depression = 1 - smooth(0.06, 0.43, rut + 0.085 * wear);
+      const channel = 1 - smooth(0.035, 0.215, rut + 0.043 * wear);
       const film = 1 - smooth(0.14, 1, q);
-      wet = Math.max(wet, film * (0.27 + 0.73 * depression));
-      puddle = Math.max(puddle, smooth(0.18, 0.72, depression * film - 0.09 * wear) * group.water);
+      wet = Math.max(wet, film * (0.13 + 0.87 * depression));
+      puddle = Math.max(puddle, channel * smooth(0.23, 0.77, film - 0.17 * wear) * group.water);
     }
     // Thin pools in the gutter have a broken edge. The dry decal mask above
     // also covers white lines, tactile paving and metal drain covers.
@@ -218,7 +223,7 @@ function makeMask(root, layout) {
     const curb = 1 - smooth(0.055, 0.25, Math.abs(edge - 2.91 + 0.049 * Math.sin(6.4 * z + x)));
     const runoff = curb * smooth(0.13, 0.81, Math.sin(z * 1.12 + x) + 0.28 * Math.cos(4.1 * z));
     wet = Math.max(wet, runoff);
-    puddle = Math.max(puddle, 0.62 * runoff);
+    puddle = Math.max(puddle, 0.43 * runoff);
     data[i * 2] = Math.round(wet * 255);
     data[i * 2 + 1] = Math.round(puddle * 255);
     wetPixels += data[i * 2] > 0 ? 1 : 0;

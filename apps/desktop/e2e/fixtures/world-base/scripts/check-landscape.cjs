@@ -257,11 +257,20 @@ async function inspect(url, mode) {
       const trace = await call(stationRoute, { shop, photos: false });
       await check();
       save(mode + '-walk', trace);
-      if (trial === 'prewarm-off') return;
-      const photos = await call(stationRoute, { shop, photos: true });
+      if (trial !== 'prewarm-off') {
+        const photos = await call(stationRoute, { shop, photos: true });
+        for (const { id, png } of photos) fs.writeFileSync(path.join(out, mode + '-' + id + '.png'), Buffer.from(png, 'base64'));
+        console.log(mode, trace.all, photos.length, 'separately captured frames');
+      }
+      // The real-time loop keeps submitting frames during readback. Check
+      // the last submission and unload it before destroying the GPU client.
+      await call(() => {
+        const gl = window.worldBase.renderer.getContext();
+        gl.finish();
+        if (gl.isContextLost()) throw Error('Lost the station route WebGL context');
+      });
       await check();
-      for (const { id, png } of photos) fs.writeFileSync(path.join(out, mode + '-' + id + '.png'), Buffer.from(png, 'base64'));
-      console.log(mode, trace.all, photos.length, 'separately captured frames');
+      await win.loadURL('about:blank');
       return;
     }
     const rows = [];

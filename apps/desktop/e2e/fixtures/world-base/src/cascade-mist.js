@@ -26,7 +26,10 @@ function impactFoam(island) {
       // Each curling fan has a cluster of shorter folds where it hits the pool.
       const radius = i < 50 ? 0.41 + random() * 0.95 * edge : 0.41 + random() * 0.62;
       const ahead = i < 50 ? (random() - 0.42) * 3.3 : random() * 3.1 + 0.61;
-      fans.push(x, ahead, radius, random() + (i < 50 ? 0 : 1));
+      // Spray loses volume as it spreads downstream. A thinner fan edge
+      // leaves open patches of blue between adjacent folds.
+      const spread = Math.max(0, ahead - 0.6) / 3.2;
+      fans.push(x, ahead, radius * (0.92 - 0.32 * spread), random() + (i < 50 ? 0 : 1));
     } else {
       drops.push(x, (random() - 0.30) * 3.4, 0.026 + random() ** 2.2 * 0.064, random());
     }
@@ -98,14 +101,14 @@ void main(){
     vec2 billow = ntex(uv).rg;
     float cell = billow.x * 0.69 + ntex(uv * 2.24).a * 0.31;
     float rim = 1.0 - smoothstep(0.085, 0.29, abs(vSheet.y - 0.47));
+    float web = 1.0 - smoothstep(0.0, 0.054, abs(billow.x - billow.y));
+    float fringe = smoothstep(0.32, 0.82, abs(vSheet.x)) + smoothstep(0.51, 0.92, vSheet.y);
     if (vSeed > 1.0) {
-      cover = 1.0;
-      white = smoothstep(0.525, 0.61, cell + 0.20 * vWorld.y);
+      cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
+      white = smoothstep(0.53, 0.69, cell + 0.13 * vWorld.y + 0.09 * web);
     } else {
-      float web = 1.0 - smoothstep(0.0, 0.054, abs(billow.x - billow.y));
-      float fringe = smoothstep(0.32, 0.82, abs(vSheet.x)) + smoothstep(0.51, 0.92, vSheet.y);
-      cover = smoothstep(0.39, 0.55, cell + 0.18 * web + rim * 0.05 - fringe * 0.17);
-      white = smoothstep(0.53, 0.61, cell + 0.13 * web + rim * 0.10);
+      cover = smoothstep(0.41, 0.57, cell + 0.18 * web + rim * 0.05 - fringe * 0.17);
+      white = smoothstep(0.55, 0.69, cell + 0.12 * web + rim * 0.085);
     }
   }
   if (cover < 0.42) discard;
