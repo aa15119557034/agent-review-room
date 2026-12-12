@@ -35,7 +35,9 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// r187 replaces the old soft mode on the first shadow pass. Use the final
+// mode from the start so precompiled programs have the same cache key.
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = false;
 
 const worldBase = window.worldBase = {
@@ -400,17 +402,18 @@ async function init() {
       ...createReflControl(station.zones.uniforms) };
     console.info(`[world-base] street zone cubes: ${zonesBake.zones.length} zones x 6 faces @ ${zonesBake.res}px baked in ${zonesBake.ms} ms`);
   }
-  // No island grass is visible at spawn. Its pooled meshes are normally created
-  // only when a cell enters view, causing a first-use compile on the north walk.
-  // All painted grass shells share the same program. Prime one real pool entry
-  // with the pipeline's linear target, without drawing it or changing visibility.
+  // Neither grass program is visible at spawn. The island shells share a
+  // program, while the hillside uses instancing. Even a distance-culled batch
+  // can select its program before the renderer checks its instance count.
   if (island.meadow.sward) {
     stage('正在准备草地材质…');
     const grass = island.meadow.shells.find(shell => shell.kind === 'grass');
     const target = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(look.pipeline.sceneRT);
-      await renderer.compileAsync(grass.mesh(0), camera, scene);
+      const batches = [grass.mesh(0)];
+      if (worldBase.vegetation.hillsideBatch) batches.push(worldBase.vegetation.hillsideBatch);
+      await Promise.all(batches.map(mesh => renderer.compileAsync(mesh, camera, scene)));
     } finally {
       renderer.setRenderTarget(target);
     }
