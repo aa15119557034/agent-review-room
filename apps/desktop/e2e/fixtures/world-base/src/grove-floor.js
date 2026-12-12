@@ -376,21 +376,62 @@ function spray(mesh, [x, y, z, r, h], rng, detail) {
   });
 }
 
+// A single swept bole joins the buttress to three staggered forks. Share
+// the bends across both detail levels so a cut never displaces a branch.
+function saplingStem(mesh, path, detail) {
+  const radii = [.163, .116, .073, .058, .044, .031];
+  const shade = [.033, .038, .031], wood = [.164, .091, .050];
+  let last;
+  for (let i = 0; i < path.length; ++i) {
+    const ringPoints = [];
+    for (let j = 0; j < 8; ++j) {
+      const angle = TAU * j / 8 + i * .052;
+      const groove = .79 + .21 * Math.cos(angle * 3 + .3 * i);
+      const p = path[i].clone().addScaledVector(ring(angle), radii[i] * (.91 + .17 * groove));
+      ringPoints.push([p, mix(shade, wood, groove * Math.min(i * .34, .96))]);
+    }
+    if (last) for (let j = 0; j < 8; ++j) {
+      const k = (j + 1) % 8;
+      mesh.triangle(last[j], ringPoints[j], last[k]);
+      mesh.triangle(last[k], ringPoints[j], ringPoints[k]);
+    }
+    last = ringPoints;
+  }
+  if (!detail) return;
+  // Embed the roots on the slope and soften the collar with a few blades
+  // growing from the same local ground plane. No change to the flower map.
+  for (let j = 0; j < 5; ++j) {
+    const angle = 2.4 * j, axis = ring(angle);
+    const elbow = axis.clone().multiplyScalar(.14 + .035 * Math.sin(angle)).setY(.054);
+    twig(mesh, path[2], elbow, .044, .048);
+    twig(mesh, elbow, axis.clone().multiplyScalar(.32 + .081 * Math.sin(angle * 3)).setY(-.052), .048, .006);
+    const foot = axis.clone().multiplyScalar(.185).setY(-.035);
+    for (let k = -2; k <= 2; k++) {
+      const shoot = ring(angle + .55 * k).multiplyScalar(.12 + .039 * k);
+      shoot.y = .17 + .14 * Math.cos(k + .47 * j) ** 2;
+      foldedLeaf(mesh, foot, shoot, .021, mix([.048, .103, .059], [.171, .264, .075], .55 + .2 * k));
+    }
+  }
+}
+
 function secondaryCrown(sapling, detail = false) {
   const mesh = surface(), rng = rngFrom(sapling ? 2359 : 685);
   const path = sapling
-    ? [vec(0, -.15, 0), vec(-.07, .44, .03), vec(.13, .95, -.11)]
+    ? [vec(0, -.12, 0), vec(-.012, .046, .009), vec(-.045, .193, .026),
+      vec(-.077, .37, .042), vec(.026, .633, -.013), vec(.13, .95, -.11)]
     : [vec(), vec(.55, .15, .04), vec(.97, .37, -.12), vec(1.77, .32, .15)];
-  for (let i = 1; i < path.length; ++i)
-    twig(mesh, path[i - 1], path[i], .161 - .032 * i, .129 - .032 * i);
+  if (sapling) saplingStem(mesh, path, detail);
+  else for (let i = 1; i < path.length; ++i)
+    twig(mesh, path[i - 1], path[i], .139 - .027 * i, .112 - .027 * i);
   const sprays = sapling ? underwood : lateral;
   sprays.forEach((lobe, i) => {
-    const from = path[(sapling ? [1, 2, 1] : [2, 3, 3, 3])[i]];
+    const from = path[(sapling ? [3, 5, 4] : [2, 3, 3, 3])[i]];
     const tip = vec(lobe[0], lobe[1], lobe[2]);
     const joint = from.clone().lerp(tip, .52);
     joint.y += i === 1 ? -.08 : .17;
-    twig(mesh, from, joint, .061, .037);
-    twig(mesh, joint, tip, .037, .013);
+    const width = sapling ? [.039, .031, .034][i] : .054;
+    twig(mesh, from, joint, width, .58 * width);
+    twig(mesh, joint, tip, .58 * width, .16 * width);
     spray(mesh, lobe, rng, detail);
   });
   return mesh.geometry();
@@ -491,7 +532,7 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
   for (const list of candidates.values()) {
     list.sort((a, b) => b.rank - a.rank);
     for (const { t, anchor, angle, axis, scale, rng, neighbours } of list.slice(0, 4)) {
-      const p = { x: t.x, z: t.z, side: [], sapling: [] };
+      const p = { x: t.x, z: t.z, side: [], sapling: [], contact: [] };
       const height = 1.1 + .62 * rng();
       const arm = new THREE.Matrix4().makeRotationY(-angle).scale(vec(scale, height, scale)).setPosition(anchor);
       add(p.side, arm, lateral, scale, height, .83 + .29 * rng());
@@ -513,6 +554,9 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
         planted.get(k).push({ x, z, width });
         const stems = settle(ctx, x, z, angle + sign * (1.1 + rng()), width, rise, width);
         add(p.sapling, stems, underwood, width, rise, .71 + .36 * rng());
+        const shadow = stems.clone().scale(vec(.74, 1, .63));
+        shadow.elements[13] += .024;
+        p.contact.push({ matrix: shadow });
       }
       patches.push(p);
     }

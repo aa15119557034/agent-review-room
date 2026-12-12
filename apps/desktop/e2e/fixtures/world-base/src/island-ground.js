@@ -523,19 +523,21 @@ void main(){`, 'flower bed dapple');
   #ifndef FLOWER_BED
   // The ambient term is independent of the sun. Cool the understorey
   // without losing the shaded flowers or dimming an opening in the canopy.
-  light.g *= 1.0 - .72 * canopyShade;
+  light.g *= 1.0 - .84 * canopyShade;
   #endif`, 'meadow crest flower light');
     const silhouette = 'vec4 shp = flowerShape(species);';
     shader = insert(shader, silhouette, `#ifdef FLOWER_BED
   petal *= mix(vec3(1.0), vec3(0.88, 0.94, 1.0), swardDapple(xz, uTime));
   #else
-  petal *= mix(vec3(1.0), vec3(.62, .72, .88), canopyShade);
+  petal *= mix(vec3(1.0), vec3(.41, .54, .73), canopyShade);
+  uSize *= 1.0 - canopyShade * (.21 + .28 * rnd.x);
   #endif
   ${silhouette}`, 'flower bed shade');
     const stem = 'float stemH = mix(0.58, 1.04, rnd.x) * shp.w * (0.7 + 0.3 * splat.a);';
     shader = insert(shader, stem, `${stem}
   #ifndef FLOWER_BED
   stemH *= mix(0.47, 0.64, smoothstep(0.13, 0.38, splat.r));
+  stemH *= 1.0 - .32 * canopyShade;
   #endif`, 'short open-meadow stems');
     const habitats = p.flowerBeds.map(({ bounds: [x0, z0, x1, z1], feather }) =>
       `smoothstep(0.0, ${f(feather)}, min(min(xz.x - ${f(x0)}, ${f(x1)} - xz.x), min(xz.y - (${f(z0)}), (${f(z1)}) - xz.y)))`);

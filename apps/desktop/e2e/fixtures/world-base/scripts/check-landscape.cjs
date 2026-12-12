@@ -262,15 +262,13 @@ async function inspect(url, mode) {
         for (const { id, png } of photos) fs.writeFileSync(path.join(out, mode + '-' + id + '.png'), Buffer.from(png, 'base64'));
         console.log(mode, trace.all, photos.length, 'separately captured frames');
       }
-      // The real-time loop keeps submitting frames during readback. Check
-      // the last submission and unload it before destroying the GPU client.
+      // Check the final submission before the common window cleanup.
       await call(() => {
         const gl = window.worldBase.renderer.getContext();
         gl.finish();
         if (gl.isContextLost()) throw Error('Lost the station route WebGL context');
       });
       await check();
-      await win.loadURL('about:blank');
       return;
     }
     const rows = [];
