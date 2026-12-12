@@ -1,0 +1,123 @@
+'use strict';
+
+// CPU only. node scripts/check-grove-detail.cjs [world-base]
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { registerHooks } = require('node:module');
+const { pathToFileURL } = require('node:url');
+
+function forest(rng) {
+  const ctx = {
+    groundY: (x, z) => 20 + .033 * x + .01 * z, slope: () => .125,
+    island: { town: { nameAt: () => false } }, isWater: () => false,
+    cover: () => 1, inStation: () => false, obstacle: () => false,
+    roadDist: x => ({ over: Math.abs(x) - 4 }),
+  };
+  const trees = [], bushes = [];
+  for (let i = -12; i <= 12; ++i) for (let j = -12; j <= 12; ++j) {
+    const x = (i + rng()) * 9, z = (j + rng()) * 9, sx = 1 + rng() * .85;
+    if (rng() > .55 || Math.abs(x) < 11) continue;
+    trees.push({ x, z, y: ctx.groundY(x, z) - .2, sx, sy: sx * (.73 + .54 * rng()), sz: sx,
+      yaw: rng() * 6.28, kind: 'broadleaf' + 'ABCD'[Math.floor(rng() * 4)] });
+    if (rng() < .7) bushes.push({ x: x + 1, z: z + .7, r: .6 });
+  }
+  return { ctx, trees, bushes, seed: 2112, params: { forestScale: 230, forestLo: .25, treeline: [170, 300] } };
+}
+
+// Check the stored normals, including every use of shared blade vertices.
+function checkGeometry({ geometry, name }, V) {
+  const { position, normal } = geometry.attributes, index = geometry.index;
+  for (const attr of Object.values(geometry.attributes)) {
+    assert.equal(attr.count, position.count, name);
+    assert(attr.array.every(Number.isFinite), name + ' non-finite attribute');
+  }
+  if (index) assert(index.array.every(i => Number.isInteger(i) && i >= 0 && i < position.count), name + ' bad index');
+  const count = index ? index.count : position.count;
+  assert(count > 0 && count % 3 === 0, name);
+  assert(normal || name === 'vegetation-grove-contact', name + ' missing normals');
+  const a = new V(), b = new V(), c = new V(), n = new V();
+  const id = i => index ? index.getX(i) : i;
+  for (let i = 0; i < count; i += 3) {
+    a.fromBufferAttribute(position, id(i));
+    b.fromBufferAttribute(position, id(i + 1));
+    c.fromBufferAttribute(position, id(i + 2));
+    const cross = b.sub(a).cross(c.sub(a));
+    assert(cross.lengthSq() > 1e-20, name + ' degenerate face ' + i / 3);
+    if (normal) for (let j = i; j < i + 3; ++j) {
+      n.fromBufferAttribute(normal, id(j));
+      assert(Math.abs(n.length() - 1) < 1e-5 && n.dot(cross) > 0, name + ' bad normal at corner ' + j);
+    }
+  }
+  return count / 3;
+}
+
+// Orthographic, double sided. Both levels share the same origin and 40 px/m grid.
+function mask(geometry, yaw, pitch) {
+  const p = geometry.attributes.position, index = geometry.index;
+  const size = 384, pixels = new Uint8Array(size * size);
+  const a = Math.cos(yaw), b = Math.sin(yaw), u = Math.cos(pitch), v = Math.sin(pitch);
+  const points = Array.from({ length: p.count }, (_, i) => {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    return [(a * x + b * z) * 40 + size / 2, (u * y + v * (a * z - b * x)) * 40 + size / 2];
+  });
+  const corner = i => points[index ? index.getX(i) : i];
+  const edge = (x, y, s, t) => (x - s[0]) * (t[1] - s[1]) - (y - s[1]) * (t[0] - s[0]);
+  for (let i = 0; i < (index?.count ?? p.count); i += 3) {
+    const A = corner(i), B = corner(i + 1), C = corner(i + 2);
+    const x0 = Math.ceil(Math.min(A[0], B[0], C[0])), x1 = Math.floor(Math.max(A[0], B[0], C[0]));
+    const y0 = Math.ceil(Math.min(A[1], B[1], C[1])), y1 = Math.floor(Math.max(A[1], B[1], C[1]));
+    assert(x0 >= 0 && y0 >= 0 && x1 < size && y1 < size, 'projection outside grid');
+    for (let y = y0; y <= y1; ++y) for (let x = x0; x <= x1; ++x) {
+      const ab = edge(x, y, A, B), bc = edge(x, y, B, C), ca = edge(x, y, C, A);
+      if ((ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0)) pixels[x + y * size] = 1;
+    }
+  }
+  return pixels;
+}
+
+function checkOverlap(group, kind, pitch, previous) {
+  const name = 'vegetation-grove-' + kind, far = group.getObjectByName(name), near = group.getObjectByName(name + '-near');
+  assert(far && near, name + ' missing detail level');
+  const scores = [];
+  for (let i = 0; i < 8; ++i) {
+    const yaw = Math.PI * i / 8;
+    const a = mask(far.geometry, yaw, pitch), b = mask(near.geometry, yaw, pitch);
+    let both = 0, either = 0;
+    for (let j = 0; j < a.length; ++j) { both += a[j] & b[j]; either += a[j] | b[j]; }
+    assert(either > 0, name + ' empty projection');
+    scores.push(both / either);
+  }
+  const mean = scores.reduce((sum, x) => sum + x, 0) / scores.length;
+  const stats = [Math.min(...scores), mean, Math.max(...scores)].map(x => x.toFixed(3)).join('/');
+  console.log(kind, '8-view IoU min/mean/max', stats, 'previous max', previous);
+  assert(mean > previous, name + ' mean overlap did not improve');
+}
+
+async function main() {
+  const root = process.argv[2] || path.resolve(__dirname, '..');
+  const url = relative => pathToFileURL(path.resolve(root, relative)).href;
+  const three = url('upstream/petalwake/vendor/three/build/three.module.js');
+  const hook = registerHooks({ resolve(id, context, next) {
+    if (id === 'three') return { url: three, shortCircuit: true };
+    if (id.startsWith('three/addons/')) return { url: new URL('../examples/jsm/' + id.slice(13), three).href, shortCircuit: true };
+    return next(id, context);
+  } });
+  try {
+    const T = await import(three);
+    const { U } = await import(url('upstream/petalwake/src/core/ctx.js'));
+    const { rngFrom } = await import(url('src/scatter-common.js'));
+    const { createGroveFloor } = await import(url('src/grove-floor.js'));
+    const group = new T.Group();
+    const grove = createGroveFloor({ ...forest(rngFrom(43433)), root: group, gradientMap: null, aerial: { island: { U } } });
+    assert.equal(group.children.length, grove.drawCalls);
+    let faces = 0;
+    for (const mesh of group.children) faces += checkGeometry(mesh, T.Vector3);
+    // In 222d1a7a, even the best of the eight views reached only .750
+    // and .650. The former solid crowns must fail this comparison.
+    checkOverlap(group, 'side', .18, .750);
+    checkOverlap(group, 'sapling', -.035, .650);
+    console.log('PASS grove detail', grove.patches, 'patches,', group.children.length, 'meshes,', faces, 'source triangles');
+  } finally { hook.deregister(); }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

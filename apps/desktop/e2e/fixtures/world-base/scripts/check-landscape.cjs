@@ -232,6 +232,17 @@ async function inspect(url, mode) {
     if (state.gl || errors.length || state.errors.length) throw Error(JSON.stringify({ ...state, errors, world: state.errors }));
     return state.ready;
   }
+  async function finish() {
+    await call(() => {
+      const world = window.worldBase, gl = world.renderer.getContext();
+      gl.finish();
+      if (gl.isContextLost()) throw Error('WebGL context lost during capture');
+      world.dispose();
+      gl.finish();
+      if (gl.isContextLost()) throw Error('WebGL context lost during teardown');
+    });
+    await check();
+  }
   try {
     const started = performance.now();
     await win.loadURL(url + '?time=' + (mode === 'lawn' ? 'afternoon' : live ? 'evening' : mode));
@@ -262,13 +273,7 @@ async function inspect(url, mode) {
         for (const { id, png } of photos) fs.writeFileSync(path.join(out, mode + '-' + id + '.png'), Buffer.from(png, 'base64'));
         console.log(mode, trace.all, photos.length, 'separately captured frames');
       }
-      // Check the final submission before the common window cleanup.
-      await call(() => {
-        const gl = window.worldBase.renderer.getContext();
-        gl.finish();
-        if (gl.isContextLost()) throw Error('Lost the station route WebGL context');
-      });
-      await check();
+      await finish();
       return;
     }
     const rows = [];
@@ -289,9 +294,19 @@ async function inspect(url, mode) {
       }
     }
     save(live ? (mode === 'walk20' ? 'walking-20s' : 'walking') : mode + '-shots', rows);
+    await finish();
     console.log(mode, rows.length, 'records, no renderer or asset errors');
   } finally {
-    win.destroy();
+    // A failed capture can already have destroyed the window and its page.
+    if (!win.isDestroyed()) {
+      const closed = [once(win, 'closed')];
+      if (!wc.isDestroyed()) {
+        wc.stopPainting();
+        closed.push(once(wc, 'destroyed'));
+      }
+      win.close();
+      await Promise.all(closed);
+    }
   }
 }
 

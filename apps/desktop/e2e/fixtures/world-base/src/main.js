@@ -455,6 +455,20 @@ async function init() {
   document.querySelector('#loading').hidden = true;
   let last = performance.now(), sampleStart = last, samples = 0;
   let shadowFrames = 0;
+  let pendingFrame;
+  // The offscreen review ends while the world is still drawing. Stop the
+  // page-owned frame loop before releasing materials and render targets.
+  worldBase.dispose = () => {
+    if (!worldBase.ready) return;
+    worldBase.ready = false;
+    cancelAnimationFrame(pendingFrame);
+    removeEventListener('resize', resize);
+    worldBase.weatheringDecals.dispose();
+    worldBase.weathering.dispose();
+    station.dispose();
+    look.pipeline.dispose();
+    renderer.dispose();
+  };
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
@@ -481,10 +495,10 @@ async function init() {
         if (shadowFrames === 3) renderer.shadowMap.autoUpdate = false;
         else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
       }
-      requestAnimationFrame(frame);
+      pendingFrame = requestAnimationFrame(frame);
     } catch (error) { fail(error); }
   }
-  requestAnimationFrame(frame);
+  pendingFrame = requestAnimationFrame(frame);
 }
 init().catch(fail);
 
