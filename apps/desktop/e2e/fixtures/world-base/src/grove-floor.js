@@ -602,14 +602,22 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks)
   // leaves an open side even where several close trees share the same cell.
   const planted = new Map();
   const arms = new Map();
-  function reserve(x, z, width) {
+  function spaced(x, z, width) {
     const k = cell(x, z);
     for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
       const row = planted.get(k + 1024 * a + b);
       if (row?.some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < (.88 * (q.width + width)) ** 2)) return false;
     }
+    return true;
+  }
+  function mark(x, z, width) {
+    const k = cell(x, z);
     if (!planted.has(k)) planted.set(k, []);
     planted.get(k).push({ x, z, width });
+  }
+  function reserve(x, z, width) {
+    if (!spaced(x, z, width)) return false;
+    mark(x, z, width);
     return true;
   }
   // On a rocky bank between close trunks, let just the downhill shrub
@@ -654,7 +662,16 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks)
       for (const sign of [-1, 1]) {
         const foot = anchor.clone().addScaledVector(axis, 2.27 + 1.8 * rng())
           .addScaledVector(side, sign * (1.1 + .83 * rng()));
-        const { x, z } = foot, width = .97 + .42 * rng();
+        // A rocky bank with its own leader already fills the lower storey.
+        // Group companion stems under the same crown, leaving the clearing open.
+        const bank = banks.get(t)?.sapling?.length;
+        if (bank) {
+          const reach = Math.hypot(foot.x - t.x, foot.z - t.z);
+          const scale = Math.min(1, (2.14 + .16 * t.sx) / reach);
+          foot.x = t.x + (foot.x - t.x) * scale;
+          foot.z = t.z + (foot.z - t.z) * scale;
+        }
+        const { x, z } = foot, width = (.97 + .42 * rng()) * (bank ? .85 : 1);
         // Offset leaders in a pair; leave one lower towards the daylight.
         const interior = sign * Math.sin(t.yaw + angle) > 0;
         const rise = (.92 + .57 * rng()) * (1 + (interior ? .32 : .08) * shelter);
@@ -706,6 +723,81 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks)
     patches.push(patch);
     paired.add(t);
     paired.add(partner.tree);
+  }
+
+  // Continue only a lone mossy shoulder with trees on both sides of it.
+  // Stop well before the next trunk. A clearing without a receiving stand
+  // keeps its grassy edge, even when the forest mask is high there.
+  for (const bank of banks.values()) {
+    const m = bank.rock[0].matrix.elements;
+    mark(m[12], m[14], Math.hypot(m[0], m[1], m[2]));
+  }
+  for (const [t, bank] of banks) {
+    const heel = bank.rock[0].matrix.elements;
+    const out = vec(t.x - heel[12], 0, t.z - heel[14]).normalize();
+    const k = cell(t.x, t.z), near = [];
+    let behind = false, support = 0, score = 0, leader;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const items = grid.get(k + 1024 * a + b);
+      if (!items) continue;
+      for (const n of items) {
+        if (n.tree === t) continue;
+        const dx = n.x - t.x, dz = n.z - t.z, d = Math.hypot(dx, dz);
+        if (d < 12) near.push(n);
+        if (!n.wooded || d < 1 || d > 21) continue;
+        const alignment = (dx * out.x + dz * out.z) / d;
+        if (d < 8 && alignment < -.48) behind = true;
+        if (alignment < .34 || d < 7) continue;
+        support++;
+        const rank = alignment * (1 - d / 26);
+        if (rank > score) { score = rank; leader = n; }
+      }
+    }
+    if (!behind || support < 2) continue;
+    // Bend towards the contour instead of running up an exposed slope.
+    const up = vec(ctx.groundY(t.x + 2, t.z) - ctx.groundY(t.x - 2, t.z), 0,
+      ctx.groundY(t.x, t.z + 2) - ctx.groundY(t.x, t.z - 2));
+    const direction = vec(leader.x - t.x, 0, leader.z - t.z).normalize().lerp(out, .65);
+    direction.addScaledVector(up, -.61 * direction.dot(up) / (.16 + up.lengthSq())).normalize();
+    const yaw = Math.atan2(direction.z, direction.x);
+    const cross = ring(yaw + Math.PI / 2);
+    const flip = cross.dot(up) > 0 ? 1 : -1;
+    const point = (along, across) => vec(t.x, 0, t.z)
+      .addScaledVector(direction, along).addScaledVector(cross, across * flip);
+    const start = point(1.34, .16), end = point(2.86 + .18 * Math.sin(t.yaw), -.12);
+    const free = ({ x, z }, r) => spaced(x, z, r) && ctx.slope(x, z) < .27 && clear(x, z, r + .37)
+      && !near.some(n => (n.x - x) ** 2 + (n.z - z) ** 2 < (n.r + r) ** 2);
+    if (!free(start, .78) || !free(end, .81)) continue;
+    const middle = point(2.14, 0);
+    const run = { x: middle.x, z: middle.z, rock: [], chip: [], shrub: [], contact: [] };
+    // Existing stone/leaf LODs and ground projection share these transforms.
+    // Keep the shallow fractured rim buried, including on the downhill end.
+    const seat = ({ x, z }, angle, w, h, d) => {
+      const m = settle(ctx, x, z, angle, w, h, d);
+      m.elements[13] -= .034;
+      const shadow = m.clone().scale(vec(1.35, 1, 1.35));
+      shadow.elements[13] += .059;
+      run.contact.push({ matrix: shadow });
+      return m;
+    };
+    const rise = .87 + .093 * Math.cos(t.yaw);
+    run.rock.push({ matrix: seat(start, yaw + .38 * flip, .78, .51 * rise, .61), tint: .93 });
+    const ledge = point(2.18, .41);
+    if (free(ledge, .48)) run.chip.push({ matrix: seat(ledge, yaw - .29 * flip, .48, .23, .42), tint: .87 });
+    const foot = point(1.76, -.68);
+    if (free(foot, .71)) {
+      const bush = seat(foot, yaw + flip, .87, .84 * rise, .71);
+      run.shrub.push({ matrix: bush, tint: .92 });
+      shadeVolumes.push({ x: foot.x, y: bush.elements[13] + .38, z: foot.z, r: .73, h: .33 });
+    }
+    // Finish below the sightline with a fan of low shoots instead of a new trunk.
+    const tuft = seat(end, yaw - flip, .84, .84 * rise, .72);
+    run.shrub.push({ matrix: tuft, tint: .95 });
+    shadeVolumes.push({ x: end.x, y: tuft.elements[13] + .36, z: end.z, r: .74, h: .32 });
+    mark(start.x, start.z, .83);
+    mark(middle.x, middle.z, 1.04);
+    mark(end.x, end.z, .87);
+    patches.push(run);
   }
 }
 
