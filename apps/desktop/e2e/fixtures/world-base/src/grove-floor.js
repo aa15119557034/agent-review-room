@@ -7,11 +7,23 @@ const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 // Build in linear colour. Separate facets keep fracture planes crisp, with
 // blocked light baked at the base, between pinnules and below the moss lip.
-function surface() {
+function surface(joinLeaves = false) {
+  // Only interior blade rows share normals. Preserve sharp tips and bark.
+  const ids = joinLeaves ? new Map() : null, indices = [];
   const positions = [], colours = [];
   return {
     triangle(a, b, c) {
-      for (const [p, colour] of [a, b, c]) {
+      for (const vertex of [a, b, c]) {
+        const [p, colour, shared] = vertex;
+        if (ids) {
+          const index = ids.get(vertex);
+          if (index !== undefined) {
+            indices.push(index);
+            continue;
+          }
+          indices.push(positions.length / 3);
+          if (shared) ids.set(vertex, positions.length / 3);
+        }
         positions.push(...p);
         colours.push(...colour);
       }
@@ -20,6 +32,7 @@ function surface() {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+      if (ids) g.setIndex(indices);
       g.computeVertexNormals();
       return g;
     },
@@ -62,10 +75,10 @@ function outcrop(rubble) {
 
 // Split the same facets for the close mesh. Evaluate relief at the shared
 // position, so chips and seams meet even across differently oriented faces.
-function weatheredStone(rubble) {
+function weatheredStone(rubble, detail = true) {
   const source = outcrop(rubble), stone = surface();
   const { position, color } = source.attributes;
-  const n = rubble ? 3 : 9, rng = rngFrom(651);
+  const n = detail ? (rubble ? 3 : 9) : 2, rng = rngFrom(651);
   const mossLight = [.177, .291, .065];
   // Break the moss line with little tufts attached to the displaced ledge.
   function tuft(origin, size) {
@@ -99,7 +112,7 @@ function weatheredStone(rubble) {
         const tint = sample(colours, j / n, k / n).multiplyScalar(1 + grit * .18 + stain * .13 - split * .62);
         p.multiplyScalar(1 + .002 * grit + .013 * stain - .009 * split + .009 * moss);
         row.push([p, mix(tint.toArray(), [.08 + grit * .036, .149 + .069 * grit, .049], moss * .96)]);
-        if (moss > .63 && j && k && j + k < n && rng() < .19) tuft(p, .048 + .087 * rng());
+        if (detail && moss > .63 && j && k && j + k < n && rng() < .19) tuft(p, .048 + .087 * rng());
       }
       rows.push(row);
       if (!j) continue;
@@ -332,14 +345,90 @@ function pendentShoot(mesh, start, direction, length, detail, tint) {
   }
 }
 
+// Carry a single ring through each elbow, instead of crossing two open
+// tubes. The side axis follows the previous ring to avoid spinning at a fork.
+function saplingShoot(mesh, path, widths, sides = 5) {
+  let side, previous;
+  const bark = [.062, .035, .03], sun = [.21, .143, .072];
+  for (let i = 0; i < path.length; ++i) {
+    const here = path[i];
+    if (widths[i] === 0) {
+      const tip = [here, mix(bark, sun, .46)];
+      previous.forEach((p, j) => mesh.triangle(p, previous[(j + 1) % sides], tip));
+      break;
+    }
+    const axis = path[i + 1].clone().sub(here).normalize();
+    if (i) axis.add(here.clone().sub(path[i - 1]).normalize()).normalize();
+    if (!side) side = Math.abs(axis.y) < .85 ? vec(0, 1, 0) : vec(1, 0, 0);
+    side.addScaledVector(axis, -axis.dot(side)).normalize();
+    const cross = axis.clone().cross(side);
+    const row = [];
+    for (let j = 0; j < sides; ++j) {
+      const a = TAU * j / sides;
+      const outward = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(cross, Math.sin(a));
+      const colour = mix(bark, sun, .49 + .42 * outward.y);
+      row.push([here.clone().addScaledVector(outward, widths[i]), colour]);
+    }
+    if (previous) for (let j = 0; j < sides; ++j) {
+      const k = (j + 1) % sides;
+      mesh.triangle(previous[j], previous[k], row[j]);
+      mesh.triangle(row[j], previous[k], row[k]);
+    }
+    previous = row;
+  }
+}
+
+// The shaded petiole, rolled margins and raised midrib share vertices.
+// Only the larger blades have a distinct narrow strip down the centre.
+function saplingLeaf(mesh, start, offset, width, colour) {
+  const axis = offset.clone().normalize();
+  const span = vec(-axis.z, 0, axis.x).normalize();
+  const face = span.clone().cross(axis);
+  const bend = Math.sin(17 * start.x + 11 * start.y - 13 * offset.z);
+  const shade = colour.map(c => .39 * c), tip = mix(colour, [.24, .43, .117], .14);
+  const ribbed = width > .065;
+  const profile = ribbed ? [-1, -.055, .055, 1] : [-1, 0, 1];
+  let previous;
+  const rows = ribbed ? [[.16, .41], [.39, .91], [.66, .76], [.86, .35]] : [[.22, .63], [.49, .91], [.79, .51]];
+  for (const [t, w] of rows) {
+    const bow = width * Math.sin(t * Math.PI);
+    const centre = start.clone().addScaledVector(offset, t)
+      .addScaledVector(face, bow * (.55 + .16 * bend - .28 * t))
+      .addScaledVector(span, .19 * bend * bow);
+    const tilt = bend * (t - .37) * .89 + .14 * axis.x;
+    const edge = span.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(face, Math.sin(tilt));
+    const up = edge.clone().cross(axis);
+    const tint = mix(shade, tip, Math.sqrt(t));
+    const row = profile.map(u => {
+      const outer = Math.abs(u) === 1;
+      const radius = width * w * (1 + u * .15 * bend * Math.cos(t * 5));
+      const p = centre.clone().addScaledVector(edge, radius * u)
+        .addScaledVector(up, outer ? -radius * (.29 + .11 * u) : .041 * radius);
+      const value = outer ? .84 + .11 * u : ribbed ? 1.11 - .04 * Math.sign(u) : 1.13;
+      return [p, tint.map(c => c * value), true];
+    });
+    for (let j = 1; j < row.length; ++j) {
+      if (!previous) mesh.triangle([start, shade], row[j], row[j - 1]);
+      else {
+        mesh.triangle(previous[j - 1], previous[j], row[j - 1]);
+        mesh.triangle(row[j - 1], previous[j], row[j]);
+      }
+    }
+    previous = row;
+  }
+  const end = [start.clone().add(offset), tip];
+  for (let j = 1; j < previous.length; ++j) mesh.triangle(previous[j - 1], previous[j], end);
+}
+
 // Layered sun leaves on a low, uneven cap. Interior foliage folds down
 // and out around the shaded edge, leaving holes between successive sprays.
-function spray(mesh, [x, y, z, r, h], rng, detail, hanging) {
+function spray(mesh, [x, y, z, r, h], rng, detail, hanging, saplingJoint) {
   const centre = vec(x, y, z);
+  // Use the same leaf tips and gaps on both sides of the detail switch.
+  const blade = detail ? (saplingJoint ? saplingLeaf : foldedLeaf) : leaf;
   const shadow = [.022, .075, .069], mid = [.085, .223, .112];
   const light = mix([.169, .394, .121], [.381, .563, .119], rng());
   const top = [centre.clone().add(vec(.08, h * .76, -.08)), mix(mid, light, .81)];
-  const base = [centre.clone().add(vec(0, -.43 * h, 0)), mix(shadow, mid, .29)];
   const edge = [];
   for (let i = 0; i < 9; ++i) {
     const a = (i + .67 * rng()) * TAU / 9 + x * 1.41;
@@ -352,7 +441,6 @@ function spray(mesh, [x, y, z, r, h], rng, detail, hanging) {
     if (hanging) {
       // Separate blades sweep into the space between two shoots. Give
       // both levels the same tips without sealing the crown underneath.
-      const blade = detail ? foldedLeaf : leaf;
       const axis = p[0].clone().lerp(q[0], .47).sub(centre).setY(0).normalize();
       const cross = vec(-axis.z, 0, axis.x);
       const depth = .31 + .17 * Math.sin(i * 4.4 + x);
@@ -368,59 +456,79 @@ function spray(mesh, [x, y, z, r, h], rng, detail, hanging) {
         blade(mesh, start, tip, .097 * r, mix(shadow, tint, .87));
       }
     }
-    if (!detail) {
-      mesh.triangle(base, p, q);
-      mesh.triangle(top, q, p);
-    }
+    // Stagger attachments along the parent shoot. The high and low
+    // leaves share the same fork but retain their original distal nodes.
+    const foot = saplingJoint && saplingJoint.clone().lerp(centre, .48 + .063 * ((i * 5) % 9));
+    const fork = foot && foot.clone().lerp(p[0], .39);
     for (const upper of [false, true]) {
-      const bud = p[0].clone().lerp(upper ? top[0] : centre, upper ? .48 : .13);
+      const node = p[0].clone().lerp(upper ? top[0] : centre, upper ? .48 : .13);
       const axis = p[0].clone().sub(centre).setY(0).normalize();
       const across = vec(-axis.z, 0, axis.x);
       const offset = axis.clone().multiplyScalar((.34 + .26 * rng()) * r)
         .addScaledVector(across, (rng() - .5) * r * .41);
       offset.y = h * (upper ? .18 - .46 * rng() : -.18 - .68 * rng());
       const colour = upper ? mix(mid, light, .41 + .53 * rng()) : mix(shadow, mid, .36 + .62 * rng());
-      const end = [bud.clone().add(offset), colour];
-      const bend = bud.clone().addScaledVector(offset, .49);
-      bend.y += h * .22;
+      const end = node.clone().add(offset);
+      const arch = node.clone().addScaledVector(offset, .49);
+      arch.y += h * .22;
+      // Follow a continuous curve from the fork to the leaf tip. Use its
+      // sampled nodes for the wood and leaf attachments at both distances.
+      const curve = fork && new THREE.CubicBezierCurve3(fork, node, arch, end);
+      const bud = curve ? curve.getPoint(.47) : node;
+      const bend = curve ? curve.getPoint(.72) : arch;
+      const outer = curve ? curve.getPoint(.87) : bend.clone().lerp(end, .52);
+      const terminal = curve ? outer.clone().lerp(end, .42) : bend;
       if (!upper && hanging && (i === hanging || i === hanging - 1)) {
-        pendentShoot(mesh, end[0], axis, (i === hanging ? .91 : .49) * r, detail, colour);
+        pendentShoot(mesh, end, axis, (i === hanging ? .91 : .49) * r, detail, colour);
         // A neighbouring tendril shares the twig but not the last bend.
         if (i === hanging) {
           const offshoot = axis.clone().addScaledVector(across, .74).normalize();
-          pendentShoot(mesh, bend.clone().lerp(end[0], .45), offshoot, .56 * r, false, mix(colour, light, .19));
+          pendentShoot(mesh, bend.clone().lerp(end, .45), offshoot, .56 * r, false, mix(colour, light, .19));
         }
       }
-      const start = [bud, mix(shadow, colour, .26)], rib = [bend, colour];
       if (detail) {
-        twig(mesh, centre, bud, .039, .018);
-        twig(mesh, bud, bend, .018, .011);
-        twig(mesh, bend, end[0], .011, .004);
-        // The inner leaves overlap but still admit sky between the shoots.
-        const heart = bud.clone().sub(centre).multiplyScalar(.72);
-        heart.y += h * (upper ? .17 : -.54);
-        foldedLeaf(mesh, centre, heart, .117 * r, mix(colour, mid, .58));
-        const inner = centre.clone().lerp(bud, .54);
-        foldedLeaf(mesh, inner, heart.clone().multiplyScalar(.61).addScaledVector(across, .17 * r),
-          .091 * r, mix(colour, light, upper ? .51 : .19));
-        foldedLeaf(mesh, bend, offset.clone().multiplyScalar(.53), .072 * r, mix(colour, light, .22));
+        if (saplingJoint) {
+          const path = [fork, bud, curve.getPoint(.60), bend, outer, end];
+          if (upper) saplingShoot(mesh, path, [.014, .011, .009, .007, .004, 0]);
+          else saplingShoot(mesh, [foot, ...path], [.025, .018, .013, .010, .008, .004, 0]);
+        } else {
+          twig(mesh, centre, bud, .039, .018);
+          twig(mesh, bud, bend, .018, .011);
+          twig(mesh, bend, end, .011, .004);
+        }
+      } else {
+        // The far branches are double-sided strips. Follow the same bends
+        // instead of closing the underside with a solid fan.
+        const taper = (from, to, width) => mesh.triangle(
+          [from.clone().addScaledVector(across, width), [.117, .071, .042]],
+          [from.clone().addScaledVector(across, -width), [.064, .037, .031]],
+          [to, [.088, .057, .036]]);
+        if (fork && !upper) taper(foot, fork, .025);
+        taper(fork || centre, bud, fork ? .019 : .039);
+        taper(bud, bend, .018);
+        taper(bend, end, .011);
       }
+      // The inner leaves overlap but still admit sky between the shoots.
+      const origin = saplingJoint ? (upper ? fork : foot.clone().lerp(fork, .54)) : centre;
+      const heart = bud.clone().sub(origin).multiplyScalar(.72);
+      heart.y += h * (upper ? .17 : -.54);
+      blade(mesh, origin, heart, .117 * r, mix(colour, mid, .58));
+      const inner = (fork || centre).clone().lerp(bud, .54);
+      blade(mesh, inner, heart.clone().multiplyScalar(.61).addScaledVector(across, .17 * r),
+        .091 * r, mix(colour, light, upper ? .51 : .19));
+      const shoot = saplingJoint ? end.clone().sub(terminal).addScaledVector(offset, .15) : offset.clone().multiplyScalar(.53);
+      blade(mesh, terminal, shoot, .072 * r, mix(colour, light, .22));
       for (const sign of [-1, 1]) {
         const corner = bend.clone().addScaledVector(across, sign * r * (.11 + .069 * rng()));
         corner.y -= h * (.12 + .15 * rng());
-        const side = [corner, mix(shadow, colour, .61 + .23 * rng())];
-        if (!detail) {
-          mesh.triangle(start, side, rib);
-          mesh.triangle(rib, side, end);
-          continue;
-        }
+        const side = mix(shadow, colour, .61 + .23 * rng());
         for (let j = 0; j < (upper ? 3 : 2); ++j) {
-          const foot = j === 0 ? bud : bend.clone().lerp(end[0], (j - 1) * .52);
+          const foot = j === 0 ? bud : j === 1 ? bend : outer;
           const shoot = corner.clone().sub(bend).multiplyScalar(1.27 - .24 * j)
             .addScaledVector(offset, .34 - .079 * j);
           shoot.y += h * (.15 - .043 * j);
-          const tint = mix(side[1], light, upper ? .28 + .17 * j : .06 + .08 * j);
-          foldedLeaf(mesh, foot, shoot, (.087 - .012 * j) * r, tint);
+          const tint = mix(side, light, upper ? .28 + .17 * j : .06 + .08 * j);
+          blade(mesh, foot, shoot, (.087 - .012 * j) * r, tint);
         }
       }
     }
@@ -466,7 +574,7 @@ function saplingStem(mesh, path, detail) {
 }
 
 function secondaryCrown(sapling, detail = false) {
-  const mesh = surface(), rng = rngFrom(sapling ? 2359 : 685);
+  const mesh = surface(sapling && detail), rng = rngFrom(sapling ? 2359 : 685);
   const path = sapling
     ? [vec(0, -.12, 0), vec(-.012, .046, .009), vec(-.045, .193, .026),
       vec(-.077, .37, .042), vec(.026, .633, -.013), vec(.13, .95, -.11)]
@@ -481,9 +589,19 @@ function secondaryCrown(sapling, detail = false) {
     const joint = from.clone().lerp(tip, .52);
     joint.y += sapling ? (i === 1 ? -.08 : .17) : [.06, .31, -.12, .18][i];
     const width = sapling ? [.039, .031, .034][i] : .054;
-    twig(mesh, from, joint, width, .58 * width);
-    twig(mesh, joint, tip, .58 * width, .16 * width);
-    spray(mesh, lobe, rng, detail, sapling ? 0 : [6, 2, 5, 0][i]);
+    if (sapling && detail) {
+      const apex = tip.clone().add(vec(.018, .041, -.005));
+      saplingShoot(mesh, [from, joint, tip, apex],
+        [width, .79 * width, .54 * width, 0], 7);
+      for (let k = 0; k < 3; ++k) {
+        const blade = ring(2.4 * k + i).multiplyScalar(.12 + .043 * k).setY(.16 - .061 * k);
+        saplingLeaf(mesh, apex, blade, .053, [.091, .226, .111]);
+      }
+    } else {
+      twig(mesh, from, joint, width, .58 * width);
+      twig(mesh, joint, tip, .58 * width, .16 * width);
+    }
+    spray(mesh, lobe, rng, detail, sapling ? 0 : [6, 2, 5, 0][i], sapling ? joint : null);
   });
   return mesh.geometry();
 }
@@ -945,7 +1063,7 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   const batches = [];
   let triangles = 0;
   for (const [key, geometry, mat, refined] of [
-    ['rock', outcrop(false), material, weatheredStone(false)], ['chip', outcrop(true), material, weatheredStone(true)],
+    ['rock', weatheredStone(false, false), material, weatheredStone(false)], ['chip', outcrop(true), material, weatheredStone(true)],
     ['fern', bracken(), fronds, bracken(true)], ['contact', contactPatch(), shade],
     ['shrub', undergrowth(), fronds, undergrowth(true)], ['limb', hangingBough(), fronds],
     ['side', secondaryCrown(false), fronds, secondaryCrown(false, true)],
