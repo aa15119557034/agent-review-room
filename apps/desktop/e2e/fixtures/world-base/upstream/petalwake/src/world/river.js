@@ -408,7 +408,7 @@ precision highp float;
 attribute vec4 aFall;
 attribute float aBank;
 attribute vec4 aFilament;
-varying vec2 vFilament;
+varying vec3 vFilament;
 varying vec4 vFall;
 varying vec3 vWorld;
 uniform vec2 uFlowDir;
@@ -427,7 +427,9 @@ void main(){
   vWorld.xz += vec2(-uFlowDir.y, uFlowDir.x) * ripple * broken * (0.07 + 0.22 * abs(aFall.x));
   // Keep both copies of every seam coincident until they separate. Moving
   // bulges and constrictions follow the same time of flight as the foam.
-  vFilament = aFilament.xy;
+  // Only the narrowest filament curls into the outer breaker.
+  float tip = (1.0 - smoothstep(0.18, 0.30, aFilament.w)) * (1.0 - smoothstep(-0.17, 2.15, position.y));
+  vFilament = vec3(aFilament.xy, tip);
   float q = aFilament.x, part = abs(aFilament.y), seed = aFilament.z;
   float parcel = (aFall.y - uTime) * 17.6 + seed;
   float bend = sin(parcel) * 0.21 + sin(2.27 * parcel + 0.7 * seed) * 0.104;
@@ -442,6 +444,7 @@ void main(){
     vWorld.xz += part * (uFlowDir * (bend + q * min(0.48, 0.73 * aFilament.w) * (0.75 + 1.6 * neck))
                       + across * (q * aFilament.w * neck * 0.79 + 0.10 * sin(1.7 * parcel)));
   }
+  vWorld.xz += tip * (uFlowDir * (0.31 - 0.10 * q) - across * (0.19 + q * 0.05));
   // The far river grid rises and narrows with terrain LOD. Match its lip.
   float d = distance(position, cameraPosition);
   float join = 1.0 - smoothstep(0.0, 0.35, aFall.z);
@@ -453,7 +456,7 @@ void main(){
 
 const FALL_FRAG = /* glsl */`
 precision highp float;
-varying vec2 vFilament;
+varying vec3 vFilament;
 varying vec4 vFall;
 varying vec3 vWorld;
 uniform float uTime;
@@ -492,6 +495,11 @@ void main(){
   edge *= 1.0 - curtain * (1.0 - freeEdge);
   float splitEdge = abs(q) + 0.94 * (fray - 0.46) + 0.33 * (bubbles.x - 0.48);
   edge = max(edge, splitEdge * opening + smoothstep(0.87, 1.0, abs(u)) * opening * (bubbles.g - 0.42));
+  // Across the shared fold, aeration follows the exposed bank lip.
+  float toe = smoothstep(2.3, 2.8, seed) * smoothstep(0.48, 0.96, q)
+            * (1.0 - smoothstep(0.02, 1.42, vWorld.y));
+  float roll = max(vFilament.z, toe);
+  edge += roll * (0.14 + 0.81 * (fray - 0.49));
   // The post pass treats alpha as outline coverage. Cut torn edges here,
   // keeping a bright thread along the torn margin instead of a black stroke.
   if (mix(abs(u), edge, smoothstep(0.015, 0.18, k)) > 1.0) discard;
@@ -535,6 +543,9 @@ void main(){
   white = max(white, fleck * breakup * (1.0 - 0.28 * apron));
   // Thin banks catch light through the broken margins.
   white = max(white, opening * smoothstep(0.475, 0.61, pockets) * (0.36 + 0.45 * margin));
+  // Stagger the pale patches at contact along the advected air pockets.
+  veil = mix(veil, vec3(0.135, 0.51, 0.65), roll);
+  white = max(white, smoothstep(0.16, 0.65, roll + 1.65 * (pockets - 0.46)) * smoothstep(0.06, 0.78, roll));
   vec3 col = mix(veil * (1.0 - 0.20 * apron), vec3(0.67, 0.83, 0.88), white) * light;
   float lip = 1.0 - smoothstep(0.0, 0.11, k);
   col = mix(col, vec3(0.069, 0.33, 0.39) * light, lip * (1.0 - 0.55 * white));
