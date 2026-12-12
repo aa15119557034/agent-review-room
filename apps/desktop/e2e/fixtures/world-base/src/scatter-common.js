@@ -133,10 +133,7 @@ export function makeMaterial({ gradientMap, aerial, name, map = null, alphaTest 
 let crownWash;
 /** Paint the three big values from the crown normals. Keep bark in the common lighting
  * and let the existing aerial fog run after the crown colors have been chosen. */
-function applyCrownColors(shader, kind) {
-  const [shade, side, top] = kind === 'cherry'
-    ? ['#986481', '#cf8fb3', '#f0b9ce']
-    : ['#285b52', '#4f8059', '#89ac62'];
+function applyCrownColors(shader, [shade, side, top]) {
   crownWash ??= leafWash(rngFrom(751));
   shader.uniforms.uLeafWash = { value: crownWash };
   shader.uniforms.uCrownShade = { value: new THREE.Color(shade) };
@@ -200,11 +197,17 @@ function applyTint(shader, tint, height) {
   return shader.uniforms;
 }
 /** Cache materials by model when tint, tree shading or alpha-masked cards need their own program. */
-export function makeMaterialSet({ gradientMap, aerial, name, windowLight = 0 }) {
+export function makeMaterialSet({ gradientMap, aerial, name, windowLight = 0, timeOfDay }) {
+  // The painted colours replace outgoing radiance, so they need their own
+  // moonlit values. Use the same ramp on the low and high resolution meshes.
+  const moon = timeOfDay === 'night';
+  const green = moon ? ['#172a33', '#224049', '#385860'] : ['#285b52', '#4f8059', '#89ac62'];
+  const pink = moon ? ['#382941', '#59405f', '#876581'] : ['#986481', '#cf8fb3', '#f0b9ce'];
   const shared = makeMaterial({ gradientMap, aerial, name }), cache = new Map();
   const get = (model, card) => {
     const key = model.id + (card ? ':card' : ':solid');
-    const toonCrown = !card && model.spec.toonCrown;
+    const kind = !card && model.spec.toonCrown;
+    const toonCrown = kind && (kind === 'cherry' ? pink : green);
     if (!card && !model.spec.tint && !toonCrown) return shared;
     if (!cache.has(key)) cache.set(key, makeMaterial({
       gradientMap, aerial, name: name + '-' + key, map: card ? model.map : null,

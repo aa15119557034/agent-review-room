@@ -86,8 +86,12 @@ async function main() {
       noBatch: object => { object.userData.noBatch = true; },
       addStatic: object => actualRoot.add(object),
     }, {}, new THREE.MeshBasicMaterial());
-    const actualBlend = blendStationGround({ root: actualRoot, terrainMaterial: mesh.material,
-      bounds: { x0: -92, x1: 92, z0: -97, z1: 128 } });
+    const bounds = { x0: -92, x1: 92, z0: -97, z1: 128 };
+    const { patchGroundShader } = await import(url('src/island-ground.js'));
+    const { addStationLawn } = await import(url('src/transition.js'));
+    const groundParams = JSON.parse(fs.readFileSync(path.join(root, 'src/island-ground.json'), 'utf8'));
+    patchGroundShader(mesh.material, groundParams, 'transition', groundParams.swardPaint);
+    const actualBlend = blendStationGround({ root: actualRoot, terrainMaterial: mesh.material, bounds });
     const actualEdge = actualBlend.meshes.find(object => object.name === 'env-terrain-ground-island-blend');
     const p = actualEdge.geometry.attributes.position, weights = actualEdge.geometry.attributes.stationGrass;
     let parkingVertices = 0, openGrassVertices = 0;
@@ -108,6 +112,30 @@ async function main() {
     assert.ok(!actualBlend.meshes.some(object => object.name.includes('bank')));
     assert.ok(!actual.group.children.find(object => object.name === 'env-terrain-ground').geometry.hasAttribute('stationGrass'));
     console.log(`PASS ${parkingVertices} real parking vertices remain gravel; paths, fields, corridor and masonry excluded; nearby grass still blends`);
+
+    // The transition copies the terrain shader. The lawn must reuse the
+    // inherited texture rather than allocating a seventeenth fragment unit.
+    const material = mesh.material, samplerCount = m => (m.fragmentShader.match(/uniform\s+sampler/g) || []).length;
+    const count = samplerCount(actualEdge.material);
+    addStationLawn({
+      station: { root: actualRoot, bounds, groundBlend: actualBlend, ctx: { mat: { toon: () => new THREE.MeshToonMaterial() } } },
+      groundMaterials: [material], paintAt: () => 0.5, shadeAt: () => 0.5,
+      canGrow: () => false, random: () => 0.5, heightAt: () => 0,
+    });
+    assert.equal(samplerCount(actualEdge.material), count);
+    assert.ok(actualEdge.material.fragmentShader.includes('readLawn(vStationGround.xz)'));
+    const grassMap = material.uniforms.uWbStationSwardField.value;
+    assert.equal(actualEdge.material.uniforms.uWbStationSwardField.value, grassMap);
+    const { data, width, height } = grassMap.image;
+    const grassAt = (x, z) => data[2 * (Math.floor((z - bounds.z0) * height / (bounds.z1 - bounds.z0)) * width
+      + Math.floor((x - bounds.x0) * width / (bounds.x1 - bounds.x0)))];
+    assert.equal(grassAt(-71, 17), 255);
+    assert.equal(grassAt(75, 110), 255);
+    assert.ok(grassAt(78, 108) > 0 && grassAt(78, 108) < 255, 'Path verge is feathered');
+    assert.equal(grassAt(-83, -10), 0);
+    assert.equal(grassAt(78, 22), 0);
+    assert.equal(grassAt(-80, 54), 0);
+    console.log('PASS east and west lawns share the terrain sampler; parking and fields excluded');
 
     // Execute the production mask function and its constants verbatim. It is
     // module-private; extracting this pinned section avoids loading browser apps.
