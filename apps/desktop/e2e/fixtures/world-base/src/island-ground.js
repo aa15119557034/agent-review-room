@@ -5,6 +5,45 @@ import { SWARD_SHADOW } from './sward-shadows.js';
 export const SWARD_COOL = '#3c8569';
 export const SWARD_WARM = '#b2c449';
 export const SWARD_WARMTH = 'float swardWarmth(float tone) { return smoothstep(0.16, 0.84, tone); }';
+// Fixed in the station's metre grid, across the lawn, the blend and the island.
+// A broad patch of bent stalks sits underneath the individual grass meshes.
+// Fade both scales by their footprint so the gaps don't sparkle when walking.
+export const SWARD_DETAIL = /* glsl */`
+vec3 swardSeed(vec2 cell) {
+  vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.xxy+p.yzz)*p.zyx);
+}
+float swardTuft(vec2 q, float pixel) {
+  vec3 r = swardSeed(floor(q));
+  vec2 p = fract(q) - 0.5 - (r.xy - 0.5)*0.63;
+  p *= 1.08 + 0.45*r.x;
+  p.x -= p.y*(r.z-0.35)*0.55;
+  float tip = p.y+0.30;
+  float blade = min(abs(p.x-0.25*tip), min(abs(p.x+0.37*tip), abs(p.x+0.03*tip)));
+  float radius = max(0.0, 0.063 - 0.11*tip);
+  float cover = (1.0-smoothstep(radius*0.4, radius+pixel, blade))
+              * smoothstep(-0.02, 0.10, tip) * (1.0-smoothstep(0.39, 0.57, tip));
+  return cover * (r.z*0.85-0.42+0.30*tip);
+}
+vec3 swardDetail(vec2 xz, float pixel) {
+  if (pixel > 0.32) return vec3(1.0);
+  vec2 p = vec2(dot(xz, vec2(0.86, 0.51)),dot(xz, vec2(-0.51, 0.86)));
+  vec2 q = p * vec2(0.78, 1.73);
+  vec2 i = floor(q), f = smoothstep(0.0, 1.0, fract(q));
+  float clump = mix(mix(swardSeed(i).x, swardSeed(i+vec2(1,0)).x, f.x),
+                    mix(swardSeed(i+vec2(0,1)).x, swardSeed(i+1.0).x, f.x), f.y);
+  float light = smoothstep(0.26,0.78,clump)-0.5;
+  float tips = 0.0;
+  if (pixel < 0.085) {
+    vec2 drift = p + vec2(0.39*light,0.51*clump);
+    tips = swardTuft(drift*vec2(5.8,7.2),pixel*3.0) * (1.0-smoothstep(0.015,0.067,pixel));
+    tips += swardTuft(vec2(xz.y+light,-xz.x)*vec2(9.0,11.7),pixel*5.0) * (1.0-smoothstep(0.01,0.042,pixel));
+  }
+  return vec3(1.0) + vec3(0.44,0.22,0.12)*light*(1.0-smoothstep(0.13,0.32,pixel))
+                   + vec3(1.25,0.92,0.50)*tips;
+}
+`;
 export const SWARD_DAPPLE = /* glsl */`
 float swardMeadow(vec2 xz) {
   float hillside = 1.0 - smoothstep(85.0, 155.0, distance(xz, vec2(1060.0, 557.0)));
@@ -331,6 +370,7 @@ uniform vec4 uWbStationSwardRect;
 uniform mat4 uWbWorldToStation;
 ${SWARD_SHADOW}
 ${SWARD_WARMTH}
+${SWARD_DETAIL}
 ${SWARD_DAPPLE}
 void main(){`, label + ' station paint');
     s = insert(s, 'vec3 N = terrainN(P.xz, lodN);\n\n  vec4 splat = texture(uSplatTex, uv);', `
@@ -346,6 +386,7 @@ void main(){`, label + ' station paint');
     const floor = 'vec3 meadow = mix(swardFar * mix(vec3(1.0), gDetail, 0.35), swardNear, nearK);';
     s = insert(s, floor, `${floor}
   vec2 localXZ = (uWbWorldToStation * vec4(P, 1.0)).xz;
+  float lawnPixel = max(length(dFdx(localXZ)),length(dFdy(localXZ)));
   vec2 alleyX = vec2(-17.0, 14.0);
   vec2 alleyZ = vec2(-143.0, -131.0);
   float alleyEdge = min(min(localXZ.x - alleyX.x, alleyX.y - localXZ.x),
@@ -380,6 +421,7 @@ ${SWARD_EXPOSURE}
     float strokes = smoothstep(0.30, 0.72, nzA.g * 0.45 + nzB.a * 0.55);
     paintLit *= 1.0 + (strokes - 0.5) * 0.24 * (1.0 - smoothstep(65.0, 200.0, dist));
     paintLit = mix(paintLit, fcol * (uSunColor * dif * sh + amb), saturate(tintAmt));
+    paintLit *= swardDetail(localXZ, lawnPixel);
     paintLit *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     col = mix(col, paintLit, paintCover * soft);
   }`, label + ' continuous sward lighting');

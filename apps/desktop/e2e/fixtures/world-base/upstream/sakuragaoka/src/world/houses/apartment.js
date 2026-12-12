@@ -35,6 +35,10 @@ export function buildApartment(H, F, w, depth, r) {
     RF.box(M.plain, '#e9e6df', 2 * hx, 0.2, 0.04, 0, yE - tv - 0.05, s * (hz - 0.02));
     RF.box(M.plain, '#e9e6df', 2 * hx - 0.04, 0.02, o - 0.04, 0, yE - tv - 0.12, s * (bd / 2 + o / 2));
     RF.box(M.plain, '#8e949b', 2 * hx, 0.09, 0.1, 0, yE - tv - 0.06, s * (hz + 0.05));
+    H.ctx.services.homeFittings?.eaves.push({
+      FF: RF.sub(0, yE - tv, s * hz, s < 0 ? Math.PI : 0), w: 2 * hx, d: o,
+      inset: 0.35, gutter: true, trim: '#bec4c7',
+    });
   }
   for (const sx of [-1, 1]) {
     const pg = H.poly([[sx * bw / 2, top - 0.01, bd / 2], [sx * bw / 2, top - 0.01, -bd / 2], [sx * bw / 2, top + bd / 2 * p, 0]], [sx, 0, 0], (q) => [q[2] / 1.2, q[1] / 1.2]);
@@ -57,7 +61,7 @@ export function buildApartment(H, F, w, depth, r) {
       const uc = -bw / 2 + uw * (i + 0.5);
       const room = String((fl + 1) * 100 + i + 1);
       // front: balcony door (big window) + small window
-      buildWindow(H, FR, uc - 0.35, y0 + 0.08, 1.69, 1.9, 'big', { ...S, shutterStyle: 'none', apartmentFloor: fl }, r, 2, 'balc', 0);
+      buildWindow(H, FR, uc - 0.35, y0 + 0.08, 1.69, 1.9, 'big', { ...S, shutterStyle: 'none', apartmentFloor: fl, bay: i }, r, 2, 'balc', 0);
       // back (corridor side, u mirrored): steel door, frosted kitchen window with grille, meter box, lamp
       const ub = -uc;
       BK.box(M.plain, '#8e949b', 0.98, 2.06, 0.06, ub + 0.55, y0 + 1.03, 0.03);

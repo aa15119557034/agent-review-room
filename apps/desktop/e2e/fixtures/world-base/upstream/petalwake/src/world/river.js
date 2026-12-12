@@ -137,13 +137,19 @@ export class River {
       const base0 = fpos.length / 3;
       for (let i = 0; i <= FR; i++) {
         const k = i / FR, t = k * flight;
+        // Retain a continuous upstream lip, then separate the flow at the
+        // two rock teeth. The thicker central channel spreads again at impact.
+        const split = Math.sin(Math.PI * k ** 0.67) * Math.min(1, k / 0.115);
+        const pinch = split * [0.12, 0.39, 0.33, 0.31, 0.19][L];
+        const drift = split * (0.11 + 0.075 * L) * Math.sin(4.9 * k + 2.2 * L);
         for (let j = 0; j < FA; j++) {
           const u = (j / (FA - 1)) * 2 - 1;
           const bank = (left + (right - left) * j / (FA - 1)) * last.hw * 1.12;
           const spread = center + u * width;
-          const lane = bank + (spread - bank) * k;
+          const lane = bank + (spread - bank) * k - pinch * u + drift;
           const fold = 0.96 - u * u + 0.15 * Math.sin(8 * u + L);
-          const distance = k * (reach + offset + width * fold * 0.49);
+          const fluting = 0.12 * Math.sin(11 * u + 3 * L + k * 4) + 0.09 * Math.cos(5 * u - L);
+          const distance = k * (reach + offset + width * (fold * 0.49 + fluting));
           fpos.push(last.x + last.tx * distance - last.tz * lane,
             last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
           fa.push(u, t, k, L);
@@ -163,7 +169,7 @@ export class River {
     this.fallMat = new THREE.ShaderMaterial({
       uniforms: { ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uLightTex', 'uWorld'),
         uFlowDir: { value: this.fall.dir }, uFallExposure: { value: 1 } },
-      vertexShader: FALL_VERT, fragmentShader: FALL_FRAG, side: THREE.DoubleSide, alphaToCoverage: true,
+      vertexShader: FALL_VERT, fragmentShader: FALL_FRAG, side: THREE.DoubleSide,
     });
     this.fallMesh = new THREE.Mesh(fg, this.fallMat);
     this.fallMesh.frustumCulled = false;
@@ -387,26 +393,34 @@ void main(){
   vec2 uv = vec2(u * 38.0 + seed * 88.0, travel * 128.0);
   float mass = ntex(uv).g;
   float thread = ntex(uv * vec2(3.4, 1.9) + mass * 5.0).a;
-  float spray = ntex(uv * vec2(7.2, 3.3)).b;
-  float flow = mass * 0.54 + thread * 0.33 + spray * 0.13;
+  vec2 ribbons = ntex(uv * vec2(7.2, 2.1) + vec2(thread * 4.0, mass * 2.0)).br;
+  vec2 strands = ntex(uv * vec2(13.6, 0.73) + vec2(6.0 * ribbons.x, 0.0)).ga;
+  float flow = mass * 0.47 + thread * 0.29 + ribbons.x * 0.14 + strands.x * 0.10;
   float torn = smoothstep(0.04, 0.65, k);
-  float edge = abs(u) + torn * (0.09 + 0.8 * (0.48 - flow));
-  float alpha = 1.0 - smoothstep(0.87, 1.01, edge);
-  alpha = mix(1.0, alpha, smoothstep(0.015, 0.18, k));
-  if (alpha < 0.04) discard;
+  float edge = abs(u) + torn * (0.055 + 0.68 * (0.48 - flow) + 0.23 * (ribbons.y - 0.5));
+  // The post pass treats alpha as outline coverage. Cut torn edges here,
+  // keeping a bright thread along the torn margin instead of a black stroke.
+  if (mix(abs(u), edge, smoothstep(0.015, 0.18, k)) > 1.0) discard;
   float sun = texture(uLightTex, vWorld.xz * uWorld.y + 0.5).r;
   vec3 light = uSunColor * (0.08 + 0.19 * sun) + uAmbSky * 0.67;
-  float crest = smoothstep(0.52, 0.59, flow + abs(u) * 0.065 + torn * 0.032);
-  float glint = smoothstep(0.62, 0.68, thread + 0.12 * spray);
-  vec3 core = mix(vec3(0.04, 0.23, 0.32), vec3(0.095, 0.40, 0.48), smoothstep(0.34, 0.52, flow));
-  vec3 veil = mix(core, vec3(0.19, 0.51, 0.57), crest);
-  float white = smoothstep(0.60, 0.71, flow + 0.094 * glint + 0.065 * edge + 0.16 * smoothstep(0.965, 1.0, k));
-  vec3 col = mix(veil, vec3(0.60, 0.79, 0.86), white) * light;
+  float crest = smoothstep(0.51, 0.575, flow + abs(u) * 0.047 + torn * 0.021);
+  float glint = smoothstep(0.67, 0.78, ribbons.y + thread * 0.15);
+  // A deeper, translucent apron under the bright falling threads leaves the
+  // white rim to the actual upward spray where it intersects the surface.
+  float apron = smoothstep(0.948, 0.996, k + 0.012 * (mass - 0.5));
+  vec3 core = mix(vec3(0.021, 0.133, 0.25), vec3(0.043, 0.286, 0.354), smoothstep(0.37, 0.435, flow));
+  vec3 veil = mix(core, vec3(0.115, 0.412, 0.488), crest);
+  float margin = smoothstep(0.90, 0.99, edge);
+  float streak = smoothstep(0.66, 0.75, strands.x * 0.74 + strands.y * 0.26);
+  float white = smoothstep(0.60, 0.674, flow + 0.069 * glint + 0.062 * margin - 0.061 * apron);
+  white = max(white, streak * (0.74 + 0.18 * thread));
+  white = max(white, margin * torn * (0.48 + glint * 0.51));
+  vec3 col = mix(veil * (1.0 - 0.20 * apron), vec3(0.64, 0.80, 0.86), white) * light;
   float lip = 1.0 - smoothstep(0.0, 0.11, k);
   col = mix(col, vec3(0.069, 0.33, 0.39) * light, lip * (1.0 - 0.55 * white));
-  col += uAmbSky * vec3(0.019, 0.11, 0.10) * (1.0 - white);
-  col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 0.66 + 0.34 * uFallExposure);
+  col += uAmbSky * vec3(0.009, 0.048, 0.061) * (1.0 - white);
+  col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 0.78 + 0.22 * min(uFallExposure, 1.0));
   col = applyAtmosphere(col * uFallExposure, vWorld);
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+  gl_FragColor = vec4(col, 0.0);
 }
 `;

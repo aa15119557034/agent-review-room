@@ -38,17 +38,25 @@ export function makeHouseTextures(ctx) {
     speckle(g, w, h, r, 260, 'rgba(160,150,140,0.16)', 1.3);
   });
   // lap siding (サイディング): horizontal boards with shadow lines, 1 repeat = 1.2 m (6 boards)
-  tex.siding = rep('siding', 256, 256, (g, w, h, r) => {
+  tex.siding = rep('siding', 512, 512, (g, w, h, r) => {
     g.fillStyle = '#f6f6f4'; g.fillRect(0, 0, w, h);
     const n = 6, bh = h / n;
     for (let i = 0; i < n; i++) {
       const y = i * bh;
       const gr = g.createLinearGradient(0, y, 0, y + bh);
-      gr.addColorStop(0, 'rgba(255,255,255,0.5)'); gr.addColorStop(0.8, 'rgba(220,220,222,0.25)'); gr.addColorStop(1, 'rgba(160,160,170,0.55)');
+      gr.addColorStop(0, '#bcc1c7'); gr.addColorStop(0.14, '#e7e8e5');
+      gr.addColorStop(0.64, '#f4f3f0'); gr.addColorStop(0.94, '#f8f6f0');
       g.fillStyle = gr; g.fillRect(0, y, w, bh);
-      g.fillStyle = 'rgba(120,120,135,0.55)'; g.fillRect(0, y + bh - 3, w, 3);
-      // occasional vertical joint
-      const jx = ((i * 97) % 5) / 5 * w + 30; g.fillStyle = 'rgba(140,140,150,0.35)'; g.fillRect(jx % w, y, 2, bh - 3);
+      for (let k = 0; k < 67; k++) {
+        const span = r() * 68;
+        g.fillStyle = k % 2 ? 'rgba(125,117,110,0.07)' : 'rgba(255,255,255,0.32)';
+        g.fillRect(r() * (w - span), y + r() * (bh - 6), span, 1 + r());
+      }
+      g.fillStyle = '#fffdf8'; g.fillRect(0, y + bh - 7, w, 3);
+      g.fillStyle = '#9a9c9f'; g.fillRect(0, y + bh - 4, w, 4);
+      const jx = ((i * 97) % 5) / 5 * w + 48;
+      g.fillStyle = '#c2c4c6'; g.fillRect(jx, y, 3, bh - 4);
+      g.fillStyle = '#fbfbfa'; g.fillRect(jx + 3, y + 6, 3, bh - 11);
     }
     blotches(g, w, h, r, 16, 'rgba(210,210,200,A)', 0.18, 20, 50);
   });
@@ -75,16 +83,24 @@ export function makeHouseTextures(ctx) {
       g.fillStyle = 'rgba(90,70,60,0.55)'; g.fillRect(x, 0, 2, h);
     }
   });
-  // concrete block wall (ブロック塀): 0.4 × 0.2 blocks, 1 repeat = 1.6 m wide × 0.8 m tall  (256 × 128)
-  tex.block = T.draw(256, 128, (g, w, h) => {
+  // concrete block wall (ブロック塀): 0.4 × 0.2 blocks, 1 repeat = 1.6 m wide × 0.8 m tall
+  tex.block = T.draw(512, 256, (g, w, h) => {
     const r = hashRng(4242);
-    g.fillStyle = '#b9b8b2'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#abadad'; g.fillRect(0, 0, w, h);
     for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-      const v = 236 + Math.floor(r() * 12) - 6;
-      g.fillStyle = `rgb(${v},${v},${v - 3})`; g.fillRect(x * 64 + 1.5, y * 32 + 1.5, 61, 29);
+      const v = 227 + Math.floor(r() * 16), u = x * 128, t = y * 64;
+      g.fillStyle = '#919698'; g.fillRect(u + 1, t + 1, 126, 63);
+      g.fillStyle = '#faf7f1'; g.fillRect(u + 2, t + 2, 124, 59);
+      g.fillStyle = `rgb(${v},${v},${v - 3})`; g.fillRect(u + 4, t + 5, 121, 54);
+      g.fillStyle = '#c3c4c0'; g.fillRect(u + 3, t + 59, 123, 2);
+      for (let j = 0; j < 6; j++) {
+        g.fillStyle = j % 2 ? '#b2b1aa' : '#d1cfc6';
+        g.fillRect(u + 4 + r() * 111, t + (j % 2 ? 58 : 2), 2 + r() * 7, r() * 4);
+      }
     }
     blotches(g, w, h, r, 14, 'rgba(180,178,170,A)', 0.3, 10, 30);
-    speckle(g, w, h, r, 200, 'rgba(120,120,115,0.25)', 1.2);
+    speckle(g, w, h, r, 2050, 'rgba(115,115,105,0.28)', 1.6);
+    speckle(g, w, h, r, 1510, 'rgba(252,252,248,0.66)', 2.0);
   }, { key: 'houses_block', repeat: [1, 1] });
   // concrete (foundation / slabs): soft wash + faint formwork seams, 1 repeat = 2 m
   tex.concrete = rep('concrete', 256, 256, (g, w, h, r) => {
@@ -484,7 +500,7 @@ export function makeHouseMaterials(ctx, tex) {
     farPlain: mat.toon('#ffffff', { paint: 0.04 }),
   };
   if (ctx.services.homeAtlas) {
-    ctx.services.homeFittings = { windows: [], balconies: [], walls: [] };
+    ctx.services.homeFittings = { windows: [], balconies: [], walls: [], eaves: [] };
     // Frosted panes still transmit the reeded-glass pattern behind them.
     M.frost.uniforms.uFrost.value = 0.16;
     M.frost.uniforms.uOpacity.value = 0.18;

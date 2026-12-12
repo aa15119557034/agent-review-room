@@ -13,21 +13,24 @@ const PLUMES = [
 ];
 
 // Fans rise from each impact, curl over and re-enter the plunge pool.
-// The small spray droplets use the same grid and a ballistic trajectory.
+// Airborne drops share the shader, but use one quad each, not the bent fan grid.
 function impactFoam(island) {
   const { impact, dir } = island.river.fall;
-  const count = 235;
-  const geometry = new THREE.PlaneGeometry(2, 2, 7, 8);
-  const seeds = [];
+  const fans = [], drops = [];
   let seed = 6741;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < count; ++i) {
+  for (let i = 0; i < 539; ++i) {
     const x = (random() - 0.5) * 20;
     const edge = 1 - 0.45 * Math.abs(x / 10);
-    const r = i < 61 ? 0.36 + (0.34 + random() * 1.16) * edge : 0.022 + random() ** 3 * 0.068;
-    seeds.push(x, (random() - 0.47) * 3.4, r, random());
+    if (i < 107) {
+      // Each curling fan has a cluster of shorter folds where it hits the pool.
+      const radius = i < 50 ? 0.41 + random() * 0.95 * edge : 0.41 + random() * 0.62;
+      const ahead = i < 50 ? (random() - 0.42) * 3.3 : random() * 3.1 + 0.61;
+      fans.push(x, ahead, radius, random() + (i < 50 ? 0 : 1));
+    } else {
+      drops.push(x, (random() - 0.30) * 3.4, 0.026 + random() ** 2.2 * 0.064, random());
+    }
   }
-  geometry.setAttribute('aJet', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
   const material = new THREE.ShaderMaterial({
@@ -41,33 +44,41 @@ varying vec2 vSheet;
 varying float vSeed;
 void main(){
   vec2 lane = aJet.xy;
-  float r = aJet.z, seed = aJet.w;
+  float r = aJet.z, seed = fract(aJet.w);
   float phase = 6.283 * seed;
   float h;
   float u = position.x, v = uv.y;
-  vSeed = seed;
+  vSeed = aJet.w;
   vSheet = vec2(u, v);
   if (r > 0.2) {
     float pulse = sin(phase + uTime * (3.4 + seed));
-    float fan = (1.0 - u*u) * (0.67 + 0.30 * sin(u * 8.3 + phase - 3.5 * uTime));
+    float fan = (1.0 - u*u) * (0.79 + 0.23 * sin(u * 6.3 + phase - 3.5 * uTime));
     float yaw = 1.19 * sin(phase * 3.0);
     vec2 flight = vec2(sin(yaw), cos(yaw));
-    lane += (v * (2.24 + 0.40 * pulse) - 0.53) * r * flight;
-    lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.68 * v);
-    h = -0.36 + 4.0 * v * (1.0 - v) * r * (0.57 + 0.38 * pulse + 0.69 * fan);
+    if (aJet.w > 1.0) {
+      float angle = (v - 0.50) * 3.14;
+      float fold = sin(4.7 * u + phase + sin(uTime * 4.6 + phase) + v * 3.1);
+      lane += flight * (sin(angle) * 0.62 + 0.13 * pulse + 0.07 * fold) * r;
+      lane += vec2(flight.y, -flight.x) * u * r;
+      h = -0.17 + r * cos(angle) * (0.82 + 0.14 * pulse + 0.11 * fold) * (1.0 - u * u);
+    } else {
+      lane += (v * (1.83 + 0.46 * pulse) - 0.53) * r * flight;
+      lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.38 * v);
+      h = -0.29 + 4.0 * v * (1.0 - v) * r * (0.37 + 0.21 * pulse + 1.08 * fan);
+    }
   } else {
-    float speed = 4.0 + seed * 5.4;
+    float speed = 4.7 + seed * 6.0;
     float age = fract(uTime * (4.9 / speed) + seed * 19.0);
     float t = age * speed / 4.9;
     h = 0.32 + t * (speed - 4.9 * t);
-    lane += vec2(sin(phase * 3.0) * 2.8, 1.8 + cos(phase) * 2.6) * t;
+    lane += vec2(sin(phase * 3.0) * 2.6, 1.35 + cos(phase) * 2.25) * t;
     r *= 1.0 - smoothstep(0.81, 1.0, age);
     vSeed = -1.0;
   }
   vec2 offset = vec2(-uFlow.y, uFlow.x) * lane.x + uFlow * lane.y;
   vWorld = (modelMatrix * vec4(offset.x, h, offset.y, 1.0)).xyz;
   vec4 view = viewMatrix * vec4(vWorld, 1.0);
-  if (r <= 0.2) view.xy += position.xy * vec2(0.81, 1.43) * r;
+  if (r <= 0.2) view.xy += position.xy * vec2(0.84, 1.13 + 0.61 * seed) * r;
   gl_Position = projectionMatrix * view;
 }`,
     fragmentShader: `
@@ -83,21 +94,36 @@ void main(){
     cover = 1.0 - smoothstep(0.58, 0.98, length(vSheet * vec2(1.0, 2.0) - vec2(0.0, 1.0)));
     white = 0.98;
   } else {
-    vec2 uv = vSheet * vec2(46.0, 65.0) + vec2(vSeed * 118.0, -uTime * 59.0);
-    float cell = ntex(uv).r * 0.68 + ntex(uv * 2.71).a * 0.32;
-    cover = smoothstep(0.36, 0.60, cell + 0.12 * (1.0 - vSheet.y) - 0.24 * abs(vSheet.x));
-    white = smoothstep(0.31, 0.61, cell + vWorld.y * 0.19);
+    vec2 uv = vSheet * vec2(51.0, 65.0) + vec2(vSeed * 118.0, -uTime * 40.0);
+    vec2 billow = ntex(uv).rg;
+    float cell = billow.x * 0.69 + ntex(uv * 2.24).a * 0.31;
+    float rim = 1.0 - smoothstep(0.085, 0.29, abs(vSheet.y - 0.47));
+    if (vSeed > 1.0) {
+      cover = 1.0;
+      white = smoothstep(0.525, 0.61, cell + 0.20 * vWorld.y);
+    } else {
+      float web = 1.0 - smoothstep(0.0, 0.054, abs(billow.x - billow.y));
+      float fringe = smoothstep(0.32, 0.82, abs(vSheet.x)) + smoothstep(0.51, 0.92, vSheet.y);
+      cover = smoothstep(0.39, 0.55, cell + 0.18 * web + rim * 0.05 - fringe * 0.17);
+      white = smoothstep(0.53, 0.61, cell + 0.13 * web + rim * 0.10);
+    }
   }
   if (cover < 0.42) discard;
-  vec3 silk = mix(vec3(0.087, 0.31, 0.32), vec3(0.72, 0.85, 0.91), white);
-  vec3 light = (uSunColor * 0.16 + uAmbSky * 0.68) * ${island.timeOfDay === 'afternoon' ? '0.73' : '1.0'};
+  vec3 silk = mix(vec3(0.085, 0.34, 0.43), vec3(0.84, 0.92, 0.96), white);
+  vec3 light = (uSunColor * 0.15 + uAmbSky * 0.66) * ${island.timeOfDay === 'afternoon' ? '0.68' : island.timeOfDay === 'night' ? '4.4' : '0.93'};
   gl_FragColor = vec4(applyAtmosphere(silk * light, vWorld), 0.0);
 }`,
   });
-  const foam = new THREE.InstancedMesh(geometry, material, count);
-  foam.name = 'cascade-impact-foam';
+  function jets(name, geometry, seeds) {
+    geometry.setAttribute('aJet', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
+    const mesh = new THREE.InstancedMesh(geometry, material, seeds.length / 4);
+    mesh.name = name;
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 21);
+    return mesh;
+  }
+  const foam = jets('cascade-impact-foam', new THREE.PlaneGeometry(2, 2, 9, 8), fans);
   foam.position.copy(impact);
-  foam.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 19);
+  foam.add(jets('cascade-impact-droplets', new THREE.PlaneGeometry(2, 2), drops));
   return foam;
 }
 
@@ -157,9 +183,9 @@ void main(){
   float volume = ntex(p * vec2(26.0, 34.0) + vec2(vPhase * 17.0, -uTime * 9.0)).r;
   float billows = ntex(p * 69.0 + vec2(uTime * 6.0, vPhase * 31.0 - uTime * 12.0)).g;
   float edge = 1.0 - smoothstep(0.33, 1.0, length(p) + (volume - 0.5) * 0.40);
-  float alpha = edge * smoothstep(0.34, 0.74, volume * 0.74 + billows * 0.26) * ${afternoon ? '0.28' : '0.25'};
+  float alpha = edge * smoothstep(0.34, 0.74, volume * 0.74 + billows * 0.26) * ${afternoon ? '0.18' : '0.19'};
   alpha *= (1.0 - smoothstep(0.83, 1.0, abs(p.x))) * (1.0 - smoothstep(0.8, 1.0, abs(p.y)));
-  vec3 light = vec3(0.90, 0.95, 1.0) * (uSunColor * ${afternoon ? '0.28' : '0.22'} + uAmbSky * 0.83);
+  vec3 light = vec3(0.90, 0.95, 1.0) * (uSunColor * ${afternoon ? '0.22' : '0.18'} + uAmbSky * ${island.timeOfDay === 'night' ? '2.55' : '0.78'});
   gl_FragColor = vec4(applyAtmosphere(light, vWorld), alpha);
 }`,
   });

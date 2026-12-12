@@ -435,14 +435,17 @@ export async function createVegetation({ scene, worldBase, island, station, flow
         if (y < T.minH || ctx.isWater(x, z, 1) || ctx.slope(x, z) > 0.8) { bump('hedge-ground'); continue; }
         if (ctx.obstacle(x, z, 1.0, ['walk', 'bld', 'corr', 'prop', 'town'], { corr: 1.5 })) { bump('hedge-blocked'); continue; }
         if (onRoad(x, z, 2.2) || nearProp(x, z, 1.0)) { bump('hedge-road'); continue; }
-        const height = 0.68 + 0.62 * noise2(x, z, 6.7, P.seed + 29);
+        // Let low runs expose the shrubs behind the clipped hedge. Keep the
+        // planting centres and safety clearances along the footpath unchanged.
+        const mass = smooth(0.22, 0.76, noise2(x, z, 10.4, P.seed + 29));
+        const height = (0.40 + 0.82 * mass + 0.22 * noise2(x, z, 3, P.seed + 36)) * (wasGap ? 0.54 : 1);
         const color = wasGap ? { tint: 1 } : tint(1, 0.2);
         push(hk, { matrix: facing(x, y - 0.03, z, nx, nz, height), ...color, hedge: true, x, z, y, r: 1.2 });
         hedgeCount++;
         // Keep most of the clipped row open to view and add depth at selected clusters and tree feet.
         const nearCorner = Math.min(s, len - s) < 6;
         const nearTree = borderTrees.some(t => Math.hypot(t.x - x, t.z - z) < 5);
-        const cluster = noise2(x, z, 9, P.seed + 37) > 0.61;
+        const cluster = noise2(x, z, 9, P.seed + 37) > 0.61 || mass < 0.29;
         if ((nearCorner || nearTree || cluster) && hedgeRng() > 0.26) {
           const shift = (hedgeRng() - 0.5) * step;
           tryHedgeBush(x + ux * shift - nx * 0.64, z + uz * shift - nz * 0.64, y, 0.41 + hedgeRng() * 0.09);
@@ -652,6 +655,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   /** Called every frame with the camera; cheap unless the camera moved by `lod.step` m. Returns { near, far } counts of the LOD trees. */
   const update = camera => {
     camera.getWorldPosition(_cam);
+    stationLawn?.update(_cam);
     shade?.update(_cam);
     grove.update(_cam);
     const r = { near: 0, far: 0 }; for (const l of lods) { const c = l.update(_cam); r.near += c.near; r.far += c.far; }

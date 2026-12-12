@@ -82,6 +82,7 @@ function separateCart(town, chunk, inversePose) {
   far.geometry.boundingSphere = geometry.boundingSphere;
   far.geometry.setIndex(medium);
   far.geometry.setDrawRange(0, 0);
+  far.visible = false;
   mesh.parent.add(far);
   town.chunks.push({ mesh: far, box, index: [0, medium.length, 0], level: 2 });
   town.tris -= (source.length - kept.length) / 3;

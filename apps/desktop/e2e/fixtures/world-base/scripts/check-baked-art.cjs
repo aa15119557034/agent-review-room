@@ -47,6 +47,20 @@ async function checkModels(T) {
   }
 }
 
+async function checkHarbourLod(T) {
+  const { Town } = await import(url('upstream/petalwake/src/world/town.js'));
+  const box = new T.Box3(new T.Vector3(), new T.Vector3(1, 1, 1));
+  const chunks = [[3, 6, 9], [0, 3, 0], [0, 0, 6]].map(index => ({
+    box, mesh: new T.Mesh(new T.BufferGeometry()), index, level: 2,
+  }));
+  for (const [x, expected] of [[380, [6, 3, 0]], [900, [3, 0, 0]], [1, [9, 0, 6]], [380, [6, 3, 0]]]) {
+    Town.prototype.update.call({ chunks, floaters: [], spinners: [] }, 0, 0, { position: new T.Vector3(x, 0, 0) });
+    assert.deepEqual(chunks.map(c => c.mesh.geometry.drawRange.count), expected);
+    assert.deepEqual(chunks.map(c => c.mesh.visible), expected.map(n => n > 0));
+  }
+  console.log('PASS empty town LODs hidden before material selection, restored on return');
+}
+
 async function checkDecals(T) {
   const { planWeatheringDecals } = await import(url('src/weathering-decals.js'));
   for (const indexed of [true, false]) {
@@ -80,6 +94,7 @@ async function main() {
   try {
     const T = await import(three);
     await checkModels(T);
+    await checkHarbourLod(T);
     await checkDecals(T);
   } finally { hook.deregister(); }
 }

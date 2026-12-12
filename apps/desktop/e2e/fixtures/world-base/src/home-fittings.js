@@ -4,9 +4,9 @@ import { dotRaw } from '../upstream/sakuragaoka/src/world/houses/props.js';
 // Local +Z points away from the wall. The dimensions come from the placed
 // windows and parapets, including the generated apartment's individual bays.
 export function addHomeFittings(ctx, gb, shadow, shadowColours) {
-  const { windows, balconies, walls } = ctx.services.homeFittings;
+  const { windows, balconies, walls, eaves } = ctx.services.homeFittings;
   const { M, A, P, gy } = ctx.services.houses.buildContext;
-  const stats = { windows: windows.length, balconies: balconies.length, awnings: 0, planters: 0, blinds: 0, condensers: 0 };
+  const stats = { windows: windows.length, balconies: balconies.length, eaves: eaves.length, awnings: 0, planters: 0, blinds: 0, condensers: 0 };
   const panel = (F, i, col, w, h, x, y, z, rx = 0) => F.box(M.atlas, col, w, h, 0.006, x, y, z,
     { rx, skip: 'rltbd', uv: { rect: A.rects['finish' + i], white: A.white } });
   const anchor = (frame, x, y, z = 0) => new Frame(gb, frame.m, frame.ry).sub(x, y, z);
@@ -32,12 +32,32 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     gb.raw(shadow, null, p, n, uv, idx, F.m, null, { shadow: false, receive: false, noOutline: true });
   }
 
+  // Soffit trim, a rolled gutter edge, and exposed rafter tails on the older
+  // houses. Stop the wall shading short of the corners at the hip returns.
+  for (const { FF, w, d, inset, timber, gutter, trim } of eaves) {
+    const F = anchor(FF, 0, 0);
+    const span = w - inset * 2 - 0.13;
+    if (span < 0.5) continue;
+    underside(F, -0.13, span, d, -d + 0.008);
+    if (timber) F.box(M.plain, trim, span + 0.08, 0.08, 0.08, 0, -0.165, -d + 0.04, { skip: 'brlt' });
+    if (gutter) F.box(M.plain, timber ? '#977860' : '#acb4b9', w, 0.032, 0.043, 0, -0.021, 0.116, { skip: 'b' });
+    const count = Math.ceil(span / (timber ? 0.92 : 2.35));
+    for (let i = 0; i <= count; i++) {
+      const x = span * (i / count - 0.5);
+      if (timber) {
+        F.box(M.plain, trim, 0.083, 0.081, d - 0.089, x, -0.169, -(d + 0.07) / 2, { skip: 'bt' });
+      } else if (gutter) {
+        F.box(M.plain, metal, 0.048, 0.065, 0.128, x, -0.083, 0.06, { skip: 'bt' });
+      }
+    }
+  }
+
   function canopy(F, w, h, col) {
     const span = w + 0.2, y = h + 0.18;
     F.box(M.plain, col, span, 0.048, 0.57, 0, y - 0.087, 0.253, { rx: 0.32, skip: 'b' });
     panel(F, 0, col, span - 0.017, 0.56, 0, y - 0.061, 0.265, 0.32 - Math.PI / 2);
     F.box(M.plain, col, span, 0.123, 0.046, 0, y - 0.22, 0.516, { skip: 't' });
-    F.box(M.plain, '#efcca1', span, 0.02, 0.052, 0, y - 0.264, 0.516, { skip: 'tb' });
+    F.box(M.plain, '#d9c7ab', span, 0.02, 0.052, 0, y - 0.264, 0.516, { skip: 'tb' });
     for (const s of [-1, 1]) {
       const x = s * (w / 2 + 0.052);
       F.beam(M.plain, metal, [x, y - 0.423, 0.012], [x, y - 0.159, 0.429], 0.035, 0.038, { skip: 'fb' });
@@ -71,14 +91,20 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     stats.planters++;
   }
 
-  for (const { FF, cu, yb, w, h, fl, role, kind, frost, shutter, hood, style, traditional, apartment } of windows) {
+  for (const { FF, cu, yb, w, h, fl, role, kind, frost, shutter, hood, style, traditional, apartment, bay } of windows) {
     const F = anchor(FF, cu, yb);
     const p = F.origin;
     const r = ctx.rng('sash-' + [p.x, p.y, p.z].map(n => n.toFixed(2)).join('/'));
     const timber = traditional || style === 'wood';
-    const tint = timber ? '#955d42' : r.pick(['#497e79', '#b26354', '#53718d', '#51776a', '#a88454']);
+    const tint = timber ? '#896554' : r.pick(['#688582', '#a47868', '#667b8b', '#76877f', '#a89073']);
+    if (kind === 'std' || kind === 'big') {
+      const lip = timber ? '#b29375' : '#abb7bc';
+      F.box(M.plain, lip, w + 0.088, 0.018, 0.03, 0, -0.011, 0.135, { skip: 'bdrl' });
+      if (shutter === 'none') F.box(M.plain, lip, w + 0.028, 0.029, 0.062, 0, h - 0.004, 0.089, { skip: 'b' });
+    }
     if (apartment && role === 'balc' && fl === 0) {
-      canopy(F, w, h, tint);
+      if (bay % 2 === 0) canopy(F, w, h, '#758e90');
+      else if (bay % 4 === 1) reedShade(F, w, h, h * 0.54);
       continue;
     }
     if (role === 'balc') continue;
@@ -100,8 +126,8 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     const left = -w / 2 + (apartment && dish ? 0.55 : 0.084);
     const right = w / 2 - (!apartment && dish ? 0.56 : 0.084);
     const r = ctx.rng('veranda-' + F.origin.toArray().map(v => v.toFixed(2)).join('/'));
-    const slats = wood || r() < 0.46;
-    const accent = slats ? '#ae8666' : r.pick(['#86b5b2', '#89a7bf', '#d3bc9f', '#afbdaf']);
+    const slats = wood || (apartment ? bay % 3 === 0 : r() < 0.46);
+    const accent = slats ? '#bea488' : r.pick(['#9ab4b2', '#91a9ba', '#c6b69e', '#afbdaf']);
     const bays = apartment ? 3 : 2;
     const pitch = (right - left) / bays;
     if (!futon) {
@@ -112,6 +138,14 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
       }
       F.box(M.plain, metal, right - left, 0.06, 0.074, (right + left) / 2, h - 0.042, 0.032, { skip: 'b' });
       F.box(M.plain, metal, right - left, 0.062, 0.071, (right + left) / 2, 0.09, 0.032, { skip: 'b' });
+      if (!apartment) {
+        for (const s of [-1, 1]) {
+          const side = F.sub(s * w / 2, 0, -d / 2, s * Math.PI / 2);
+          panel(side, slats ? 1 : 3, accent, d - 0.12, h - 0.176, 0, h / 2 + 0.032, 0.009);
+          for (const y of [h - 0.042, 0.09]) side.box(M.plain, metal, d, 0.06, 0.06, 0, y, 0.025, { skip: 'b' });
+          side.box(M.plain, metal, 0.062, h - 0.18, 0.065, -s * (d / 2 - 0.03), h / 2 + 0.026, 0.023, { skip: 'btd' });
+        }
+      }
     }
     underside(F, -0.17, w - 0.1, 0.45, -d + 0.008);
     if (apartment) {

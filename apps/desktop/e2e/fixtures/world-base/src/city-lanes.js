@@ -179,6 +179,39 @@ export function addLaneDetails(ctx, root) {
     const r = ctx.rng('delivery-' + lot.id);
     const accent = general ? '#287f7c' : '#9d4841';
     const y = (x, z) => H.gy(B, x, z) + 0.02;
+
+    // Upper sash on the delivery side of shopsB/general and shopsB/wagashi.
+    // The return legs meet the existing 50 mm frame at its outside edge.
+    const upper = B.sub(general ? -1.25 : 0.5, 3.7, 0);
+    const span = general ? 1.5 : 1.4;
+    const casing = general ? '#808e95' : '#795545';
+    for (const s of [-1, 1]) {
+      const u = s * (span / 2 + 0.036);
+      upper.box(M.plain, casing, 0.065, 1.12, 0.108, u, 0.49, 0.091, { skip: 'btd' });
+      upper.beam(M.plain, casing, [u, 0.81, 0.128], [u, 1.055, 0.41], 0.04, 0.047, { skip: 'fb' });
+    }
+    upper.box(M.plain, casing, span + 0.24, 0.063, 0.19, 0, -0.072, 0.11, { skip: 'b' });
+    upper.box(M.plain, general ? '#6b8c89' : '#796859', span + 0.39, 0.054, 0.55, 0, 1.119, 0.263, { rx: 0.159 });
+    upper.box(M.plain, casing, span + 0.4, 0.076, 0.042, 0, 1.06, 0.523, { skip: 'b' });
+    if (general) {
+      // Shallow fall to the vent cap and a boxed service run to the rear wall.
+      const vent = B.sub(1.29, 4.13, 0);
+      vent.box(M.plain, casing, 0.86, 0.79, 0.169, 0, 0, 0.08, { skip: 'b' });
+      vent.box(M.plain, '#303c48', 0.721, 0.63, 0.025, 0, 0, 0.164, { skip: 'b' });
+      for (let i = -2; i <= 2; i++) {
+        vent.box(M.plain, '#afbab9', 0.7, 0.027, 0.112, 0, i * 0.116, 0.206, { rx: 0.54, skip: 'b' });
+      }
+      vent.box(M.plain, casing, 1.02, 0.056, 0.42, 0, 0.37, 0.201, { rx: 0.19 });
+      vent.box(M.plain, '#a9b0af', 0.072, 0.98, 0.084, 0.28, -0.87, 0.042, { skip: 'b' });
+      vent.box(M.plain, casing, 0.168, 0.157, 0.11, 0.28, -1.34, 0.055, { skip: 'b' });
+      // A deep guard below the sash, bolted to the jamb returns.
+      for (const s of [-1, 1]) upper.box(M.plain, trim, 0.052, 0.38, 0.228, s * (span / 2 + 0.035), 0.113, 0.196, { skip: 'b' });
+      for (const v of [0.05, 0.284]) upper.box(M.plain, trim, span + 0.15, 0.041, 0.053, 0, v, 0.306, { skip: 'b' });
+    } else {
+      B.box(M.plain, casing, 6.93, 0.12, 0.1, 0, 2.94, 0.047, { skip: 'b' });
+      label(upper, 'finish2', span - 0.017, 0.39, 0, 0.79, 0.096);
+      upper.box(M.plain, casing, span, 0.041, 0.058, 0, 0.595, 0.102, { skip: 'b' });
+    }
     // Steel/timber transom, splayed brackets, rolled edge and a shaded porch lamp.
     for (const s of [-1, 1]) {
       D.box(M.plain, trim, 0.082, 2.03, 0.115, s * 0.48, 0.96, 0.052);

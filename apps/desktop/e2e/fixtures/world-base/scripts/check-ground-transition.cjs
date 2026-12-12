@@ -117,10 +117,10 @@ async function main() {
     // inherited texture rather than allocating a seventeenth fragment unit.
     const material = mesh.material, samplerCount = m => (m.fragmentShader.match(/uniform\s+sampler/g) || []).length;
     const count = samplerCount(actualEdge.material);
-    addStationLawn({
+    const lawn = addStationLawn({
       station: { root: actualRoot, bounds, groundBlend: actualBlend, ctx: { mat: { toon: () => new THREE.MeshToonMaterial() } } },
       groundMaterials: [material], paintAt: () => 0.5, shadeAt: () => 0.5,
-      canGrow: () => false, random: () => 0.5, heightAt: () => 0,
+      canGrow: () => true, random: () => 0.5, heightAt: () => 0,
     });
     assert.equal(samplerCount(actualEdge.material), count);
     assert.ok(actualEdge.material.fragmentShader.includes('readLawn(vStationGround.xz)'));
@@ -136,6 +136,28 @@ async function main() {
     assert.equal(grassAt(78, 22), 0);
     assert.equal(grassAt(-80, 54), 0);
     console.log('PASS east and west lawns share the terrain sampler; parking and fields excluded');
+
+    // Matrices are still in station space after compaction. Move within the
+    // four metre halo and across it, including a long-distance teleport.
+    const blades = actualRoot.getObjectByName('station-lawn-short-grass');
+    const points = () => {
+      const m = blades.instanceMatrix.array;
+      return Array.from({ length: blades.count }, (_, i) => [m[16*i+12], m[16*i+14]]);
+    };
+    const all = points();
+    assert.ok(lawn.short > 0 && all.length === lawn.patches);
+    actualRoot.position.set(310, 8, 920);
+    actualRoot.rotation.y = 0.47;
+    for (const [x, z] of [[-71,17], [-67.1,17], [-66.9,17], [75,110], [75,106.1], [600,-90], [-71,17]]) {
+      lawn.update(actualRoot.localToWorld(new THREE.Vector3(x, 1.6, z)));
+      const visible = new Set(points().map(point => point.join(',')));
+      const inRange = all.filter(([px,pz]) => Math.hypot(x-px,z-pz) <= 25);
+      assert.ok(inRange.every(point => visible.has(point.join(','))));
+      assert.ok(blades.count < all.length);
+      if (x === 600) assert.equal(blades.count, 0);
+      else assert.ok(inRange.length > 0);
+    }
+    console.log('PASS every tuft within 25 m kept through turns, block boundaries and teleport');
 
     // Execute the production mask function and its constants verbatim. It is
     // module-private; extracting this pinned section avoids loading browser apps.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SWARD_COOL, SWARD_WARM, SWARD_WARMTH } from './island-ground.js';
+import { SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DETAIL } from './island-ground.js';
 import { ownedByOthers, inCorridor, inRect, roadDist, pathDist, smoothstep,
   VACANT_W, ALLOT_W, NANO_E, LEV } from '../upstream/sakuragaoka/src/world/environment/common.js';
 
@@ -112,8 +112,13 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   }
   patchMaterial(
     base.material, 'x51-lawn-ground', 'uniform mat4 uLawnObject;\n',
-    'vLawnXZ=(uLawnObject*vec4(position,1.0)).xz;', '',
-    'vec2 stationLawn=readLawn(vLawnXZ); diffuseColor.rgb=mix(diffuseColor.rgb,lawnColor(stationLawn),0.9*stationLawn.x);',
+    'vLawnXZ=(uLawnObject*vec4(position,1.0)).xz;', SWARD_DETAIL,
+    `vec2 stationLawn = readLawn(vLawnXZ);
+    float footprint = max(length(dFdx(vLawnXZ)),length(dFdy(vLawnXZ)));
+    if (stationLawn.x > 0.0) {
+      vec3 grass = lawnColor(stationLawn) * swardDetail(vLawnXZ, footprint);
+      diffuseColor.rgb = mix(diffuseColor.rgb, grass, 0.9*stationLawn.x);
+    }`,
   );
   const blend = station.groundBlend.meshes.find(mesh => mesh.name === 'env-terrain-ground-island-blend');
   if (blend) {
@@ -135,8 +140,13 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     { x: -0.06, z: 0.02, height: 0.09, halfWidth: 0.012, bend: 0.051, angle: 0.27 },
     { x: 0.035, z: -0.05, height: 0.125, halfWidth: 0.014, bend: 0.063, angle: 1.98 },
     { x: 0.025, z: 0.065, height: 0.068, halfWidth: 0.009, bend: 0.039, angle: 4.19 },
+    { x: 0.062, z: 0.037, height: 0.105, halfWidth: 0.013, bend: 0.074, angle: 2.64 },
+    { x: -0.022, z: -0.027, height: 0.115, halfWidth: 0.012, bend: 0.060, angle: 5.35 },
+    { x: 0.006, z: 0.014, height: 0.064, halfWidth: 0.016, bend: 0.058, angle: 0.94 },
   ];
-  for (const { x, z, height, halfWidth, bend, angle } of blades) {
+  for (const { x: rootX, z: rootZ, height, halfWidth, bend, angle } of blades) {
+    // Spread the stems without stretching the leaves into flat wedges.
+    const x = rootX * 2.35, z = rootZ * 2.35;
     const sx = Math.cos(angle), sz = Math.sin(angle), start = positions.length / 3;
     const mx = x - bend * 0.3 * sz, mz = z + bend * 0.3 * sx, midWidth = halfWidth * 0.65;
     positions.push(x - halfWidth*sx, 0, z - halfWidth*sz, x + halfWidth*sx, 0, z + halfWidth*sz,
@@ -155,15 +165,28 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
       'vLawnXZ=lawnRoot.xz;',
       'vec3 lawnWorld=(modelMatrix*lawnRoot).xyz;',
       'float lawnFade=1.0-smoothstep(10.0,25.0,distance(cameraPosition.xz,lawnWorld.xz));',
-      'vLawnTip=position.y/0.125*lawnFade;',
+    'vLawnTip=min(1.0,position.y/0.10)*lawnFade;',
       'transformed.xyz*=lawnFade;',
     ].join('\n'),
     'varying float vLawnTip;\n',
-    'vec2 stationLawn=readLawn(vLawnXZ); diffuseColor.rgb=lawnColor(stationLawn)*mix(vec3(1.0),vec3(1.13,1.10,1.02),vLawnTip);',
+    'vec2 stationLawn=readLawn(vLawnXZ); diffuseColor.rgb=lawnColor(stationLawn)*mix(vec3(0.82,0.86,0.89),vec3(2.06,1.72,1.18),vLawnTip);',
     'normal*=faceDirection;',
   );
   material.addEventListener('dispose', () => field.dispose());
-  const step = 1.75, cells = [];
+  // A low, uneven carpet follows the lawn field. In the shade and on the
+  // path shoulder it opens up, revealing the same painted surface underneath.
+  const cells = [];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const weight = data[(j * nx + i) * 2] / 255;
+    if (!weight) continue;
+    const x = x0 + (i + 0.1 + random() * 0.8) * (x1 - x0) / nx;
+    const z = z0 + (j + 0.1 + random() * 0.8) * (z1 - z0) / nz;
+    const density = weight * (0.56 + 0.44 * shadeAt(x, z));
+    if (random() > density || !canGrow(x, z)) continue;
+    cells.push([x, z, heightAt(x, z), random(), 0.48 + 0.29 * random(), 0.95 + random() * 0.46]);
+  }
+  const short = cells.length;
+  const step = 1.6;
   let groups = 0;
   for (let z = z0; z < z1; z += step) {
     for (let x = x0; x < x1; x += step) {
@@ -173,7 +196,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
       const borderClearance = Math.min(x1 - cx, cx - x0, z1 - cz, cz - z0);
       const pathShoulder = pathClearance >= 1.4 && pathClearance <= 3.5;
       const plantedBorder = borderClearance >= 3.2 && borderClearance <= 7.6;
-      if (!pathShoulder && !plantedBorder && random() > 0.13 + 0.57 * shadeAt(cx, cz)) continue;
+      if (!pathShoulder && !plantedBorder && random() > 0.055 + 0.19 * shadeAt(cx, cz)) continue;
       if (stationGroundGrassWeight(base.name, cx, cz) <= 0) continue;
 
       const start = cells.length, radius = 0.35 + 0.48 * random();
@@ -194,14 +217,46 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   mesh.receiveShadow = true;
   const rotation = new THREE.Matrix4();
   const scale = new THREE.Vector3();
-  cells.forEach(([x, z, y, turn, height], index) => {
-    const width = 0.8 + turn * 0.6;
+  // The shader fades to zero at 25 m. Keep a halo for a few metres of
+  // movement and upload only nearby blocks when that halo is exhausted.
+  const blocks = new Map(), size = 8, stepMetres = 4;
+  cells.forEach(([x, z, y, turn, height, width = 0.8 + turn * 0.6]) => {
+    const bx = Math.floor(x / size), bz = Math.floor(z / size), key = bx + ':' + bz;
+    if (!blocks.has(key)) blocks.set(key, { x: (bx + 0.5)*size, z: (bz + 0.5)*size, matrices: [] });
     rotation.makeRotationY(turn * 2 * Math.PI).scale(scale.set(width, height, width));
-    mesh.setMatrixAt(index, rotation.setPosition(x, y - 0.01, z));
+    blocks.get(key).matrices.push(...rotation.setPosition(x, y - 0.01, z).elements);
   });
+  const instances = mesh.instanceMatrix;
+  instances.setUsage(THREE.DynamicDrawUsage);
+  let offset = 0;
+  for (const block of blocks.values()) {
+    block.matrices = new Float32Array(block.matrices);
+    instances.array.set(block.matrices, offset);
+    offset += block.matrices.length;
+  }
   mesh.computeBoundingSphere();
+  const eye = new THREE.Vector3(), last = new THREE.Vector3(Infinity, 0, Infinity);
+  const radius = 25 + stepMetres + size * Math.SQRT1_2;
+  function update(worldEye) {
+    root.worldToLocal(eye.copy(worldEye));
+    eye.y = 0;
+    if (eye.distanceToSquared(last) < stepMetres ** 2) return;
+    last.copy(eye);
+    let floats = 0;
+    for (const block of blocks.values()) {
+      if ((eye.x - block.x) ** 2 + (eye.z - block.z) ** 2 > radius ** 2) continue;
+      instances.array.set(block.matrices, floats);
+      floats += block.matrices.length;
+    }
+    mesh.count = floats / 16;
+    instances.clearUpdateRanges();
+    if (floats) {
+      instances.addUpdateRange(0, floats);
+      instances.needsUpdate = true;
+    }
+  }
   root.add(mesh);
-  return { groups, patches: cells.length, blades: cells.length * blades.length, triangles: cells.length * indices.length / 3 };
+  return { groups, short, patches: cells.length, blades: cells.length * blades.length, triangles: cells.length * indices.length / 3, update };
 }
 
 const STATION_GROUND_SHADOW = `

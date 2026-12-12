@@ -207,7 +207,7 @@ export function createLook(renderer, camera) {
   };
   Object.assign(pipeline.params, {
     blur: 0, rays: 0, distortion: 0, fringe: 0,
-    bloom: 0.12, exposure: 1.02, saturation: 1.0, contrast: 1.05, vignette: 0.12,
+    bloom: 0.072, exposure: 1.02, saturation: 1.0, contrast: 1.05, vignette: 0.12,
   });
   // Round 28: the motion-blur pass wrote alpha = 1, which turned the outline coverage mask (scene alpha) off for
   // every blurred pixel. Keep the centre pixel's alpha. Rewritten only with the toon on (round 26 stays as it was).
@@ -293,7 +293,9 @@ export function createLook(renderer, camera) {
     float wbL = dot(col, vec3(0.2126,0.7152,0.0722));
     float wbChroma = max(max(col.r,col.g),col.b) - min(min(col.r,col.g),col.b);
     float wbSky = step(uFar*0.9, wbDepth(uv)) * uHaze;
-    col = mix(col, mix(vec3(wbL), col, 0.86 + 0.9*wbChroma), uToon*(1.0-wbSky));
+    // Saturated paint already carries its own colour. Avoid clipping individual
+    // channels before the display grade, especially red tile and yellow brass.
+    col = mix(col, mix(vec3(wbL), col, 0.91 + 0.12*smoothstep(0.08, 0.45, wbChroma)), uToon*(1.0-wbSky));
     // ZZZ skies are hazy and pale behind the city (refs 1, 5, 7).
     col = mix(col, mix(vec3(wbL), col, 0.78) + 0.035, wbSky*uToon);
     col = mix(col, col*vec3(0.92,0.98,1.07), (1.0-smoothstep(0.10,0.50,wbL))*0.6*uToon);
@@ -310,7 +312,7 @@ export function createLook(renderer, camera) {
       float peak = max(col.r, max(col.g, col.b));
       float midtones = smoothstep(0.035, 0.32, luma) * (1.0 - smoothstep(0.58, 1.0, peak));
       float ink = 1.0 - smoothstep(0.025, 0.105, luma);
-      vec3 streetColor = col * (1.0 + 0.43 * midtones - 0.075 * ink);
+      vec3 streetColor = col * (1.0 + 0.31 * midtones - 0.075 * ink);
       streetColor *= mix(vec3(1.0), vec3(1.055, 1.036, 0.974), 1.0 - smoothstep(0.12, 0.57, luma));
       col = mix(col, streetColor, (1.0 - wbSky) * uHaze);
     }
@@ -324,6 +326,7 @@ export function createLook(renderer, camera) {
 
   function applyCascade(island, ground, water, { shelves, ledge }) {
     const afternoon = island.timeOfDay === 'afternoon';
+    const night = island.timeOfDay === 'night';
     const stoneBands = (afternoon
       ? [[0.132, 0.114, 0.094], [0.161, 0.137, 0.109], [0.192, 0.161, 0.124], [0.225, 0.190, 0.144]]
       : [[0.186, 0.165, 0.153], [0.254, 0.232, 0.202], [0.341, 0.311, 0.262], [0.404, 0.365, 0.305]])
@@ -408,7 +411,7 @@ export function createLook(renderer, camera) {
 
     const { impact, dir } = island.river.fall;
     island.river.material.uniforms.uRiverExposure.value = afternoon ? 0.67 : 1;
-    island.river.fallMat.uniforms.uFallExposure.value = afternoon ? 0.52 : 1;
+    island.river.fallMat.uniforms.uFallExposure.value = afternoon ? 0.50 : night ? 3.5 : 1;
     water.uniforms.uFallBase.value.set(impact.x, impact.z, 8.5);
     water.uniforms.uCascadeFlowDir = { value: dir };
     // The upstream sea shades its own analytic seabed. Supply the water-facing
@@ -439,13 +442,14 @@ void main(){`, 'cascade rock toes');
   if (cascade > 0.0) bedH = mix(bedH, cascadeBed(refr, bedH), uCascadeLod);`, 'cascade region');
     water.fragmentShader = insert(water.fragmentShader, 'vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);', `vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);
   if (cascade > 0.0){
-    vec3 cascadeLight = (uSunColor * (0.10 + 0.34 * sunVis) + uAmbSky * 0.60) * ${afternoon ? '0.73' : '1.0'};
-    float shelf = smoothstep(0.06, 1.8, depth);
+    vec3 cascadeLight = (uSunColor * (0.10 + 0.34 * sunVis) + uAmbSky * 0.60) * ${afternoon ? '0.70' : night ? '3.2' : '1.0'};
+    float shelf = smoothstep(0.06, 2.9, depth);
     float basinCloud = ntex(P.xz * 1.54 + N.xz * 5.5).b;
-    float channel = smoothstep(9.0, 39.0, depth + (basinCloud - 0.5) * 23.0);
+    float channel = smoothstep(4.0, 37.0, depth + (basinCloud - 0.5) * 18.0);
     float stone = smoothstep(0.38, 0.63, nz.g * 0.65 + nz.r * 0.35);
     vec3 shelfRock = mix(vec3(0.08, 0.15, 0.155), vec3(0.28, 0.29, 0.19), stone);
-    vec3 shelfCol = mix(shelfRock, vec3(0.043, 0.34, 0.30), shelf);
+    vec3 shallows = mix(vec3(0.092, 0.432, 0.31), vec3(0.031, 0.306, 0.317), smoothstep(1.6, 12.0, depth));
+    vec3 shelfCol = mix(shelfRock, shallows, shelf);
     shelfCol *= 0.74 + 0.32 * stone + caust * 0.24;
     vec3 channelCol = mix(vec3(0.012, 0.082, 0.195), vec3(0.037, 0.176, 0.25), smoothstep(0.37, 0.63, basinCloud));
     body = mix(body, mix(shelfCol, channelCol, channel) * cascadeLight, cascade);
@@ -453,10 +457,12 @@ void main(){`, 'cascade rock toes');
     water.fragmentShader = insert(water.fragmentShader,
       'float foam = max(cap, wbShoreFoam);', `float foam = max(cap, wbShoreFoam);
   if (cascade > 0.0){
+    // Restrict the sea's broad reflection and specular lobe in the sheltered pool.
+    col = mix(col, mix(body, refl, F * 0.54) + spec * 0.27, cascade * 0.83);
     float surfaceDepth = max(P.y - cascadeBed(P.xz, terrainH(P.xz)), 0.0);
-    float rockEdge = 1.0 - smoothstep(0.05, 0.83, surfaceDepth + (stretch - 0.5) * 1.1);
-    float brokenEdge = smoothstep(0.38, 0.59, bubbles * 0.7 + setNoise * 0.3);
-    float ledgeFoam = rockEdge * (0.12 + 0.73 * brokenEdge);
+    float rockEdge = 1.0 - smoothstep(0.04, 0.66, surfaceDepth + (stretch - 0.5) * 1.25);
+    float brokenEdge = smoothstep(0.44, 0.64, bubbles * 0.7 + fz2.b * 0.3);
+    float ledgeFoam = rockEdge * (0.07 + 0.70 * brokenEdge);
     ledgeFoam *= 1.0 - smoothstep(0.85, 3.0, wbWaterFootprint);
     foam = max(cap, mix(wbShoreFoam, ledgeFoam, cascade));
     float flecks = smoothstep(0.72, 0.86, fz2.b) * smoothstep(0.52, 0.73, fz1.a);
@@ -472,16 +478,19 @@ void main(){`, 'cascade rock toes');
     float surge = sin(radius * 2.2 - uTime * 4.9 + bubbles * 4.1 + N.z * 1.6);
     float plume = ntex(uv * 18.0 + vec2(0.0, -uTime * 14.0)).g;
     float surgeDist = radius + (plume - 0.5) * 2.8;
-    float core = 1.0 - smoothstep(3.6, 5.6, surgeDist);
+    float core = 1.0 - smoothstep(1.8, 4.6, surgeDist);
     float washMask = 1.0 - smoothstep(4.3, 10.5, surgeDist);
     // Two advecting noise channels create a web of foam around clear pools.
     vec2 cellNoise = ntex(uv * 29.0 + vec2(0.0, -uTime * 22.0) + downstream * 3.0).ra;
-    float lace = 1.0 - smoothstep(0.018, 0.078 + core * 0.13, abs(cellNoise.x - cellNoise.y));
-    float crest = smoothstep(0.86, 0.99, surge) * smoothstep(0.33, 0.59, bubbles);
-    float rim = max(crest, lace * washMask) * (1.0 - smoothstep(9.5, 15.0, surgeDist));
-    float splash = max(core * (0.57 + 0.43 * lace), rim);
+    float lace = 1.0 - smoothstep(0.012, 0.061 + core * 0.077, abs(cellNoise.x - cellNoise.y));
+    float crest = smoothstep(0.90, 0.99, surge) * smoothstep(0.39, 0.64, bubbles);
+    float rim = max(crest, lace * washMask) * (1.0 - smoothstep(8.5, 14.0, surgeDist));
+    float splash = max(core * (0.18 + 0.60 * lace + plume * 0.12), rim);
     foam = max(foam, splash * uCascadeLod);
-    col = mix(col, vec3(0.044, 0.29, 0.32) * (uSunColor * 0.22 + uAmbSky * 0.58), washMask * 0.87 * uCascadeLod);`, 'cascade impact lace');
+    col = mix(col, vec3(0.028, 0.232, 0.30) * (uSunColor * 0.18 + uAmbSky * 0.61) * ${night ? '3.2' : '1.0'}, washMask * 0.87 * uCascadeLod);`, 'cascade impact lace');
+    water.fragmentShader = insert(water.fragmentShader, 'col = mix(col, foamCol, foam);',
+      `foamCol *= mix(1.0, ${afternoon ? '0.72' : night ? '3.8' : '1.0'}, cascade);
+  col = mix(col, foamCol, foam);`, 'cascade foam exposure');
   }
 
   function applyIsland(island) {

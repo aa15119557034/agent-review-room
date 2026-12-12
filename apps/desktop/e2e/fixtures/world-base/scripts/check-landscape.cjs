@@ -1,6 +1,6 @@
 'use strict';
 
-// Usage: <electron> scripts/check-landscape.cjs <fixture dir> <output dir> [evening,afternoon,night,walk,walk20]
+// Usage: <electron> scripts/check-landscape.cjs <fixture dir> <output dir> [evening,afternoon,night,walk,walk20,w1,lawn]
 // Optional walk20 starts a new world and follows the street past the first visible island grass.
 // Run once per revision. Screenshots use the benchmark clock. Walking uses real frames.
 const { app, BrowserWindow } = require('electron');
@@ -61,7 +61,9 @@ function prepare() {
   if (fresh.length !== 5) throw Error('Could not sample five clear standing positions');
   const { grovePatches, sizeWarnings } = scatter.veg.summary;
   if (grovePatches === 0) throw Error('No forest floor clusters placed');
-  return { gpu, fresh, decals: weatheringDecals?.stats?.source, warnings: sizeWarnings, grovePatches };
+  const stats = weatheringDecals?.stats;
+  return { gpu, fresh, decals: stats?.source, decalRays: stats?.rays, decalMs: stats?.planMs,
+    warnings: sizeWarnings, grovePatches };
 }
 
 async function capture(view) {
@@ -119,8 +121,86 @@ async function walk({ view, extended }) {
     p95: sorted[Math.ceil(sorted.length * 0.95) - 1], max: sorted.at(-1), intervals };
 }
 
+// Exercise a cold first turn towards the W1 shop or cross the lawn update
+// boundaries. The timed pass never reads pixels, the second pass takes photos.
+async function stationRoute({ shop, photos }) {
+  const { station, walker, renderer, startWalking } = window.worldBase;
+  const lawn = station.root.getObjectByName('station-lawn-short-grass');
+  const start = station.spawn.clone().set(66.8, 0, 119.1);
+  let a, b, center, yaw = -85;
+  if (shop) {
+    [a, b] = station.root.getObjectByName('w1-auto-door').children;
+    const local = object => station.toLocal(object.getWorldPosition(station.spawn.clone()));
+    center = local(a).lerp(local(b), 0.5);
+    if (Math.abs(center.x + 7.58) > 0.01 || Math.abs(center.z - 8) > 0.01) throw Error('W1 moved');
+    // From the road, pass the pole at (-3.45,8) on its north side.
+    start.set(center.x + 6.4, center.y, center.z - 1.38);
+    yaw = Math.atan2(start.x - center.x, start.z - center.z) * 180 / Math.PI;
+  }
+  start.y = station.physics.groundHeight(start.x, start.z, station.physics.heightAt(start.x, start.z));
+  const key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
+  const samples = [], shots = [], events = [];
+  const programs = renderer.info.programs.length;
+  let begin, last, returning = false;
+  startWalking();
+  walker.setView('first');
+  walker.setPose(station.toWorld(start), yaw, shop ? -5 : -9);
+  key('KeyW', true);
+  try {
+    for (;;) {
+      const now = await new Promise(resolve => requestAnimationFrame(resolve));
+      begin ??= now;
+      if (now - begin > 20000) throw Error('Station route stalled at ' + walker.position.toArray());
+      const x = walker.position.x, dx = shop ? x - center.x : x - start.x;
+      const gap = shop ? b.position.x - a.position.x - 1 : null;
+      const row = { t: now - begin, dt: last === undefined ? null : now - last, dx, gap,
+        local: walker.position.toArray(), programs: renderer.info.programs.length, count: lawn.count };
+      samples.push(row);
+      last = now;
+      const mark = id => {
+        events.push({ id, ...row });
+        if (photos) shots.push({ id, png: renderer.domElement.toDataURL('image/png').split(',')[1] });
+      };
+      if (!shop) {
+        if (dx >= events.length * 1.9) mark('grass-' + events.length);
+        if (dx >= 16.2) break;
+        continue;
+      }
+      if (Math.abs(dx) < 0.35 && (gap < 0.8 || Math.abs(walker.position.z - center.z) > 0.32)) {
+        throw Error('Missed open W1 door');
+      }
+      if (!events.length) mark('outside');
+      else if (events.length === 1 && dx <= 1.05) mark('opening');
+      else if (events.length === 2 && dx <= 0) mark('inbound');
+      else if (!returning && dx <= -1.65) {
+        mark('interior');
+        key('KeyW', false);
+        key('KeyS', true);
+        returning = true;
+      } else if (events.length === 4 && dx >= 0) mark('outbound');
+      else if (returning && dx >= 5.75) {
+        if (events.length !== 5 || gap > 0.05 || events[0].gap > 0.05) throw Error('Unexpected W1 door state');
+        mark('street');
+        break;
+      }
+    }
+  } finally {
+    key('KeyW', false);
+    key('KeyS', false);
+  }
+  if (photos) return shots;
+  function metrics(rows) {
+    const times = rows.map(r => r.dt).filter(t => t !== null).sort((x,y) => x - y);
+    return { frames: times.length, fps: 1000 * times.length / times.reduce((x,y) => x + y, 0),
+      p95: times[Math.ceil(times.length * 0.95) - 1], max: times.at(-1), over16_67: times.filter(t => t > 16.67).length };
+  }
+  return { all: metrics(samples), threshold: shop ? metrics(samples.filter(s => Math.abs(s.dx) < 1)) : null,
+    programs, events, samples };
+}
+
 async function inspect(url, mode) {
-  const live = mode === 'walk' || mode === 'walk20';
+  const route = mode === 'w1' || mode === 'lawn';
+  const live = route || mode === 'walk' || mode === 'walk20';
   if (!live && !Object.hasOwn(filters, mode)) throw Error('Unknown mode ' + mode);
   const win = new BrowserWindow({
     width: 1440, height: 900, useContentSize: true, show: false,
@@ -142,14 +222,34 @@ async function inspect(url, mode) {
     return state.ready;
   }
   try {
-    await win.loadURL(url + '?time=' + (live ? 'evening' : mode));
+    const started = performance.now();
+    await win.loadURL(url + '?time=' + (mode === 'lawn' ? 'afternoon' : live ? 'evening' : mode));
     for (let n = 0; !await check(); n++) {
       if (n > 950) throw Error('Scene load timed out');
       await delay(200);
     }
+    // The static-capture preload freezes the page clock. Only real-time
+    // walks report wall time, measured in Electron's main process.
+    const readyMs = performance.now() - started;
     const meta = await call(prepare);
+    if (live) {
+      meta.readyMs = readyMs;
+      meta.stages = await call(() => window.worldBase.stages);
+      console.log('Navigation to first ready frame (200 ms polling):', readyMs, 'ms, decal rays:', meta.decalRays);
+    }
     console.log(mode, meta.gpu, meta.decals);
     save(mode + '-meta', meta);
+    if (route) {
+      const shop = mode === 'w1';
+      const trace = await call(stationRoute, { shop, photos: false });
+      await check();
+      save(mode + '-walk', trace);
+      const photos = await call(stationRoute, { shop, photos: true });
+      await check();
+      for (const { id, png } of photos) fs.writeFileSync(path.join(out, mode + '-' + id + '.png'), Buffer.from(png, 'base64'));
+      console.log(mode, trace.all, photos.length, 'separately captured frames');
+      return;
+    }
     const rows = [];
     if (live) {
       for (const view of ['first', 'third']) {

@@ -185,7 +185,10 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
     if (lod >= 2 && r() < 0.7) H.props.sillPot(FF, cu + (r() - 0.5) * w * 0.5, yb + 0.02, pd * 0.6);
     return;
   }
-  const deep = 0.065;
+  // Reuse the jambs and sill as the actual reveal. Shallow grille tracks need
+  // clearance at the smaller privacy windows.
+  const recessed = H.ctx.services.homeFittings && lod && !(frost && (kind === 'small' || kind === 'mid'));
+  const deep = recessed ? 0.108 : 0.065;
   // interior (dark room / curtain) — slightly recessed look
   const louver = frost && (kind === 'small' || kind === 'mid') && r() < 0.4;
   const inter = louver ? 'int_louver' : frost ? 'int_frost' : (S.traditional && r() < 0.5 ? 'int_shoji' : (r() < 0.04 ? 'int_warm' : pickInt(r, S)));
@@ -207,13 +210,15 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
   if (!shut) FF.box(frost && !louver ? M.frost : M.glass, null, w - 0.06, h - 0.06, 0.004, cu, cy, 0.036, { shadow: false, skip: 'rltdb' });
   else FF.box(M.shutter, S.shutterColor, w - 0.04, h - 0.04, 0.02, cu, cy, 0.03, { uv: { world: 0.5 }, skip: 'rltdb' });
   // sill (水切り)
-  FF.box(M.plain, S.sillColor || fc, w + 0.1, 0.03, 0.1, cu, yb - 0.02, 0.05, { skip: 'b' });
+  const sill = recessed ? 0.142 : 0.1;
+  FF.box(M.plain, S.sillColor || fc, w + 0.1, 0.03, sill, cu, yb - 0.02, sill / 2, { skip: 'b' });
   // shutter box (戸袋) or roll-shutter box
   const bigish = kind === 'std' || kind === 'big' || kind === 'mid';
   const sb = S.shutterStyle;
   if (lod && !shut) H.ctx.services.homeFittings?.windows.push({
     FF, cu, yb, w, h, kind, role, fl: S.apartmentFloor ?? fl, frost, shutter: sb, hood: bigish && S.hoods,
     style: S.wall.kind, traditional: S.traditional, apartment: S.apartmentFloor !== undefined,
+    bay: S.bay,
   });
   if (bigish && sb === 'tobukuro' && lod >= 1) {
     const side = (cu > 0 ? 1 : -1) * (r() < 0.8 ? 1 : -1);
@@ -415,8 +420,15 @@ function buildRoof(H, F, v, R, S, out, isMain) {
     H.gb.mesh(rm.top, col, sl.p, sl.n, sl.u, sl.i, RF.M(0, 0, 0));
   };
   const trimC = S.fasciaColor, soff = S.soffitColor, gut = S.gutterColor;
+  const collectEave = (x, z, ry, w) => {
+    if (lod >= 1 && o > 0.16) H.ctx.services.homeFittings?.eaves.push({
+      FF: RF.sub(x, yE - tv, z, ry), w, d: o, inset: og,
+      timber: S.traditional, gutter: S.gutters !== false, trim: trimC,
+    });
+  };
   const eaveLine = (x0, x1, z, dir) => { // fascia + soffit + gutter + eave tiles along x at depth z (dir ±1 outward)
     const L = x1 - x0, xm = (x0 + x1) / 2;
+    collectEave(xm, z, dir < 0 ? Math.PI : 0, L);
     RF.box(M.plain, trimC, L, 0.19, 0.04, xm, yE - tv - 0.05, z - dir * 0.02);
     const sz = (Math.abs(z) - D / 2) - 0.04;
     RF.box(M.plain, soff, L - 0.04, 0.02, sz, xm, yE - tv - 0.12, dir * (D / 2 + sz / 2));
@@ -425,6 +437,7 @@ function buildRoof(H, F, v, R, S, out, isMain) {
   };
   const eaveLineZ = (z0, z1, x, dir) => {
     const L = z1 - z0, zm = (z0 + z1) / 2;
+    collectEave(x, zm, dir * Math.PI / 2, L);
     RF.box(M.plain, trimC, 0.04, 0.19, L, x - dir * 0.02, yE - tv - 0.05, zm);
     const sx = (Math.abs(x) - W / 2) - 0.04;
     RF.box(M.plain, soff, sx, 0.02, L - 0.04, dir * (W / 2 + sx / 2), yE - tv - 0.12, zm);

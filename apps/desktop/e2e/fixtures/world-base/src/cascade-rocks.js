@@ -18,7 +18,7 @@ function paintMaterial(island, dayLedge = false) {
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uWorld', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uNoiseTex']
     .map(name => [name, island.U[name]]));
   const { timeOfDay } = island;
-  uniforms.uRockExposure = { value: timeOfDay === 'afternoon' ? 0.63 : timeOfDay === 'night' ? 0.32 : 0.49 };
+  uniforms.uRockExposure = { value: timeOfDay === 'afternoon' ? 0.68 : timeOfDay === 'night' ? 0.40 : 0.54 };
   return new THREE.ShaderMaterial({
     name: 'cascade-ledge-stone', uniforms, vertexColors: true,
     vertexShader: /* glsl */ `
@@ -44,17 +44,20 @@ void main(){
   vec4 grain = ntex(vStonePos.zy * 4.8) * weights.x
              + ntex(vStonePos.xz * 4.8) * weights.y
              + ntex(vStonePos.xy * 4.8) * weights.z;
-  vec4 chip = ntex((vStonePos.xz + vStonePos.y * vec2(0.67, 0.32)) * 23.0 + grain.xy * 8.0);
-  float relief = grain.b * 0.68 + chip.r * 0.32;
+  vec2 bed = vStonePos.xz + vStonePos.y * vec2(0.67, 0.32);
+  vec4 chip = ntex(bed * 29.0 + grain.xy * 8.0);
+  float vein = ntex(vec2(bed.x * 19.0, 53.0 * (vStonePos.y + bed.y * 0.17)) + chip.zw * 4.0).g;
+  float relief = grain.b * 0.36 + chip.r * 0.36 + vein * 0.28;
   float face = smoothstep(-0.09, 0.38, dot(n, uSunDir) + 0.19 * (relief - 0.5));
   float sun = mix(0.08, 1.0, baked) * face;
   float sky = smoothstep(-0.42, 0.57, n.y + 0.22 * n.x - 0.26 * n.z);
   vec3 light = mix(vec3(0.28, 0.39, 0.68), vec3(0.75, 0.85, 1.09), sky);
   light += uSunColor * sun * ${timeOfDay === 'afternoon' ? '0.17' : '0.35'};
   light *= mix(vec3(0.78, 0.88, 1.0), vec3(1.16, 1.02, 0.91), smoothstep(8.0, 109.0, vStonePos.y));
-  light *= 0.83 + 0.20 * smoothstep(0.38, 0.46, relief) + 0.12 * smoothstep(0.57, 0.64, relief);
+  light *= 0.72 + 0.24 * smoothstep(0.39, 0.44, relief) + 0.20 * smoothstep(0.53, 0.59, relief);
+  light *= 1.0 - 0.24 * smoothstep(0.64, 0.73, vein);
   float wet = 1.0 - smoothstep(0.04, 1.2, vStonePos.y);
-  float green = smoothstep(0.35, 0.85, n.y + 1.25 * (grain.r - 0.5)) * smoothstep(0.32, 0.49, chip.a + grain.g * 0.17);
+  float green = smoothstep(0.42, 0.91, n.y + 1.24 * (grain.r - 0.5)) * smoothstep(0.39, 0.55, chip.a + grain.g * 0.13);
   vec3 pigment = mix(vStonePigment, mix(vec3(0.048, 0.092, 0.043), vec3(0.22, 0.31, 0.066), grain.b), green);
   pigment *= mix(vec3(1.0), vec3(0.42, 0.60, 0.64), wet);${dayLedge ? `
   // The embedded ledge shares the cliff's muted daylight limestone rather than the gravel's warmth.
@@ -74,6 +77,7 @@ function gorgeMaterial(island, erosion) {
     .map(name => [name, island.U[name]]));
   uniforms.uErosion = { value: erosion };
   const day = island.timeOfDay === 'afternoon';
+  const night = island.timeOfDay === 'night';
   return new THREE.ShaderMaterial({
     name: 'cascade-weathered-limestone', uniforms, vertexColors: true,
     vertexShader: `
@@ -94,26 +98,36 @@ ${ATMOSPHERE}
 ${TERRAIN_LOOKUP}
 ${NOISE_TEX}
 void main(){
-  vec3 wear = texture(uErosion, vWeather).rgb;
+  float spur = 1.0 - step(0.0, vWeather.x);
+  vec3 wear = texture(uErosion, abs(vWeather)).rgb;
+  wear.g = mix(wear.g, 1.0, spur);
   vec2 outcrop = vP.xz + vP.y * vec2(0.43, 0.76);
-  float patina = ntex(outcrop * 11.5).r;
-  float fringe = smoothstep(0.015, 0.155, min(vWeather.x, 1.0 - vWeather.x));
+  float patina = ntex(outcrop * 22.0).r;
+  float chip = ntex(vec2(dot(vP.xz, vec2(0.75, -0.66)), vP.y + vP.z * 0.13) * vec2(25.0, 58.0) + patina * 3.5).a;
+  float fringe = max(spur, smoothstep(0.008, 0.061, min(vWeather.x, 1.0 - vWeather.x)));
   vec3 face = normalize(cross(dFdx(vP), dFdy(vP)));
-  vec3 n = normalize(mix(vN, face, 0.32));
+  vec3 n = normalize(mix(vN, face, 0.45 + spur * 0.11));
+  // Flattening a curved shoulder into one UV plane stretches its cracks.
+  // Resolve short slanted joints in world coordinates on those blocks.
+  float cleft = smoothstep(0.65, 0.79, chip) * smoothstep(0.38, 0.52, patina);
+  wear.r = mix(wear.r, 0.54 + 0.21 * patina - 0.19 * cleft, spur * 0.62);
   float damp = smoothstep(0.39, 0.75, wear.b);
-  float moss = smoothstep(0.48, 0.91, n.y + (wear.b - 0.51) * 1.26 + 0.43 * (patina - 0.5));
-  moss *= smoothstep(0.01, 0.10, min(vWeather.y, 1.0 - vWeather.y)) * fringe;
-  vec3 stone = vRock * (0.52 + wear.r * 0.70);
-  stone *= mix(vec3(1.03, 1.01, 0.94), vec3(0.61, 0.75, 0.89), damp * 0.67);
-  stone *= 0.91 + 0.11 * smoothstep(0.35, 0.55, patina) + 0.07 * smoothstep(0.48, 0.60, wear.r);
-  stone = mix(stone, mix(vec3(0.059, 0.083, 0.037), vec3(0.158, 0.212, 0.074), wear.r), moss);
+  float moss = smoothstep(0.39, 0.82, n.y + (wear.b - 0.51) * 1.15 + 0.62 * (patina - 0.5));
+  moss *= max(spur, smoothstep(0.01, 0.10, min(vWeather.y, 1.0 - vWeather.y))) * fringe;
+  moss *= smoothstep(0.3, 1.8, vP.y);
+  moss *= mix(1.0, smoothstep(0.36, 0.55, chip * 0.30 + patina * 0.70), spur);
+  vec3 stone = vRock * (0.36 + wear.r * 0.86);
+  stone *= mix(vec3(1.10, 1.00, 0.90), vec3(0.63, 0.76, 0.93), damp * 0.51);
+  stone *= mix(vec3(0.48, 0.66, 0.85), vec3(1.0), smoothstep(0.0, 1.3, vP.y));
+  stone *= 0.88 + 0.10 * smoothstep(0.35, 0.53, patina) + 0.12 * smoothstep(0.49, 0.63, chip);
+  stone = mix(stone, mix(vec3(0.057, 0.078, 0.030), vec3(0.184, 0.254, 0.056), wear.r), moss);
   float baked = texture(uLightTex, worldUV(vP.xz)).r;
   float sun = max(0.0, dot(n, uSunDir));
   sun = mix(sun, floor(sun * 4.0 + 0.5) / 4.0, 0.52);
   vec3 sky = mix(uAmbGround, uAmbSky, 0.53 + 0.44 * n.y);
-  vec3 light = sky * ${day ? 'vec3(0.98, 1.03, 1.16)' : 'vec3(1.50, 1.60, 1.78)'};
-  light += uSunColor * sun * baked * ${day ? '0.32' : '0.64'} * mix(0.52, 1.0, fringe);
-  vec3 col = stone * light * (0.63 + 0.37 * wear.g);
+  vec3 light = sky * ${day ? 'vec3(0.98, 1.03, 1.16)' : night ? 'vec3(2.9, 3.3, 3.4)' : 'vec3(1.56, 1.64, 1.79)'};
+  light += uSunColor * sun * baked * ${day ? '0.30' : night ? '1.75' : '0.60'} * mix(0.52, 1.0, fringe);
+  vec3 col = stone * light * (0.52 + 0.48 * wear.g);
   gl_FragColor = vec4(applyAtmosphere(col, vP), 0.0);
 }`,
   });
