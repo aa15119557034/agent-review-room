@@ -75,12 +75,14 @@ function outcrop(rubble) {
 
 // Split the same facets for the close mesh. Evaluate relief at the shared
 // position, so chips and seams meet even across differently oriented faces.
-function weatheredStone(rubble, detail = true) {
+function weatheredStone(kind, detail = true) {
+  const ledge = kind === 'ledge', rubble = kind === 'chip';
+  const runners = [];
   const source = outcrop(rubble), stone = surface();
   const { position, color } = source.attributes;
-  // Sample the same relief and tuft anchors at both distances. The
-  // distant mesh connects every third vertex of the nine-step grid.
-  const n = rubble ? 3 : 9, stride = detail ? 1 : 3, rng = rngFrom(651);
+  // Rocks share relief and tuft anchors between detail levels. The
+  // seven larger ledges keep one mesh, including the hanging vines.
+  const n = rubble ? 3 : ledge ? 7 : 9, stride = detail ? 1 : 3, rng = rngFrom(651);
   const mossLight = [.177, .291, .065];
   // Break the moss line with little tufts attached to the displaced ledge.
   function tuft(origin, size) {
@@ -115,9 +117,28 @@ function weatheredStone(rubble, detail = true) {
         const moss = rubble ? 0 : THREE.MathUtils.smoothstep(p.y + grit * .104 + stain * .33, .64, .84);
         const tint = sample(colours, j / n, k / n).multiplyScalar(1 + grit * .18 + stain * .13 - split * .62);
         p.multiplyScalar(1 + .002 * grit + .013 * stain - .009 * split + .009 * moss);
+        if (ledge) {
+          const fault = Math.abs(p.x - .34 * p.z + .31 * p.y + .023 * grit - .23);
+          const seam = 1 - THREE.MathUtils.smoothstep(fault, .014, .09);
+          const crown = THREE.MathUtils.smoothstep(p.y + .16 * stain, .21, .8);
+          const lichen = THREE.MathUtils.smoothstep(stain + .4 * grit, .32, .71);
+          tint.multiplyScalar((1.12 + 1.45 * crown + .28 * grit + .43 * stain) * (1 - .68 * seam));
+          tint.x += .18 * lichen * crown;
+          tint.y += .15 * lichen * crown;
+          const schist = 1 - THREE.MathUtils.smoothstep(Math.abs(layer - .32), .022, .083);
+          tint.multiplyScalar(1 - .62 * schist);
+          p.multiplyScalar(1 - .059 * seam - .046 * schist + .032 * stain);
+        }
+        // Each side has two triangles per tier. Save a joint along
+        // the upper edge of the second tier after displacing it.
+        if (ledge && i >= 8 * 6 && i < 16 * 6 && i % 6 === 3 && j + k === n && k < n)
+          runners.push(p);
         if (moss > .63 && j && k && j + k < n && rng() < .19) tuft(p, .048 + .087 * rng());
-        if (j % stride === 0 && k % stride === 0)
-          row.push([p, mix(tint.toArray(), [.08 + grit * .036, .149 + .069 * grit, .049], moss * .96)]);
+        if (j % stride === 0 && k % stride === 0) {
+          const green = ledge ? [.16 + grit * .063, .29 + grit * .09, .052]
+            : [.08 + grit * .036, .149 + .069 * grit, .049];
+          row.push([p, mix(tint.toArray(), green, moss * .96)]);
+        }
       }
       if (!row.length) continue;
       rows.push(row);
@@ -127,6 +148,28 @@ function weatheredStone(rubble, detail = true) {
         stone.triangle(prev[k], row[k], prev[k + 1]);
         if (k + 1 < row.length) stone.triangle(prev[k + 1], row[k], row[k + 1]);
       }
+    }
+  }
+  // Anchor the vines at actual rim vertices. The leaves and short
+  // stems share a joint. Gaps between the trails leave the strata visible.
+  for (const top of runners) {
+    if (Math.sin(13 * top.x + 7 * top.z) + .32 * rng() < -.21) continue;
+    const normal = vec(top.x, 0, top.z).normalize();
+    const tangent = vec(-normal.z, 0, normal.x);
+    let last = top;
+    const count = 3 + Math.floor(7 * rng());
+    for (let j = 1; j <= count; ++j) {
+      const anchor = top.clone().addScaledVector(normal, .041 + .008 * j)
+        .addScaledVector(tangent, .034 * Math.sin(8 * top.x + j * 1.15));
+      anchor.y -= .053 * j;
+      anchor.z -= .006 * j;
+      twig(stone, last, anchor, .006, .0045);
+      last = anchor;
+      const dir = normal.clone().multiplyScalar(.021 + rng() * .029)
+        .addScaledVector(tangent, (j % 2 ? -1 : 1) * (.024 + rng() * .073));
+      dir.y = -.035 - .079 * rng();
+      const tint = mix([.078, .181, .03], [.56, .67, .089], rng() * (1 - .051 * j));
+      saplingLeaf(stone, anchor, dir, .023 + .031 * rng(), tint);
     }
   }
   source.dispose();
@@ -1055,10 +1098,41 @@ function pockets(ctx, trees, bushes, params, seed, shadeVolumes = []) {
     patches.push(patch);
   }
   sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks);
+  // Split the two shelves along the wooded saddle. Their broken ends
+  // face the clearing. Keep the downhill faces out of the footpath.
+  for (const ledge of [
+    [
+      [48.03, 134.12, .45, 3.48, 4.94, 2.24, .98],
+      [51.17, 132.73, -.49, 2.77, 3.32, 2.04, 1.18],
+      [52.53, 130.63, 2.78, 1.79, 2.37, 1.56, 1.1],
+      [51.69, 134.18, 1.78, 1.4, 1.46, 1.22, .86],
+    ],
+    [
+      [63.66, 96.54, -.31, 2.66, 2.81, 1.82, .97],
+      [65.71, 94.99, .38, 1.92, 1.9, 1.52, 1.21],
+      [65.77, 96.32, -2.52, 1.41, 1.11, 1.16, 1],
+    ],
+  ]) {
+    const [x, z] = ledge[0];
+    const patch = { x, z, ledge: [], contact: [] };
+    for (const [px, pz, yaw, w, h, d, tint] of ledge) {
+      if (ctx.slope(px, pz) > .28 || ctx.isWater(px, pz, w + 1) ||
+          ctx.obstacle(px, pz, w, blockers, { walk: 5, corr: 2, bld: 2 }) ||
+          ctx.roadDist(px, pz, 30)?.over < w + 2 ||
+          trees.some(t => Math.hypot(t.x - px, t.z - pz) < w + .37 * t.sx)) continue;
+      const matrix = settle(ctx, px, pz, yaw, w, h, d);
+      patch.ledge.push({ matrix, tint });
+      const shadow = matrix.clone().scale(vec(1.32, 1, 1.32));
+      shadow.elements[13] += .028;
+      patch.contact.push({ matrix: shadow });
+      shadeVolumes.push({ x: px, z: pz, y: matrix.elements[13] + .39 * h, r: .43 * (w + d), h: .47 * h });
+    }
+    if (patch.ledge.length) patches.push(patch);
+  }
   return patches;
 }
 
-// Eight island draws and six near refinements. Keep coherent patches together when
+// Nine island draws and six near refinements. Keep coherent patches together when
 // compacting the nearby records, with no per-frame mesh creation or sorting.
 export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradientMap, aerial }) {
   const shadeVolumes = [];
@@ -1070,7 +1144,9 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   const batches = [];
   let triangles = 0;
   for (const [key, geometry, mat, refined] of [
-    ['rock', weatheredStone(false, false), material, weatheredStone(false)], ['chip', outcrop(true), material, weatheredStone(true)],
+    ['ledge', weatheredStone('ledge'), fronds],
+    ['rock', weatheredStone('rock', false), material, weatheredStone('rock')],
+    ['chip', outcrop(true), material, weatheredStone('chip')],
     ['fern', bracken(), fronds, bracken(true)], ['contact', contactPatch(), shade],
     ['shrub', undergrowth(), fronds, undergrowth(true)], ['limb', hangingBough(), fronds],
     ['side', secondaryCrown(false), fronds, secondaryCrown(false, true)],

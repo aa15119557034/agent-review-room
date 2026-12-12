@@ -108,10 +108,32 @@ async function main() {
     const { rngFrom } = await import(url('src/scatter-common.js'));
     const { createGroveFloor } = await import(url('src/grove-floor.js'));
     const group = new T.Group();
-    const grove = createGroveFloor({ ...forest(rngFrom(43433)), root: group, gradientMap: null, aerial: { island: { U } } });
+    const stand = forest(rngFrom(43433));
+    const { groundY } = stand.ctx;
+    const grove = createGroveFloor({ ...stand, root: group, gradientMap: null, aerial: { island: { U } } });
     assert.equal(group.children.length, grove.drawCalls);
     let faces = 0;
     for (const mesh of group.children) faces += checkGeometry(mesh, T.Vector3);
+    // Check both runs of rock on the sloping test ground. Their open
+    // bottom edges must stay buried, even at the downhill corners.
+    const ledge = group.getObjectByName('vegetation-grove-ledge');
+    const point = new T.Vector3(), matrix = new T.Matrix4();
+    const { position } = ledge.geometry.attributes;
+    grove.update(new T.Vector3(57, 65, 117));
+    assert.equal(ledge.count, 7);
+    for (let k = 0; k < ledge.count; k++) {
+      ledge.getMatrixAt(k, matrix);
+      let buried = 0;
+      for (let i = 0; i < position.count; i++) {
+        if (position.getY(i) >= -.295) continue;
+        point.fromBufferAttribute(position, i).applyMatrix4(matrix);
+        assert(point.y < groundY(point.x, point.z), 'exposed bottom edge');
+        ++buried;
+      }
+      assert(buried > 0);
+    }
+    grove.update(new T.Vector3(57, 65, 225));
+    assert.equal(ledge.count, 0);
     // Coarse leaf tips and rims must be actual fine-mesh corners. Compare against the best of eight views in 67946cda.
     for (const [kind, previous] of [['fern', .421], ['shrub', .805], ['rock', .986]]) {
       const name = 'vegetation-grove-' + kind;
