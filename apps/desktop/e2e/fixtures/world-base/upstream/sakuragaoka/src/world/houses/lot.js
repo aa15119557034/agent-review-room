@@ -248,6 +248,13 @@ export function buildLot(H, D) {
   }
   // ------------------------------------------------------------ house
   const hout = buildHouse(H, HF, S);
+  if (park?.side && sideStyle === 'block') {
+    const side = park.side;
+    const face = hout.faces.find(f => f.vol.id === 'main' && f.side === (side > 0 ? 'right' : 'left'));
+    (ctx.services.driveGardens ??= []).push({ F, seed: D.seed, side, edge: W / 2, sideH,
+      pz0: Math.max(park.z0, hz0 + 0.5), face, hz1, floor: S.floorY,
+      hasWall: side > 0 ? !!D.walls?.right : D.walls?.left !== false });
+  }
   // bike spot by the porch (parallel to the house front)
   if (hout.porch && lod >= 1) {
     const side = du > 0 ? -1 : 1;

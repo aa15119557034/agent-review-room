@@ -8,6 +8,7 @@ import { Water } from '../upstream/petalwake/src/world/water.js';
 import { River } from '../upstream/petalwake/src/world/river.js';
 import { Meadow } from '../upstream/petalwake/src/world/meadow.js';
 import { Town } from '../upstream/petalwake/src/world/town.js';
+import { addHarbourFacades } from './city-harbour.js';
 import { Props } from '../upstream/petalwake/src/world/props.js';
 import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/layout.js';
 import { createGroundTransition } from './transition.js';
@@ -257,6 +258,7 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   const { props, removed, reseated } = await loadProps(assetBase, terrain);
   root.add(terrain.mainView.mesh, meadow.group, sky.mesh, water.mesh, river.group, town.group, props.group, transition);
   if (props.overlay) root.add(props.overlay);
+  addHarbourFacades(town);
   town.bakeShadows();
 
   const stats = { towns: town.towns.map((entry) => entry.id), townTriangles: town.tris,

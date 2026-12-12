@@ -20,7 +20,14 @@ export const QUALITY = {
   low: { grass: 0.33, flowers: 0.45 },
 };
 
-function grassShells(q) {
+function grassShells(q, painted) {
+  // Short, wind-combed grass. Mid and far blades widen into strokes before
+  // handing off to the same paint on the ground. Per is candidates per m².
+  if (painted) return [
+    { cell: 6, per: 148 * q, segs: 3, width: 0.016, height: 0.22, fade: [-1, 0, 7, 11], lean: 0.54, root: 1.0 },
+    { cell: 11, per: 31 * q, segs: 2, width: 0.036, height: 0.245, fade: [6, 10, 21, 31], lean: 0.48, root: 0.78 },
+    { cell: 20, per: 5.5 * q, segs: 1, width: 0.108, height: 0.30, fade: [19, 28, 55, 83], lean: 0.42, root: 0.45 },
+  ];
   return [
     { cell: 7, per: 176 * q, segs: 5, width: 0.021, height: 0.50, fade: [-1, 0, 11, 16], lean: 1.0, root: 1.0 },
     { cell: 15, per: 42 * q, segs: 3, width: 0.046, height: 0.52, fade: [10, 15, 40, 52], lean: 1.0, root: 0.72 },
@@ -91,17 +98,61 @@ function flowerGeometry(lod) {
 // shaders
 // ----------------------------------------------------------------------------------------
 const PLACE = /* glsl */`
+#ifdef SWARD_ROOTS
+uniform sampler2D uBankMask;
+uniform vec4 uBankRect;
+float landCover(vec2 xz) {
+  vec2 uv = (xz - uBankRect.xy) / uBankRect.zw;
+  return 1.0 - smoothstep(0.06, 0.55, textureLod(uBankMask, uv, 0.0).r);
+}
+#endif
+#ifdef PAINTED_SWARD
+attribute vec4 uCell;
+// Match the alternating diagonals of terrain.js. All three grass shells
+// end inside the finest unmorphed grid. A bilinear sample alone lets roots
+// float at the cliff lip, where the height field bends between grid vertices.
+float bladeGround(vec2 xz, out float slope2) {
+  float cell = uWorld.x * uWorld.z;
+  vec2 grid = xz / cell, origin = floor(grid), uv = fract(grid), dir = vec2(1.0);
+  if (mod(origin.x + origin.y, 2.0) < 1.0) {
+    origin.x += 1.0;
+    dir.x = -1.0;
+    uv.x = 1.0 - uv.x;
+  }
+  if (uv.x + uv.y > 1.0) {
+    origin += dir;
+    dir = -dir;
+    uv = 1.0 - uv;
+  }
+  vec2 base = origin * cell;
+  float y = terrainH(base);
+  vec2 rise = vec2(terrainH(base + vec2(dir.x * cell, 0.0)), terrainH(base + vec2(0.0, dir.y * cell))) - y;
+  slope2 = dot(rise, rise) / (cell * cell);
+  return y + dot(uv, rise);
+}
+#else
 uniform vec4 uCell;     // origin.xz, cell size, seed
+#endif
 uniform vec4 uFade;     // in0, in1, out0, out1
 uniform float uGridN;
 uniform vec3 uCamPos2;
 // stratified position of this instance inside the cell + its random numbers
 vec2 placeInstance(out vec4 rnd){
   float id = float(gl_InstanceID);
+  #ifdef PAINTED_SWARD
+  id = mod(id, uGridN * uGridN);
+  #endif
   vec2 g = vec2(mod(id, uGridN), floor(id / uGridN));
   rnd = hash42(g * 1.37 + uCell.w * vec2(17.13, 91.71) + 3.1);
   vec4 r2 = hash42(g.yx * 2.11 + uCell.w * vec2(5.3, 47.9) + 11.7);
+  #ifdef PAINTED_SWARD
+  // Warp the stratified distribution into irregular fans of nearby blades.
+  vec2 p = uCell.xy + (g + r2.xy) / uGridN * uCell.z;
+  vec2 jitter = textureLod(uNoiseTex, p / 14.0, 0.0).rg;
+  return p + (jitter - 0.5) * 0.53;
+  #else
   return uCell.xy + (g + r2.xy) / uGridN * uCell.z;
+  #endif
 }
 float lodFade(float d){
   return smoothstep(uFade.x, uFade.y, d) * (1.0 - smoothstep(uFade.z, uFade.w, d));
@@ -130,12 +181,18 @@ varying vec3 vNormal;
 varying vec4 vInfo;     // t, random, gust, baked sun
 varying vec3 vTint;
 varying vec2 vAux;      // ao, wake pressure
+// SWARD_PAINT
 
 void main(){
   vec4 rnd;
   vec2 xz = placeInstance(rnd);
   vec2 uv = worldUV(xz);
+  #ifdef PAINTED_SWARD
+  float slope2;
+  float y = bladeGround(xz, slope2);
+  #else
   float y = terrainH(xz);
+  #endif
   vec4 splat = textureLod(uSplatTex, uv, 0.0);
   vec4 light = textureLod(uLightTex, uv, 0.0);
   vec3 root = vec3(xz.x, y, xz.y);
@@ -144,6 +201,10 @@ void main(){
   light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));
   float d = distance(root, uCamPos);
   float cover = splat.a;
+  #ifdef PAINTED_SWARD
+  cover *= smoothstep(2.4, 3.8, y) * smoothstep(0.13, 0.54, cover)
+         * (1.0 - smoothstep(0.32, 0.86, slope2)) * landCover(xz);
+  #endif
   // ragged edges: blades thin out before the sward ends
   float keep = step(rnd.z, cover * 1.25) * smoothstep(0.02, 0.5, cover);
   float fade = lodFade(d) * keep;
@@ -157,6 +218,13 @@ void main(){
   // flowers shade out the grass a little so the heads stand proud
   hgt *= 1.0 - 0.22 * splat.r;
   float wid = uBlade.x * mix(0.7, 1.25, rnd.x);
+  #ifdef PAINTED_SWARD
+  // Broad sweeps of taller grass, interleaved with cropped patches.
+  vec3 sweep = textureLod(uNoiseTex, vec2(xz.x + 0.5*xz.y, xz.y*2.4) / 48.0, 0.0).rgb;
+  hgt *= mix(0.72, 1.45, smoothstep(0.29, 0.70, sweep.b)) * (1.0 - 0.32 * swardMeadow(xz));
+  wid *= smoothstep(0.12, 0.75, cover) * clamp(hgt / uBlade.y, 0.38, 1.0);
+  root.y -= 0.012;
+  #endif
 
   // ---- wind + wake
   float gust = windGust(xz, uTime);
@@ -165,6 +233,9 @@ void main(){
   vec2 rdir = vec2(cos(ang), sin(ang));
   float flutter = sin(uTime * (3.4 + rnd.x * 3.1) + rnd.y * 6.2831) * (0.035 + 0.11 * gust);
   vec2 lean = rdir * (0.16 + 0.26 * cl.z) + wdir * (0.10 + 0.82 * gust) * uWind.z * uLeanK + vec2(-wdir.y, wdir.x) * flutter;
+  #ifdef PAINTED_SWARD
+  lean += (sweep.rg - 0.5) * 1.12 + rdir * (0.13 + 0.12 * rnd.x);
+  #endif
   vec4 wk = wakeAt(xz);
   // the wake drags blades along its push and whips them at the rider's passing speed
   float whip = sin(uTime * 23.0 + rnd.y * 40.0) * 0.5 * min(wk.z, 1.0);
@@ -198,7 +269,12 @@ void main(){
   vNormal = n;
   vInfo = vec4(t, rnd.w, gust, light.r);
   // on cliff ledges the sward is short, wind-burnt and darker (matches the far-field ground)
-  vTint = mix(meadowTint(xz, wet), vec3(0.135, 0.170, 0.060), smoothstep(0.25, 0.8, light.a) * 0.62) * mix(0.88, 1.14, cl.w);
+  #ifdef PAINTED_SWARD
+  vec3 tint = swardPaint(root, d, light.r, gust, t);
+  #else
+  vec3 tint = mix(meadowTint(xz, wet), vec3(0.135, 0.170, 0.060), smoothstep(0.25, 0.8, light.a) * 0.62);
+  #endif
+  vTint = tint * mix(0.88, 1.14, cl.w);
   vAux = vec2(light.g, min(wk.z, 1.0));
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
 }
@@ -220,6 +296,11 @@ ${SHADOW_FN}
 void main(){
   // MSAA can extrapolate varyings past the blade's ends: clamp before any pow()
   float t = clamp(vInfo.x, 0.0, 1.0);
+  #ifdef PAINTED_SWARD
+  // Keep the root in the ground's shadow colour. Stagger the sunlit blade tips.
+  float edge = smoothstep(0.22, 0.82, t);
+  vec3 col = vTint * (1.0 + uRoot * (0.34 * edge - 0.065 + (vInfo.y - 0.5) * 0.12));
+  #else
   vec3 V = normalize(uCamPos - vWorld);
   vec3 N = normalize(vNormal);
   if (dot(N, V) < 0.0) N = -N;
@@ -243,6 +324,7 @@ void main(){
   vec3 H = normalize(uSunDir + V);
   float spec = pow(saturate(dot(N, H)), 26.0) * (0.10 + 0.34 * vInfo.z) * smoothstep(0.15, 0.7, t);
   col += uSunColor * spec * sh * 0.22;
+  #endif
   col = applyAtmosphere(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -293,6 +375,9 @@ void main(){
   light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));
   float d = distance(root, uCamPos);
   vec4 r2 = hash42(xz * 3.7 + 1.9);
+  #ifdef SWARD_ROOTS
+  splat.a *= landCover(xz);
+  #endif
   #ifdef FLOWER_BED
   float fade = (1.0 - smoothstep(64.0, 96.0, d)) * step(0.35, splat.a);
   #else
@@ -313,7 +398,7 @@ void main(){
   // most candidates do not bloom at any one moment: skip the rest of the work for those
   if (fade <= 0.0){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   #ifdef FLOWER_BED
-  float uSize = aFlowerBed.w;
+  float uSize = aFlowerBed.w * mix(0.68 + 0.28 * rnd.y, 1.24, smoothstep(5.0, 38.0, d));
   float farK = 0.42 * smoothstep(18.0, 70.0, d);
   float species = aFlowerBed.z;
   #else
@@ -378,7 +463,11 @@ void main(){
     vec3 tg = normalize(p1 * (2.0 * it - 2.0 * t) + p2 * (2.0 * t));
     vec3 toCam = normalize(uCamPos - (root + c));
     vec3 side = normalize(cross(tg, toCam));
-    P = root + c * fade + side * (position.x * 0.0048 * uSize * fade);
+    float stemWidth = 0.0048;
+    #ifdef SWARD_ROOTS
+    stemWidth *= 0.72;
+    #endif
+    P = root + c * fade + side * (position.x * stemWidth * uSize * fade);
     n = normalize(toCam + up * 0.5);
     vDisc = vec3(0.0, 0.0, farK);
   } else {
@@ -430,7 +519,11 @@ void main(){
   float alpha = 1.0;
   float glow = 0.0;
   if (vInfo.x < 0.5){
+    #ifdef SWARD_ROOTS
+    alb = vec3(0.145, 0.27, 0.062);
+    #else
     alb = vec3(0.10, 0.22, 0.045);
+    #endif
   } else {
     float r = length(vDisc.xy);
     float a = atan(vDisc.y, vDisc.x);
@@ -484,6 +577,14 @@ class Shell {
     this.n = Math.max(2, Math.round(Math.sqrt(def.per * def.cell * def.cell)));
     this.geo = kind === 'grass' ? bladeGeometry(def.segs) : flowerGeometry(def.lod);
     this.geo.instanceCount = this.n * this.n;
+    // One draw for all visible cells in a painted shell. The attribute
+    // advances once per cell, while gl_InstanceID still varies per blade.
+    if (kind === 'grass' && meadow.sward) {
+      const span = Math.ceil(2 * def.fade[3] / def.cell) + 1;
+      this.cells = new THREE.InstancedBufferAttribute(new Float32Array(span * span * 4), 4, false, this.n * this.n);
+      this.cells.setUsage(THREE.DynamicDrawUsage);
+      this.geo.setAttribute('uCell', this.cells);
+    }
     this.pool = [];
     this.meadow = meadow;
     this.active = 0;
@@ -497,13 +598,25 @@ class Shell {
       uGridN: { value: this.n },
       uCamPos2: { value: new THREE.Vector3() },
     };
+    const paint = this.meadow.sward;
+    const defines = {};
+    if (paint) {
+      Object.assign(uniforms, paint.masks);
+      defines.SWARD_ROOTS = 1;
+    }
     if (this.kind === 'grass') {
       Object.assign(uniforms, { uSegs: { value: def.segs }, uBlade: { value: new THREE.Vector2(def.width, def.height) }, uLeanK: { value: def.lean }, uRoot: { value: def.root } });
-      return new THREE.ShaderMaterial({ uniforms, vertexShader: GRASS_VERT, fragmentShader: GRASS_FRAG, side: THREE.DoubleSide });
+      if (paint) {
+        Object.assign(uniforms, paint.uniforms);
+        defines.PAINTED_SWARD = 1;
+      }
+      return new THREE.ShaderMaterial({ uniforms, defines,
+        vertexShader: paint ? GRASS_VERT.replace('// SWARD_PAINT', paint.shader) : GRASS_VERT,
+        fragmentShader: GRASS_FRAG, side: THREE.DoubleSide });
     }
     uniforms.uShell = { value: new THREE.Vector4(def.per, def.near, def.full, def.far) };
     uniforms.uField = { value: new THREE.Vector2(def.n0, FLOWER_D0) };
-    return new THREE.ShaderMaterial({ uniforms, vertexShader: FLOWER_VERT, fragmentShader: FLOWER_FRAG, side: THREE.DoubleSide, alphaToCoverage: true });
+    return new THREE.ShaderMaterial({ uniforms, defines, vertexShader: FLOWER_VERT, fragmentShader: FLOWER_FRAG, side: THREE.DoubleSide, alphaToCoverage: true });
   }
   mesh(i) {
     while (this.pool.length <= i) {
@@ -532,11 +645,16 @@ export class Meadow {
     this.stats = { cells: 0, blades: 0, flowers: 0 };
   }
 
+  setSward(paint) {
+    this.sward = paint;
+    this.setQuality(this.quality);
+  }
+
   setQuality(name) {
     const q = QUALITY[name] || QUALITY.high;
     if (this.shells) for (const s of this.shells) { for (const m of s.pool) { this.group.remove(m); m.material.dispose(); } s.geo.dispose(); }
     this.shells = [
-      ...grassShells(q.grass).map((d) => new Shell(this, d, 'grass')),
+      ...grassShells(q.grass, this.sward).map((d) => new Shell(this, d, 'grass')),
       ...flowerShells(q.flowers).map((d) => new Shell(this, d, 'flower')),
     ];
     this.quality = name;
@@ -589,6 +707,19 @@ export class Meadow {
     }
   }
   _covered(grid, x0, z0, size) {
+    if (this.sward && grid === this.coverGrass) {
+      // The painted cells can be much smaller than the 16 m cover grid.
+      // Inspect the actual texels, including bilinear support and root jitter.
+      const { splatN: n, splat } = this.terrain, s = n / World.size;
+      const x1 = Math.min(n - 1, Math.ceil((x0 + size + World.half + 0.27) * s - 0.5));
+      const z1 = Math.min(n - 1, Math.ceil((z0 + size + World.half + 0.27) * s - 0.5));
+      const ix = Math.max(0, Math.floor((x0 + World.half - 0.27) * s - 0.5));
+      const iz = Math.max(0, Math.floor((z0 + World.half - 0.27) * s - 0.5));
+      for (let z = iz; z <= z1; z++) for (let x = ix; x <= x1; x++) {
+        if (splat[4 * (z * n + x) + 3] > 0.13 * 255) return true;
+      }
+      return false;
+    }
     const G = this.G, s = G / World.size;
     const gx0 = Math.max(0, Math.floor((x0 + World.half) * s)), gx1 = Math.min(G - 1, Math.floor((x0 + size + World.half) * s));
     const gz0 = Math.max(0, Math.floor((z0 + World.half) * s)), gz1 = Math.min(G - 1, Math.floor((z0 + size + World.half) * s));
@@ -623,14 +754,30 @@ export class Meadow {
           const d2 = (nx - cam.x) ** 2 + (nz - cam.z) ** 2;
           if (d2 + Math.max(0, Math.abs(dy) - cell) ** 2 > R * R) continue;
           if (Rin > 0 && (mx - cam.x) ** 2 + (mz - cam.z) ** 2 + dy * dy < Rin * Rin) continue;
-          if (!this._covered(grid, x0, z0, cell)) continue;
           const slack = cell * 0.9 + 2;
           box.min.set(x0 - 0.5, h - slack, z0 - 0.5);
           box.max.set(x0 + cell + 0.5, h + slack + 1.5, z0 + cell + 0.5);
           if (!this._fr.intersectsBox(box)) continue;
+          if (!this._covered(grid, x0, z0, cell)) continue;
           list.push({ x0, z0, d2, seed: ((cx * 73856093) ^ (cz * 19349663)) & 0xffff });
         }
         list.sort((a, b) => a.d2 - b.d2);
+      }
+      if (sh.cells) {
+        if (list.length) {
+          const mesh = sh.mesh(0);
+          for (let i = 0; i < list.length; i++) {
+            const c = list[i];
+            sh.cells.setXYZW(i, c.x0, c.z0, cell, c.seed * 0.0137);
+          }
+          sh.cells.needsUpdate = true;
+          sh.geo.instanceCount = list.length * sh.n * sh.n;
+          mesh.renderOrder = 100;
+          mesh.visible = true;
+          blades += sh.geo.instanceCount;
+          cells += list.length;
+        } else if (sh.pool.length) sh.pool[0].visible = false;
+        continue;
       }
       for (let i = 0; i < list.length; i++) {
         const c = list[i], m = sh.mesh(i);

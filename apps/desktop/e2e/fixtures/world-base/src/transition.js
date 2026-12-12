@@ -22,8 +22,10 @@ export function stationGroundGrassWeight(name, x, z) {
 
 
 /** A short sward on the station's open lawn. Its ground and blades share the same map. */
-export function addStationLawn({ station, bounds, heightAt, canGrow, shadeAt, paintAt, random, groundMaterials = [] }) {
-  const [x0, x1] = bounds.x, [z0, z1] = bounds.z;
+export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, groundMaterials = [] }) {
+  // A single field covers both sides of the railway. The land-use mask,
+  // not an east-only rectangle, determines which parts really are grass.
+  const { x0, x1, z0, z1 } = station.bounds;
   const root = station.root;
   const base = root.getObjectByName('env-terrain-ground');
   if (!base?.isMesh) throw new Error('Station lawn needs the original station ground mesh');
@@ -50,30 +52,30 @@ export function addStationLawn({ station, bounds, heightAt, canGrow, shadeAt, pa
   field.minFilter = field.magFilter = THREE.LinearFilter;
   field.needsUpdate = true;
   const uniforms = {
-    uLawnField: { value: field },
-    uLawnRect: { value: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) },
+    uWbStationSwardField: { value: field },
+    uWbStationSwardRect: { value: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) },
     uLawnCool: { value: new THREE.Color(SWARD_COOL) },
     uLawnWarm: { value: new THREE.Color(SWARD_WARM) },
   };
   for (const material of groundMaterials) {
     material.uniforms.uWbStationSwardField.value = field;
-    material.uniforms.uWbStationSwardRect.value.copy(uniforms.uLawnRect.value);
+    material.uniforms.uWbStationSwardRect.value.copy(uniforms.uWbStationSwardRect.value);
     material.uniforms.uWbWorldToStation.value.copy(root.matrixWorld).invert();
   }
-  const sample = [
-    'uniform sampler2D uLawnField;',
-    'uniform vec4 uLawnRect;',
+  const declarations = 'uniform sampler2D uWbStationSwardField;\nuniform vec4 uWbStationSwardRect;\n';
+  const readLawn = [
     'vec2 readLawn(vec2 positionXZ) {',
-    '  vec2 uv = (positionXZ-uLawnRect.xy)/uLawnRect.zw;',
+    '  vec2 uv = (positionXZ-uWbStationSwardRect.xy)/uWbStationSwardRect.zw;',
     '  if (any(lessThan(uv,vec2(0.0))) || any(greaterThan(uv,vec2(1.0)))) return vec2(0.0);',
-    '  return texture2D(uLawnField,uv).rg;',
+    '  return texture2D(uWbStationSwardField,uv).rg;',
     '}',
   ].join('\n');
+  const sample = declarations + readLawn;
   const palette = [
     'uniform vec3 uLawnCool;',
     'uniform vec3 uLawnWarm;',
     SWARD_WARMTH,
-    'vec3 lawnColor(vec2 lawn) { return mix(uLawnCool,uLawnWarm,swardWarmth(lawn.y)); }',
+    'vec3 lawnColor(vec2 lawn) { return mix(uLawnCool,uLawnWarm,0.08 + 0.68*swardWarmth(lawn.y)); }',
   ].join('\n');
   const lightChunk = THREE.ShaderChunk.lights_fragment_begin;
   const directionalShadow = /directLight\.color \*= ([^;\n]*getShadow\( directionalShadowMap\[ i \][^;\n]*);/;
@@ -97,10 +99,12 @@ export function addStationLawn({ station, bounds, heightAt, canGrow, shadeAt, pa
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + normal)
         .replace('#include <lights_fragment_begin>', 'float lawnSun = 1.0;\nfloat lawnDirectionalShadow;\n' + lawnLights)
         .replace('#include <lights_fragment_end>', `
-          reflectedLight.directDiffuse *= 1.0 - stationLawn.x;
           #include <lights_fragment_end>
+          // The global cel bands also boost warm rim light on horizontal dirt.
+          // Balance the soil after quantisation, then hand over to painted grass.
+          reflectedLight.directDiffuse *= (1.0 - stationLawn.x) * vec3(0.26, 0.37, 0.52);
           float lawnShade = mix(0.98, 0.94, swardWarmth(stationLawn.y));
-          reflectedLight.indirectDiffuse *= mix(1.0, mix(lawnShade, 1.13, lawnSun), stationLawn.x);
+          reflectedLight.indirectDiffuse *= mix(1.0, mix(lawnShade, 1.55, lawnSun), stationLawn.x);
         `);
     };
     material.customProgramCacheKey = () => cache + ':' + key;
@@ -113,8 +117,13 @@ export function addStationLawn({ station, bounds, heightAt, canGrow, shadeAt, pa
   );
   const blend = station.groundBlend.meshes.find(mesh => mesh.name === 'env-terrain-ground-island-blend');
   if (blend) {
-    Object.assign(blend.material.uniforms, uniforms);
-    blend.material.fragmentShader = sample + '\n' + blend.material.fragmentShader.replace(
+    // The blend inherits the painted terrain's sampler. A second declaration
+    // of the same texture would exceed the 16 fragment units on WebGL2.
+    const shared = blend.material.uniforms.uWbStationSwardField;
+    if (!shared) Object.assign(blend.material.uniforms, uniforms);
+    blend.material.fragmentShader = blend.material.fragmentShader.replace(
+      'void main(){', (shared ? readLawn : sample) + '\nvoid main(){',
+    ).replace(
       'vec4(col, edgeAlpha)', 'vec4(col, edgeAlpha*(1.0-readLawn(vStationGround.xz).x))',
     );
     blend.material.needsUpdate = true;
@@ -154,17 +163,18 @@ export function addStationLawn({ station, bounds, heightAt, canGrow, shadeAt, pa
     'normal*=faceDirection;',
   );
   material.addEventListener('dispose', () => field.dispose());
-  const step = 3.2, cells = [];
+  const step = 1.75, cells = [];
   let groups = 0;
   for (let z = z0; z < z1; z += step) {
     for (let x = x0; x < x1; x += step) {
       const cx = x + random() * Math.min(step, x1 - x), cz = z + random() * Math.min(step, z1 - z);
       const path = pathDist(cx, cz);
       const pathClearance = (path.d - 1) * path.w;
-      const borderClearance = station.bounds.x1 - cx;
+      const borderClearance = Math.min(x1 - cx, cx - x0, z1 - cz, cz - z0);
       const pathShoulder = pathClearance >= 1.4 && pathClearance <= 3.5;
       const plantedBorder = borderClearance >= 3.2 && borderClearance <= 7.6;
-      if (!pathShoulder && !plantedBorder) continue;
+      if (!pathShoulder && !plantedBorder && random() > 0.13 + 0.57 * shadeAt(cx, cz)) continue;
+      if (stationGroundGrassWeight(base.name, cx, cz) <= 0) continue;
 
       const start = cells.length, radius = 0.35 + 0.48 * random();
       const patchesInGroup = 5 + Math.floor(6 * random());

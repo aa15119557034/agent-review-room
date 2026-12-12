@@ -14,6 +14,7 @@ import { addArtR1Station } from './art-r1.js';
 import { loadMatureSakura } from './mature-sakura.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
+import { addLaneDetails } from './city-lanes.js';
 
 // Keep the upstream dependency order. Characters and camera-centred petal shaders
 // are deliberately omitted; the shared island supplies its own petal field.
@@ -203,6 +204,10 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
       const fixtures = await loadKonbiniFixtures(ctx);
       await module.build(ctx, { konbiniFixtures: fixtures });
       shadeKonbiniFloor(ctx.staticRoot.getObjectByName('shopsA-goods-tile-W1'), fixtures);
+    } else if (name === 'houses') {
+      // All upstream horizon lots start outside WORLD.play. Clipping them
+      // left a sliver of roof at the SE corner. The island has its own skyline.
+      await module.build(ctx, { farLots: [] });
     } else await module.build(ctx);
     moduleStats[name] = Math.round(performance.now() - start);
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -240,7 +245,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   // Tint the already-packed emissive atlas per display, then let static batching
   // bake the tint into vertex colours. The original artwork stays shared.
   const displayMaterials = new Map();
-  const displayTint = vendingGlow ? new THREE.Color('#fffaf1').multiplyScalar(vendingGlow === 'night' ? 1.14 : 1.10) : null;
+  const displayTint = vendingGlow ? new THREE.Color('#fffaf1').multiplyScalar(vendingGlow === 'night' ? 0.51 : 0.58) : null;
   for (const display of ctx.services.stationVending ?? []) {
     if (displayTint) for (const mesh of display.meshes) {
       const source = mesh.material;
@@ -255,6 +260,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     delete display.meshes;
   }
   const batch = batchStatic(ctx.staticRoot, { mat: ctx.mat });
+  streetscape.lanes = addLaneDetails(ctx, root);
   for (const material of displayMaterials.values()) material.dispose();
   const batchMs = Math.round(performance.now() - batchStart);
   root.position.fromArray(offset);

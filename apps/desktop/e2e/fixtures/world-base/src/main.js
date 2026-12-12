@@ -144,7 +144,6 @@ async function init() {
   if (groundParams) {
     worldBase.ground = { drifts: applyFlowerDrifts(island.terrain, island.terrain.meta.world ?? 6144, groundParams.drift), islandSward };
     island.meadow.wbPetals = (vertexShader) => patchPetals(vertexShader, groundParams, Boolean(islandSward));
-    if (islandSward) island.meadow.hide = { ...island.meadow.hide, grass: true };
   }
   const cascadeRocks = await (await import('./cascade-rocks.js')).addCascadeRocks(island);
   const cascadeMist = (await import('./cascade-mist.js')).addCascadeMist(island);
@@ -258,7 +257,7 @@ async function init() {
   if (shadowTint) {
     // No program using the lit chunk has compiled yet (first render is after init), so the box can be known here.
     const indoorLamp = shadowTintParams.indoorLamp;
-    const lamps = night ? { ...indoorLamp, rooms: { ...indoorLamp.rooms, W1: { strength: 0.25, upper: 0.29 } } } : indoorLamp;
+    const lamps = night ? { ...indoorLamp, rooms: { ...indoorLamp.rooms, W1: { strength: 0.18, upper: 0.085 } } } : indoorLamp;
     const boxes = shopInteriorBoxes(layoutModule, station, shadowTintParams.indoorPad, lamps);
     installLitShadowTint(shadowTint, boxes);
     look.setShadowTint(shadowTintUniforms(shadowTint), boxes, shadowTintParams.indoorFade);

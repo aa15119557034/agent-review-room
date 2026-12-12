@@ -125,12 +125,12 @@ const CHERRY_UNDERPAINT = /* glsl */`
   }
 `;
 
-function stylizedCherry(m, shared) {
-  extend(m, shared, { key: 'sakura-stylized-crown', octNormal: true });
+function stylizedCherry(m, shared, speck) {
+  extend(m, shared, { key: 'sakura-stylized-crown', octNormal: true, speck, speckK: 0.72 });
   const previous = m.onBeforeCompile;
   const normal = ['#986481', '#cf8fb3', '#f0b9ce'].map(tint => new THREE.Color(tint));
   const weeping = ['#8c556f', '#c481a5', '#edb1c9'].map(tint => new THREE.Color(tint));
-  const nearPink = ['#d9a8cb', '#e8b8db', '#ffd5f1'].map(tint => new THREE.Color(tint));
+  const nearPink = ['#b881a7', '#e9b5ce', '#ffdae6'].map(tint => new THREE.Color(tint));
   m.defines = { ...m.defines, TOON_TREE_CROWN: '' };
   m.onBeforeCompile = function (shader, renderer) {
     previous.call(this, shader, renderer);
@@ -164,7 +164,7 @@ function stylizedCherry(m, shared) {
           float recess = 0.70 + 0.13 * smoothstep( 0.24, 0.38, tone ) + 0.16 * smoothstep( 0.48, 0.62, tone );
           float bodyTone = mix( recess, mix( 0.81, 1.09, tone ), smoothstep( -0.55, -0.12, value ) );
           vec3 cherryBody = cherry * bodyTone;
-          float underpaint = 0.33 * nearPink * smoothstep( 0.09, 0.63, -vColor.b );
+          float underpaint = 0.62 * nearPink * smoothstep( 0.09, 0.63, -vColor.b );
           cherryBody = mix( cherryBody, cherryUnderpaint( vPWorld, cherryBody, shaded, middle ), underpaint );
           vec3 cherryLeafFace = mix( shaded * 0.88, middle, 0.28 + 0.40 * side );
           float ridge = smoothstep( 0.40, 0.73, tone );
@@ -288,7 +288,7 @@ export function createSakuraMaterials(ctx, T, smoothCrown = false) {
     normal: BANDS.normal.map(h => new THREE.Color(h)), weeping: BANDS.weeping.map(h => new THREE.Color(h)), peach: new THREE.Color(BANDS.peach),
   };
   M.blob = smoothCrown
-    ? stylizedCherry(mat.toon('#ffffff', { vertexColors: true, paint: 0, name: 'sakura:blob' }), shared)
+    ? stylizedCherry(mat.toon('#ffffff', { vertexColors: true, paint: 0, name: 'sakura:blob' }), shared, T.speck)
     : extend(mat.toon('#ffffff', { vertexColors: true, paint: 0.05, name: 'sakura:blob' }), shared,
       { key: 'sakura-mass1', rim: 0.7, sheen: 0.0, speck: T.speck, speckK: 0.7, octNormal: true, band, envRim: true, shade: 0.28 });
   // shadow-map material of the blossom masses: world-space noise holes -> dappled shade under the crown

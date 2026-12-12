@@ -155,16 +155,23 @@ float density(vec3 p, float alt, int lod){
   // every cell towers to its own height
   float topN = vn2(p.xz / 3400.0 + uSeed.yz);
   float top = mix(0.24, 1.0, pow(topN, 1.4) * (0.35 + 0.65 * cov));
-  float prof = smoothstep(0.0, 0.055, hf) * (1.0 - smoothstep(top * 0.42, top, hf));
+  // In a dense patch, let neighbouring lobes share a rising column. Keep
+  // detached, low wisps between the columns and a thin, level cloud base.
+  if (NEWSKY) top = mix(0.23, 1.0, smoothstep(0.31, 0.84, topN * 0.64 + cov * 0.36));
+  float prof = smoothstep(0.0, 0.055, hf) * (1.0 - smoothstep(top * (NEWSKY ? 0.63 : 0.42), top, hf));
   // bases are flat, tops are cauliflower
   vec3 q = p / 2300.0 + vec3(0.0, uSeed.z, 0.0);
-  q.y *= 1.25;
+  q.y *= NEWSKY ? 0.88 : 1.25;
   float shape = worley(q) * 0.62 + worley(q * 2.1 + 5.0) * 0.26 + vn3(q * 4.3) * 0.12;
   float base = rm(shape, 1.0 - cov * prof * 0.92, 1.0);
   if (base <= 0.0) return 0.0;
   if (lod == 0){
     float det = worley(q * 5.3 + 2.0) * 0.6 + vn3(q * 11.0) * 0.4;
-    base = rm(base, det * (NEWSKY ? 0.62 : 0.46), 1.0);
+    base = rm(base, det * (NEWSKY ? 0.56 : 0.46), 1.0);
+  } else if (NEWSKY) {
+    // The light march omits detail noise. Approximate mean edge erosion
+    // here too or the invisible outer shell shadows the bright billows.
+    base = rm(base, 0.19, 1.0);
   }
   // denser toward the top where the updraft condenses
   return base * mix(0.75, 1.25, hf) * (NEWSKY ? uCloudP3.z : 1.0);
@@ -229,7 +236,7 @@ void main(){
           vec3 sun = uSunColor * uCloudP0.rgb * uCloudP0.w * beer * mix(1.0, powder, 0.35) * phase;
           float rim = pow(clamp(lit, 0.0, 1.0), uCloudP3.y) * (1.0 - clamp(d * 1.6, 0.0, 1.0));
           sun += uSunColor * uCloudP0.rgb * uCloudP3.x * rim * phase;
-          vec3 amb = mix(uCloudP1.rgb, uCloudP2.rgb, hf) * (0.70 + 0.30 * hf);
+          vec3 amb = mix(uCloudP1.rgb, uCloudP2.rgb, smoothstep(0.05, 0.76, hf)) * (0.68 + 0.32 * hf);
           S = sun * 0.92 + amb * uCloudP1.w;
         } else {
         vec3 sun = uSunColor * beer * mix(1.0, powder, 0.35) * phase;

@@ -1,4 +1,5 @@
 import { Color, Matrix4, Vector4 } from 'three';
+import { SWARD_SHADOW } from './sward-shadows.js';
 
 // The same paint colors and blend curve are used by the station lawn and island.
 export const SWARD_COOL = '#3c8569';
@@ -40,21 +41,25 @@ export const SWARD_PAINT_FIELD = /* glsl */ `    vec2 paintXZ = vec2(localXZ.x +
     float field = 0.52 * vnoise(paintXZ / 14.0)
       + 0.36 * vnoise(paintXZ / 47.0 + 37.0)
       + 0.12 * vnoise(vec2(paintXZ.x, paintXZ.y * 1.65) / 4.5 + 61.0);
-    float tone = 0.52 * smoothstep(0.34, 0.44, field) + 0.48 * smoothstep(0.52, 0.61, field);`;
-export const SWARD_EXPOSURE = /* glsl */ `    tone *= mix(0.46, 1.0, sunlit);
+    float tone = 0.48 * smoothstep(0.31, 0.45, field) + 0.52 * smoothstep(0.49, 0.64, field);`;
+export const SWARD_EXPOSURE = /* glsl */ `    tone *= mix(0.53, 1.0, sunlit);
     tone *= mix(1.0, 0.70, smoothstep(240.0, 650.0, dist));
-    float warmth = 0.64 * swardWarmth(tone);
-    float light = mix(0.35, 0.49, sunlit);
+    float warmth = 0.08 + 0.08 * sunlit + 0.48 * swardWarmth(tone);
+    float light = mix(0.45, 0.58, sunlit) * (0.89 + 0.22 * field);
     float meadowExposure = swardMeadow(P.xz) * sunlit;
     float dappleShade = swardDapple(P.xz, uTime);
-    warmth = mix(warmth, max(warmth, 0.24 + 0.49 * swardWarmth(tone)), meadowExposure);
+    warmth = mix(warmth, max(warmth, 0.22 + 0.45 * swardWarmth(tone)), meadowExposure);
     warmth *= 1.0 - 0.83 * dappleShade;
     float crestLight = swardCrest(P.xz);
     if (crestLight > 0.0) {
       warmth += (1.0 - warmth) * (0.38 * crestLight);
       light *= 1.0 + 0.42 * crestLight;
       dappleShade *= 1.0 - 0.57 * crestLight;
-    }`;
+    }
+    float canopy = swardTreeShade(P, dist);
+    light *= 1.0 - canopy * mix(0.19, 0.36, sunlit);
+    warmth *= 1.0 - 0.61 * canopy;
+    dappleShade = max(dappleShade, 0.65 * canopy);`;
 
 // X-51 art round 2 (#254): island-wide ground.
 //  1 flower drifts: the meadow's flower density is gathered into broad drifts (60–250 m) with calm
@@ -95,7 +100,11 @@ export function applyFlowerDrifts(terrain, worldSize, p) {
       const x = i * cell - half;
       const n = 0.6 * valueNoise(x / p.scale, z / p.scale, 7) + 0.3 * valueNoise(x / (p.scale * 0.37), z / (p.scale * 0.37), 11)
         + 0.1 * valueNoise(x / (p.scale * 0.12), z / (p.scale * 0.12), 13);
-      const keep = p.floor + (1 - p.floor) * smooth(p.lo, p.hi, n);
+      // Fine oblique ribbons link isolated groups across the quiet shoulders of
+      // the larger drifts. Bake them once so the distant flower wash follows.
+      const strand = valueNoise((x + 0.5 * z) / 11, (z - 0.5 * x) / 5, 23);
+      const floor = p.floor + 0.18 * smooth(0.54, 0.84, strand);
+      const keep = floor + (1 - floor) * smooth(p.lo, p.hi, n);
       const next = Math.round(f * keep * p.gain);
       before += f; after += next;
       terrain.splat[k] = Math.min(255, next);
@@ -296,11 +305,15 @@ export function patchGroundShader(material, p, label, painted = null, paintExpos
       uWbStationSwardField: { value: null },
       uWbStationSwardRect: { value: new Vector4() },
       uWbWorldToStation: { value: new Matrix4() },
+      uSwardDepth: { value: null },
+      uSwardProjection: { value: new Matrix4() },
+      uSwardShade: { value: 0 },
     });
     s = insert(s, 'void main(){', `
 uniform sampler2D uWbStationSwardField;
 uniform vec4 uWbStationSwardRect;
 uniform mat4 uWbWorldToStation;
+${SWARD_SHADOW}
 ${SWARD_WARMTH}
 ${SWARD_DAPPLE}
 void main(){`, label + ' station paint');
@@ -347,6 +360,9 @@ ${SWARD_EXPOSURE}
     }
     vec3 paint = mix(${v3(new Color(SWARD_COOL).toArray())}, ${v3(new Color(SWARD_WARM).toArray())}, warmth);
     vec3 paintLit = paint * light * mix(0.92, 1.0, cs) * ${f(paintExposure)};
+    // Resolve a few wind-combed marks before the last blade shell recedes.
+    float strokes = smoothstep(0.30, 0.72, nzA.g * 0.45 + nzB.a * 0.55);
+    paintLit *= 1.0 + (strokes - 0.5) * 0.24 * (1.0 - smoothstep(65.0, 200.0, dist));
     paintLit = mix(paintLit, fcol * (uSunColor * dif * sh + amb), saturate(tintAmt));
     paintLit *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     col = mix(col, paintLit, paintCover * soft);
@@ -429,11 +445,13 @@ export function patchPetals(vertexShader, p, shortOpenStems = false) {
   petal = mix(vec3(dot(petal, vec3(0.299, 0.587, 0.114))), petal, ${f(p.petalSat)}) * ${f(p.petalGain)} + ${f(p.petalLift)};`, 'petal palette');
   if (shortOpenStems) {
     shader = insert(shader, 'void main(){', `
+${SWARD_SHADOW}
 ${SWARD_DAPPLE}
 void main(){`, 'flower bed dapple');
     const shadow = 'light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));';
     shader = insert(shader, shadow, `${shadow}
-  light.r = max(light.r, 0.38 * swardCrest(xz));`, 'meadow crest flower light');
+  light.r = max(light.r, 0.38 * swardCrest(xz));
+  light.r *= 1.0 - 0.81 * swardTreeShade(root, distance(root, uCamPos));`, 'meadow crest flower light');
     const silhouette = 'vec4 shp = flowerShape(species);';
     shader = insert(shader, silhouette, `#ifdef FLOWER_BED
   petal *= mix(vec3(1.0), vec3(0.88, 0.94, 1.0), swardDapple(xz, uTime));
@@ -442,15 +460,19 @@ void main(){`, 'flower bed dapple');
     const stem = 'float stemH = mix(0.58, 1.04, rnd.x) * shp.w * (0.7 + 0.3 * splat.a);';
     shader = insert(shader, stem, `${stem}
   #ifndef FLOWER_BED
-  stemH *= mix(0.58, 1.0, max(wbTownMask(xz), smoothstep(0.13, 0.38, splat.r)));
+  stemH *= mix(0.47, 0.64, smoothstep(0.13, 0.38, splat.r));
   #endif`, 'short open-meadow stems');
     const habitats = p.flowerBeds.map(({ bounds: [x0, z0, x1, z1], feather }) =>
       `smoothstep(0.0, ${f(feather)}, min(min(xz.x - ${f(x0)}, ${f(x1)} - xz.x), min(xz.y - (${f(z0)}), (${f(z1)}) - xz.y)))`);
     const cover = habitats.reduce((a, b) => `max(${a}, ${b})`, '0.0');
     const keep = 'float keep = step(r2.x, dens * 1.08) * step(0.03, dens);';
     shader = insert(shader, keep, `${keep}
-  // Keep the established broad drifts and replace only the open scatter between these beds.
-  keep *= 1.0 - ${cover};`, 'flower bed spacing');
+  // Leave a few smaller wildflowers in the gaps between authored clusters.
+  float bedMix = ${cover};
+  keep *= step(bedMix * 0.78, r2.w);`, 'flower bed spacing');
+    const scale = 'float uSize = 1.15 * pow(dn, 0.75);';
+    shader = insert(shader, scale, `${scale}
+  uSize *= mix(1.0, 0.69, bedMix);`, 'wildflower spacing');
   }
   return shader;
 }

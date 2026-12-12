@@ -27,7 +27,7 @@
   "streakGain": 0.32,
   "streakLod": 1.5
  },
-  "skyFill": "#a6b4e8",
+  "skyFill": "#b0c2eb",
   "lit": {
    "levels": [
     0.0,
@@ -75,11 +75,11 @@
   },
   "grade": {
    "pivot": 0.5,
-   "contrast": 1.52,
+   "contrast": 1.39,
    "contrastHi": 1.2,
    "floor": 0.105,
    "toe": 6.0,
-   "gain": 0.26,
+   "gain": 0.20,
    "gainRange": [
     0.5,
     0.92
@@ -88,7 +88,7 @@
    "cap": 0.975,
    "peakKnee": 0.865,
    "peakCap": 0.975,
-   "vibrance": 1.4,
+   "vibrance": 1.12,
    "vibrancePower": 3.0,
    "skinKeep": 0.35,
    "skyKeep": 0.3,
@@ -99,7 +99,7 @@
   },
   "form": {
    "line": {
-    "width": 4.0,
+    "width": 3.15,
     "sil": [
      0.008,
      0.026
@@ -115,7 +115,7 @@
     ]
    },
    "lit": {
-    "width": 0.012
+    "width": 0.038
    },
    "ink": {
     "darken": 0.2,
@@ -197,11 +197,11 @@
   },
   "grade": {
    "pivot": 0.5,
-   "contrast": 1.6,
-   "contrastHi": 1.2,
-   "floor": 0.135,
+   "contrast": 1.43,
+   "contrastHi": 1.13,
+   "floor": 0.118,
    "toe": 6.0,
-   "gain": 0.35,
+   "gain": 0.175,
    "gainRange": [
     0.5,
     0.92
@@ -210,18 +210,18 @@
    "cap": 0.975,
    "peakKnee": 0.9,
    "peakCap": 0.975,
-   "vibrance": 1.4,
+   "vibrance": 1.05,
    "vibrancePower": 3.0,
    "skinKeep": 0.35,
    "skyKeep": 0.3,
    "skyGain": 0.4,
-   "greenCut": 0,
+   "greenCut": 0.85,
    "greenLumaLo": 0.27,
    "greenLumaHi": 0.45
   },
   "form": {
    "line": {
-    "width": 4.0,
+    "width": 3.15,
     "sil": [
      0.008,
      0.026
@@ -237,7 +237,7 @@
     ]
    },
    "lit": {
-    "width": 0.012
+    "width": 0.038
    },
    "ink": {
     "darken": 0.2,

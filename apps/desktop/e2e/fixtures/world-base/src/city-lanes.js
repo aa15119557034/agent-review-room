@@ -1,0 +1,252 @@
+import * as THREE from 'three';
+import { GB, Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
+import { dotRaw } from '../upstream/sakuragaoka/src/world/houses/props.js';
+
+function counterPrints(ctx) {
+  const sheets = [
+    ['桜ミルク', 'ICE CREAM', '#a63a52', '#fff0cf'],
+    ['冷たい飲み物', 'COLD', '#247579', '#e1f1d8'],
+    ['山田商店', '配達受付', '#bd4b3c', '#fff3c9'],
+    ['桜月堂', '和菓子', '#6a4142', '#f6cfab'],
+  ];
+  const map = ctx.tex.draw(512, 512, g => {
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    sheets.forEach(([title, sub, ink, paper], i) => {
+      const y = 128 * i;
+      g.fillStyle = ink; g.fillRect(0, y, 512, 128);
+      g.fillStyle = paper; g.fillRect(10, y + 10, 492, 108);
+      g.fillStyle = ink; g.fillRect(16, y + 16, 480, 96);
+      g.fillStyle = paper;
+      for (let j = 0; j < 5; ++j) {
+        g.save(); g.translate(73, y + 64); g.rotate(j * Math.PI * 0.4);
+        g.beginPath(); g.ellipse(0, -22, 10, 15, 0, 0, Math.PI * 2); g.fill(); g.restore();
+      }
+      ctx.tex.fitText(g, title, 225, y + 62, 208, 53, ctx.tex.FONTS.sans, 900);
+      g.fillRect(345, y + 33, 137, 62); g.fillStyle = ink;
+      ctx.tex.fitText(g, sub, 413, y + 63, 115, 26, ctx.tex.FONTS.sans, 800);
+    });
+  }, { key: 'lane-counter-labels', anisotropy: 8 });
+  const print = ctx.mat.toon('#ffffff', { map, paint: 0, emissive: '#ffffff', emissiveIntensity: 0.18, name: 'lane-counter-labels' });
+  print.emissiveMap = map;
+  return (F, i, w, h, x, y, z) => F.box(print, null, w, h, 0.005, x, y, z,
+    { uv: { rect: [0.005, 1 - (i + 0.98) / 4, 0.995, 1 - (i + 0.02) / 4], white: [0, 0] }, skip: 'rltdb', shadow: false });
+}
+
+// All frames look out from their wall. This batch is separate from the buildings:
+// price cards, foliage and small fittings should never receive wall posters.
+export function addLaneDetails(ctx, root) {
+  const gb = new GB(ctx), H = ctx.services.houses.buildContext;
+  const { M, A, P } = H;
+  const bud = dotRaw();
+  const print = counterPrints(ctx);
+  const group = new THREE.Group();
+  group.name = 'station-lanes';
+  group.userData.noDecal = true;
+  root.add(group);
+  const shadow = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true,
+    color: '#0e1024', depthWrite: false, toneMapped: false, fog: false });
+  const shadowColours = [];
+  const trim = '#45515c', wood = '#ac724b', brass = '#f0b85e';
+  const label = (F, key, w, h, x, y, z) => F.box(M.atlas, '#ffffff', w, h, 0.01, x, y, z,
+    { uv: { rect: A.rects[key], white: A.white }, skip: 'rltdb' });
+
+  // Taper both ends of the occlusion strip and follow the grade under each shelf.
+  function contact(F, x, z, width, depth, lift) {
+    const p = [], n = [], uv = [], indices = [];
+    for (const [i, u] of [-0.61, -0.43, 0.43, 0.61].entries()) {
+      for (const [j, v] of [-0.68, -0.31, 0.31, 0.68].entries()) {
+        const a = x + width * u, b = z + depth * v;
+        p.push(a, H.gy(F, a, b) + lift + 0.007, b);
+        n.push(0, 1, 0); uv.push(0, 0);
+        if (i && j) {
+          const k = i * 4 + j;
+          indices.push(k - 5, k - 4, k, k - 5, k, k - 1);
+        }
+        shadowColours.push(1, 1, 1, i && j && i < 3 && j < 3 ? 0.39 : 0);
+      }
+    }
+    gb.raw(shadow, null, p, n, uv, indices, F.m, null, { shadow: false, receive: false, noOutline: true });
+  }
+
+  function garden(F, r, width, raised) {
+    const slats = raised ? 5 : 3;
+    F.box(M.plain, '#4e4743', width, 0.24, 0.31, 0, 0.13, 0.21);
+    for (let i = 0; i < 3; ++i) F.box(M.plain, [wood, '#bd8454', '#d89b5b'][i],
+      width + 0.018, 0.07, 0.028, 0, 0.059 + i * 0.08, 0.373);
+    for (const s of [-1, 1]) {
+      F.boxB(M.plain, trim, 0.044, 0.26, 0.36, s * (width / 2 - 0.066), 0, 0.22);
+      F.boxB(M.plain, '#704d39', 0.04, slats * 0.2 + 0.12, 0.045,
+        s * (width / 2 - 0.09), 0.18, 0.077);
+    }
+    for (let i = 0; i < slats; ++i) F.box(M.plain, '#bc8b65', width, 0.056, 0.03, 0, 0.42 + i * 0.2, 0.101);
+    const palette = ['#456d51', '#629e56', '#97ba60', '#c8d975'];
+    const bloom = r.pick(['#f39b9d', '#ffda68', '#fff4de']);
+    for (let i = 0; i < 5; i++) {
+      const x = width * (i - 2) * 0.188;
+      const h = 0.25 + r() * (raised ? 0.7 : 0.4);
+      F.beam(M.plain, '#426b45', [x, 0.24, 0.22], [x + 0.045, 0.24 + h, 0.16], 0.016, 0.016);
+      for (let j = 0; j < 6; j++) {
+        const s = j % 2 ? 1 : -1, y = 0.28 + j * h / 6;
+        F.raw(M.plain, palette[Math.floor(j * 0.6)], bud,
+          x + s * 0.061 + 0.023, y, 0.238 - j * 0.011, { sx: 0.184, sy: 0.064, sz: 0.134, rz: s * (0.2 + r() * 0.6), ry: r() - 0.5 });
+      }
+      if (i % 3 !== 1) for (let j = 0; j < 3; j++) {
+        F.raw(M.plain, j === 1 ? '#fff3df' : bloom, bud,
+          x - 0.01 + j * 0.058, 0.26 + h - Math.abs(1 - j) * 0.04, 0.19, { sx: 0.085, sy: 0.085, sz: 0.075 });
+      }
+    }
+    H.col(F, 0, 0.22, width, 0.36, 0, -0.06, 0.58);
+  }
+
+  {
+    const { frame: f, fx, fz, base, rx, ry, rz } = ctx.services.outsideDisplay;
+    const W = Frame.at(gb, f.x, f.y, f.z, f.rotY);
+    const F = W.sub(fx, base, fz);
+    for (const x of [-0.543, 0, 0.543]) F.box(M.plain, '#789897', 0.043, 0.108, 0.55, x, 0.72, 0.012);
+    F.box(M.plain, '#739194', 1.14, 0.108, 0.065, 0, 0.72, 0.284);
+    F.box(M.plain, trim, 1.09, 0.082, 0.638, 0, 0.051, 0);
+    print(F, 0, 0.89, 0.228, 0, 0.36, 0.315);
+    print(W, 1, 0.99, 0.131, rx, ry + 1.38, rz + 0.22);
+    contact(W, fx, fz, 1.32, 0.95, 0.02);
+    contact(W, -0.89, -1.08, 1.21, 0.78, 0.02);
+    contact(W, rx, rz, 1.19, 0.71, 0.02);
+  }
+
+  // Thin overlays follow the grade of the parking pad and leave its walk surface intact.
+  function paving(F, x, z, width, depth, lift, colour, grate = false) {
+    const positions = [], normals = [], uv = [];
+    const [u0, v0, u1, v1] = A.rects.vent;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const a = x + sx * width / 2, b = z + sz * depth / 2;
+      positions.push(a, H.gy(F, a, b) + lift, b);
+      normals.push(0, 1, 0);
+      uv.push(sz > 0 ? u1 : u0, sx > 0 ? v1 : v0);
+    }
+    gb.mesh(grate ? M.atlas : M.plain, colour, positions, normals, uv, [0, 1, 2, 2, 1, 3], F.m);
+  }
+
+  const drives = ctx.services.driveGardens ?? [];
+  for (const { F: lot, seed, side, edge, pz0, sideH, hasWall, face, hz1, floor } of drives) {
+    const r = ctx.rng('drive-garden-' + seed);
+    const F = new Frame(gb, lot.m, lot.ry).sub(side * (edge - 0.145), 0, -1.8, -side * Math.PI / 2);
+    const width = 1.08 + 0.31 * r();
+    garden(F.sub(0, H.gy(F, 0, 0.25) + 0.045, 0), r, width, sideH > 1.04);
+    contact(F, 0, 0.22, width + 0.12, 0.61, 0.05);
+    const run = -pz0 - 0.32;
+    contact(F, side * (1.8 - run / 2 - 0.18), 0.1, run, 0.43, 0.05);
+    const x = -side * (width / 2 + 0.29);
+    P.pot(F, x, H.gy(F, x, 0.25) + 0.047, 0.25, r, 0.88);
+    contact(F, x, 0.25, 0.42, 0.45, 0.05);
+
+    // Three removable grates across the low end, plus a sealed expansion joint.
+    const drain = side * (1.8 + pz0 + 0.51);
+    paving(F, drain, 1.43, 0.216, 2.53, 0.056, trim);
+    for (const j of [-1, 0, 1]) paving(F, drain, 1.43 + j * 0.83, 0.179, 0.814, 0.061, '#d1d6d6', true);
+    paving(F, side * (1.8 + pz0 / 2), 1.43, 0.017, 2.72, 0.056, '#777879');
+    if (hasWall) {
+      const u = side * (1.8 + pz0 + 1.63);
+      const tap = F.sub(u, H.gy(F, u, 0.1), 0);
+      tap.box(M.plain, trim, 0.44, 0.443, 0.095, 0, 0.513, 0.045);
+      label(tap, 'hose', 0.39, 0.39, 0, 0.515, 0.096);
+      tap.box(M.plain, '#809196', 0.46, 0.036, 0.143, 0, 0.746, 0.069);
+      tap.boxB(M.plain, '#708088', 0.044, 0.64, 0.05, 0.36, 0.02, 0.058);
+      tap.box(M.plain, brass, 0.044, 0.044, 0.124, 0.36, 0.662, 0.104);
+      tap.box(M.plain, brass, 0.103, 0.026, 0.03, 0.36, 0.706, 0.105);
+    }
+
+    // A meter needs a free run of wall clear of existing windows, pipes and AC units.
+    const wall = new Frame(gb, face.F.m, face.F.ry);
+    const length = hz1 - pz0;
+    contact(wall, side * (length - face.len) / 2, 0.066, length, 0.4, 0.008);
+    for (let depth = 1.7; depth < length - 0.25; depth += 0.15) {
+      const u = side * (depth - face.len / 2);
+      if (face.res.some(([level, a, b]) => level === 0 && u + 0.255 > a && u - 0.255 < b)) continue;
+      const ground = H.gy(wall, u, 0.1);
+      wall.box(M.plain, trim, 0.333, 0.371, 0.046, u, floor + 0.55, 0.021);
+      P.gasMeter(wall, u, floor + 0.55, ground);
+      wall.box(M.plain, '#8c9290', 0.09, 0.04, 0.158, u - 0.08, floor + 0.12, 0.065);
+      wall.box(M.plain, '#c7bb94', 0.04, 0.046, 0.117, u + 0.08, floor + 0.942, 0.05);
+      break;
+    }
+  }
+
+  for (const { lot, x, z, floor } of ctx.services.deliveryDoors) {
+    const f = ctx.L.lotFrame(lot);
+    const B = Frame.at(gb, f.x, f.y, f.z, f.rotY).sub(0, floor, z, Math.PI);
+    const D = B.sub(-x, 0, 0);
+    const general = lot.kind === 'general';
+    const r = ctx.rng('delivery-' + lot.id);
+    const accent = general ? '#287f7c' : '#9d4841';
+    const y = (x, z) => H.gy(B, x, z) + 0.02;
+    // Steel/timber transom, splayed brackets, rolled edge and a shaded porch lamp.
+    for (const s of [-1, 1]) {
+      D.box(M.plain, trim, 0.082, 2.03, 0.115, s * 0.48, 0.96, 0.052);
+      D.beam(M.plain, trim, [s * 0.58, 1.83, 0.02], [s * 0.58, 2.22, 0.65], 0.045, 0.054);
+    }
+    D.box(M.plain, trim, 1.06, 0.103, 0.12, 0, 1.94, 0.052);
+    D.box(M.plain, '#cbb9a6', 1.12, 0.3, 0.36, 0, -0.152, 0.175);
+    D.box(M.plain, accent, 1.74, 0.085, 1.02, 0, 2.245, 0.48, { rx: 0.135 });
+    D.box(M.plain, trim, 1.77, 0.095, 0.065, 0, 2.17, 0.98);
+    D.box(M.plain, brass, 1.78, 0.023, 0.07, 0, 2.21, 0.98);
+    D.box(M.plain, trim, 0.58, 0.12, 0.22, 0, 2.19, 0.18);
+    D.box(M.lamp, '#ffe2aa', 0.5, 0.07, 0.17, 0, 2.108, 0.18);
+    ctx.services.doorLamps.push({ lamp: D.w(0, 2.108, 0.047).toArray(), floor: D.origin.y,
+      normal: [Math.sin(D.ry), 0, Math.cos(D.ry)], tangent: [Math.cos(D.ry), 0, -Math.sin(D.ry)],
+      slabDepth: 0.30, slabSide: [-0.55, 0.55] });
+    D.box(M.plain, '#374651', 0.73, 0.55, 0.05, 0, 1.44, 0.069);
+    label(D, 'int_frost', 0.67, 0.49, 0, 1.44, 0.094);
+    for (let i = -2; i <= 2; i++) D.box(M.plain, trim, 0.019, 0.51, 0.03, i * 0.117, 1.44, 0.109);
+    D.box(M.plain, brass, 0.12, 0.035, 0.1, 0.315, 0.95, 0.093);
+    label(D, general ? 'addr2' : 'addr1', 0.32, 0.14, -0.77, 1.59, 0.014);
+    contact(B, -x, 0.19, 1.3, 0.55, 0.02);
+
+    const sign = general ? -1 : 1;
+    const unit = sign * 2.91;
+    P.acUnit(B, unit, y(unit, 0.25), 0.25, 3.22);
+    P.elecMeter(B, general ? -2.42 : 0.94, 1.53);
+    H.col(B, unit, 0.25, 0.83, 0.33, 0, -0.3, 0.65);
+    contact(B, unit, 0.24, 1.08, 0.65, 0.02);
+    const gx = general ? -1.88 : 1.53;
+    garden(B.sub(gx, y(gx, 0.24), 0), r, 1.03, general);
+    contact(B, gx, 0.2, 1.33, 0.61, 0.02);
+
+    const center = general ? 0.22 : -0.18;
+    const R = B.sub(center, y(center, 0.34), 0);
+    const width = general ? 2.38 : 1.46;
+    for (const s of [-1, 1]) {
+      for (const depth of [0.095, 0.581]) R.boxB(M.plain, trim, 0.054, 1.72, 0.056, s * (width / 2 - 0.055), -0.025, depth);
+      R.beam(M.plain, '#647578', [s * (width / 2 - 0.055), 1.62, 0.1], [s * (width / 2 - 0.055), 2.28, 0.04], 0.052, 0.052);
+    }
+    R.box(M.plain, accent, width + 0.4, 0.084, 0.99, 0, 2.28, 0.47, { rx: 0.18 });
+    R.box(M.plain, '#f3e1b9', width + 0.41, 0.069, 0.054, 0, 2.19, 0.955);
+    R.box(M.plain, trim, width, 0.36, 0.06, 0, 1.906, 0.586);
+    print(R, general ? 2 : 3, width - 0.06, 0.325, 0, 1.906, 0.622);
+    for (const s of [-1, 1]) R.beam(M.plain, trim, [s * (width / 2 - 0.055), 1.59, 0.58],
+      [s * (width / 2 - 0.055), 2.17, 0.58], 0.054, 0.054);
+    for (let i = 0; i < 3; i++) {
+      const h = 0.12 + i * 0.49;
+      R.box(M.plain, wood, width, 0.06, 0.62, 0, h, 0.339);
+      const count = general ? 4 : 2;
+      for (let j = 0; j < count; j++) {
+        const cx = (j - count / 2 + 0.5) * (width - 0.21) / count;
+        if (i === 2 && j === 0) { P.pot(R, cx, h + 0.03, 0.31, r); continue; }
+        const colour = [brass, '#568898', '#c25e45', '#789c87'][i + (j % 2)];
+        const b = R.sub(cx, h + 0.03, 0.33 + r() * 0.07, r() * 0.115 - 0.055);
+        if ((i + j) % 3 === 0) {
+          b.boxB(M.atlas, '#ffffff', 0.48, 0.34, 0.42, 0, 0, 0, { uv: { rect: A.rects.cardboard, white: A.white } });
+        } else {
+          b.boxB(M.plain, colour, 0.47, 0.24, 0.41, 0, 0, 0);
+          b.box(M.plain, colour, 0.5, 0.035, 0.43, 0, 0.222, 0);
+          b.box(M.plain, trim, 0.14, 0.034, 0.012, 0, 0.171, 0.205);
+          label(b, 'milk', 0.15, 0.1, 0, 0.081, 0.206);
+          for (const dx of [-0.16, -0.053, 0.053, 0.16]) b.cyl(M.plain, '#f4e9ce', 0.037, 0.083, dx, 0.28, 0.04, { seg: 6, rTop: 0.024 });
+        }
+      }
+    }
+    H.col(R, 0, 0.34, width, 0.64, 0, -0.05, 1.86);
+    contact(B, center, 0.32, width + 0.18, 0.94, 0.02);
+  }
+  const meshes = gb.flush(group, 'lane-fittings');
+  meshes.find(m => m.material === shadow).geometry.setAttribute('color', new THREE.Float32BufferAttribute(shadowColours, 4));
+  return { gardens: drives.length, doors: ctx.services.deliveryDoors.length, triangles: gb.tris, meshes: meshes.length };
+}

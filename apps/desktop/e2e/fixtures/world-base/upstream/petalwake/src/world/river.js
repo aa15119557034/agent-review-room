@@ -45,13 +45,31 @@ export class River {
     }
 
     // ---- ribbon
-    const AC = 5;
+    // The carved valley widens at bends. Trace each bank independently
+    // until the water meets land, then tuck the outer edge into the bed.
+    const AC = 11;
+    const bankWidth = (r, side) => {
+      const w = r.hw * 1.12;
+      let best = w, clearance = Infinity;
+      for (let step = 0; step <= 10; ++step) {
+        const width = w * (1 + step * 0.10);
+        const depth = r.y - terrain.heightAt(r.x - r.tz * width * side, r.z + r.tx * width * side);
+        if (depth < clearance) { clearance = depth; best = width; }
+        if (depth < -0.08) break;
+      }
+      return best;
+    };
     const pos = new Float32Array(n * AC * 3), flow = new Float32Array(n * AC * 4), dir = new Float32Array(n * AC * 2);
     for (let i = 0; i < n; i++) {
-      const r = R[i], w = r.hw * 1.12;
+      const r = R[i], left = bankWidth(r, -1), right = bankWidth(r, 1);
       for (let j = 0; j < AC; j++) {
         const u = (j / (AC - 1)) * 2 - 1, k = i * AC + j;
-        pos[k * 3] = r.x - r.tz * u * w; pos[k * 3 + 1] = r.y; pos[k * 3 + 2] = r.z + r.tx * u * w;
+        const w = u < 0 ? left : right;
+        const x = r.x - r.tz * u * w, z = r.z + r.tx * u * w;
+        const edge = j === 0 || j === AC - 1;
+        pos[k * 3] = x;
+        pos[k * 3 + 1] = edge ? Math.min(r.y, terrain.heightAt(x, z) - 0.08) : r.y;
+        pos[k * 3 + 2] = z;
         flow[k * 4] = u; flow[k * 4 + 1] = r.s; flow[k * 4 + 2] = r.slope; flow[k * 4 + 3] = w;
         dir[k * 2] = r.tx; dir[k * 2 + 1] = r.tz;
       }
@@ -70,6 +88,8 @@ export class River {
     const uniforms = {
       ...shared(...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uLightTex', 'uWorld', 'uNoiseTex', 'uWakeTex', 'uWake', 'uShadowTex', 'uShadowMat', 'uShadowOn'),
       uRipple: { value: ripple },
+      uBrink: { value: R[n - 1].s },
+      uRiverExposure: { value: 1 },
       uCloudTex: sky.cloudTex,
       uCloudOn: sky.cloudOn,
     };
@@ -95,20 +115,39 @@ export class River {
       base: new THREE.Vector3(top.x + last.tx * V0 * T, Math.max(top.y - 0.5 * G * T * T, 0), top.z + last.tz * V0 * T),
       height: 0.5 * G * T * T,
     };
-    const FR = 56, FA = 7, layers = 3;
-    const fpos = [], fa = [], fidx = [];
-    for (let L = 0; L < layers; L++) {
-      const off = (L - 1) * 0.9, wk = L === 1 ? 1.0 : 0.72, base0 = fpos.length / 3;
+    // Keep base as the surveyed bank anchor. The fast channels clear that
+    // gravel lip and enter the deeper pool four metres downstream.
+    const impact = this.fall.impact = new THREE.Vector3(
+      this.fall.base.x + last.tx * 4, 0, this.fall.base.z + last.tz * 4);
+    // Channels meet at the exact edge of the river grid. Each has its own
+    // launch velocity, lateral spread and bowed section down to the pool.
+    // [bank limits, landing centre, half-width, throw relative to impact]
+    const jets = [
+      [-1, -0.70, -9.1, 1.1, -0.5],
+      [-0.70, -0.23, -5.5, 2.45, 0.85],
+      [-0.23, 0.40, -0.7, 3.6, -0.65],
+      [0.40, 0.82, 4.7, 2.2, 1.1],
+      [0.82, 1, 8.1, 0.92, -1.25],
+    ];
+    const FR = 64, FA = 15;
+    const fpos = [], fa = [], fidx = [], banks = [];
+    const flight = Math.sqrt(2 * (last.y + 1.15) / G);
+    const reach = Math.hypot(impact.x - last.x, impact.z - last.z);
+    for (const [L, [left, right, center, width, offset]] of jets.entries()) {
+      const base0 = fpos.length / 3;
       for (let i = 0; i <= FR; i++) {
-        const t = Math.pow(i / FR, 0.8) * T;
-        const cx = top.x + last.tx * (V0 * t + off), cz = top.z + last.tz * (V0 * t + off), cy = top.y - 0.5 * G * t * t;
-        const w = Math.max(last.hw, 4.2) * wk * (1.0 + 1.1 * (t / T));
+        const k = i / FR, t = k * flight;
         for (let j = 0; j < FA; j++) {
           const u = (j / (FA - 1)) * 2 - 1;
-          // the sheet bows outward a little in the middle
-          const bow = (1 - u * u) * 0.6 * (t / T);
-          fpos.push(cx - last.tz * u * w + last.tx * bow, cy, cz + last.tx * u * w + last.tz * bow);
-          fa.push(u, t, t / T, L * 7.31);
+          const bank = (left + (right - left) * j / (FA - 1)) * last.hw * 1.12;
+          const spread = center + u * width;
+          const lane = bank + (spread - bank) * k;
+          const fold = 0.96 - u * u + 0.15 * Math.sin(8 * u + L);
+          const distance = k * (reach + offset + width * fold * 0.49);
+          fpos.push(last.x + last.tx * distance - last.tz * lane,
+            last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
+          fa.push(u, t, k, L);
+          banks.push(bank);
         }
       }
       for (let i = 0; i < FR; i++) for (let j = 0; j < FA - 1; j++) {
@@ -119,9 +158,11 @@ export class River {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(fpos), 3));
     fg.setAttribute('aFall', new THREE.BufferAttribute(new Float32Array(fa), 4));
+    fg.setAttribute('aBank', new THREE.Float32BufferAttribute(banks, 1));
     fg.setIndex(fidx);
     this.fallMat = new THREE.ShaderMaterial({
-      uniforms: { ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uLightTex', 'uWorld') },
+      uniforms: { ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uLightTex', 'uWorld'),
+        uFlowDir: { value: this.fall.dir }, uFallExposure: { value: 1 } },
       vertexShader: FALL_VERT, fragmentShader: FALL_FRAG, side: THREE.DoubleSide, alphaToCoverage: true,
     });
     this.fallMesh = new THREE.Mesh(fg, this.fallMat);
@@ -171,14 +212,15 @@ export class River {
     const spawn = (i, rate) => { this.acc[i] += rate * dt; const n = this.acc[i] | 0; this.acc[i] -= n; return n; };
     for (let i = spawn(0, 22); i > 0; i--) {
       const a = Math.random() * 6.283, r = Math.random() * f.hw * 1.6;
-      sprites.spawn(f.base.x + Math.cos(a) * r, f.base.y + rnd(0.5, 4), f.base.z + Math.sin(a) * r,
+      sprites.spawn(f.impact.x + Math.cos(a) * r, f.impact.y + rnd(0.5, 4), f.impact.z + Math.sin(a) * r,
         Math.cos(a) * rnd(1, 5) + f.dir.x * 2, rnd(1.5, 6), Math.sin(a) * rnd(1, 5) + f.dir.y * 2, {
           type: SPR_PUFF, r: 0.82 * sun[0], g: 0.88 * sun[1], b: 0.94 * sun[2], alpha: rnd(0.07, 0.16), size: rnd(4, 8), grow: rnd(14, 24), life: rnd(4, 8), drag: 0.9, grav: -0.25, add: 0.15,
         });
     }
     for (let i = spawn(1, 16); i > 0; i--) {
       const t = rnd(0.35, 1) * f.T, u = rnd(-1, 1);
-      const x = f.top.x + f.dir.x * 5 * t - f.dir.y * u * f.hw, z = f.top.z + f.dir.y * 5 * t + f.dir.x * u * f.hw, y = f.top.y - 4.9 * t * t;
+      const travel = (f.T * 5 + 4) * t / f.T;
+      const x = f.top.x + f.dir.x * travel - f.dir.y * u * f.hw, z = f.top.z + f.dir.y * travel + f.dir.x * u * f.hw, y = f.top.y - 4.9 * t * t;
       sprites.spawn(x, y, z, f.dir.x * 4 + rnd(-1.5, 1.5), -9.8 * t * 0.35, f.dir.y * 4 + rnd(-1.5, 1.5), {
         type: SPR_PUFF, r: 0.85 * sun[0], g: 0.90 * sun[1], b: 0.95 * sun[2], alpha: rnd(0.08, 0.18), size: rnd(1.5, 3.5), grow: rnd(6, 11), life: rnd(2, 4), drag: 1.2, grav: 1.5, add: 0.15,
       });
@@ -214,6 +256,8 @@ varying vec4 vFlow;
 varying vec2 vDir;
 uniform float uTime;
 uniform sampler2D uRipple;
+uniform float uBrink;
+uniform float uRiverExposure;
 uniform sampler2D uWakeTex;
 uniform vec4 uWake;
 ${NOISE}
@@ -233,8 +277,10 @@ void main(){
   float u = vFlow.x, s = vFlow.y, slope = vFlow.z, w = vFlow.w;
   vec3 V = normalize(uCamPos - P);
   // the current is quicker mid-stream and on the steeps
-  float speed = (1.3 + 9.0 * slope) * (1.0 - 0.45 * u * u);
-  vec2 f = vec2(u * w, s);
+  // Advect a shared phase. Multiplying elapsed time by the local slope
+  // makes ripples shear into subpixel lines after a long session.
+  float speed = 2.2;
+  vec2 f = vec2(u * w, s - abs(u) * 0.41 + 0.16 * sin(0.64 * s + u * 4.3));
   vec4 r1 = texture(uRipple, f / vec2(6.0, 11.0) + vec2(0.0, -uTime * speed / 11.0));
   vec4 r2 = texture(uRipple, f / vec2(2.6, 4.6) + vec2(0.37, -uTime * speed * 1.3 / 4.6));
   vec2 rip = (r1.xy - 0.5) * 0.7 + (r2.xy - 0.5) * 0.5;
@@ -244,12 +290,19 @@ void main(){
 
   vec4 light = texture(uLightTex, worldUV(P.xz));
   float sun = light.r * cloudShadow(P.xz, uTime) * riderShadow(P);
-  // stony bed seen through clear, slightly peaty water
-  vec4 nz = ntex((P.xz + N.xz * 0.6) * 3.0);
-  vec3 bedCol = mix(vec3(0.26, 0.22, 0.14), vec3(0.52, 0.48, 0.38), nz.r) * (0.6 + 0.6 * nz.g);
-  vec3 absorb = exp(-max(depth, 0.0) * vec3(1.5, 0.62, 0.80));
-  vec3 lightIn = uSunColor * 0.32 * (0.2 + 0.8 * sun) + uAmbSky * 0.55;
-  vec3 body = bedCol * absorb * lightIn + vec3(0.016, 0.115, 0.095) * (1.0 - absorb.g) * lightIn;
+  // A sunlit gravel bed grades into jade riffles and blue sheltered runs.
+  vec4 nz = ntex((P.xz + N.xz * 0.6) * 8.0);
+  vec3 bedCol = mix(vec3(0.17, 0.21, 0.18), vec3(0.46, 0.43, 0.29), smoothstep(0.31, 0.66, nz.r));
+  vec3 lightIn = uSunColor * (0.06 + 0.27 * sun) + uAmbSky * 0.62;
+  float run = smoothstep(0.25, 0.85, depth + (nz.b - 0.5) * 0.46);
+  vec3 current = mix(vec3(0.047, 0.36, 0.30), vec3(0.017, 0.17, 0.24), run);
+  float caustic = 1.0 - smoothstep(0.02, 0.14, abs(r1.z - r2.w));
+  vec3 body = mix(bedCol, current, 1.0 - exp(-depth * 6.0)) * lightIn;
+  vec2 bedUV = P.xz + N.xz * 0.42;
+  vec2 pebbles = ntex(bedUV * 54.0).ga;
+  float pebble = smoothstep(0.32, 0.68, pebbles.x) * smoothstep(0.28, 0.56, pebbles.y);
+  body *= 0.91 + 0.31 * pebble;
+  body += current * lightIn * (0.23 * caustic * (1.0 - smoothstep(21.0, 82.0, camD)));
   float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
   vec3 sky = skyBase(R);
@@ -266,12 +319,16 @@ void main(){
   vec3 col = mix(body, sky, F * mix(1.0, 0.85, farK)) + uSunColor * spec * 0.35 * (1.0 - farK);
 
   // white water: riffles on the steeps, a seam along each bank, the churn of our own wake
-  float streak = ntex(vec2(f.x * 2.2, f.y * 0.45 - uTime * speed * 0.45)).b * 0.6 + ntex(vec2(f.x * 5.0, f.y * 1.3 - uTime * speed * 1.3) + 0.4).a * 0.4;
+  float streak = ntex(vec2(f.x * 32.0, (f.y - uTime * speed) * 12.0)).b * 0.62
+               + ntex(vec2(f.x * 70.0, (f.y - uTime * 2.9) * 29.0)).a * 0.38;
   float rapids = smoothstep(0.06, 0.34, slope);
-  float foam = smoothstep(0.78 - 0.62 * rapids, 0.92 - 0.50 * rapids, streak);
-  // a broken seam of froth where the current drags along the banks
-  float bank = smoothstep(0.16, 0.02, depth) * smoothstep(0.52, 0.74, streak + 0.5 * rapids) * step(camD, 110.0);
-  foam = max(foam, bank * 0.7);
+  float foam = smoothstep(0.78 - 0.17 * rapids, 0.87 - 0.17 * rapids, streak) * 0.91;
+  float bank = (1.0 - smoothstep(0.009, 0.114, depth)) * smoothstep(0.51, 0.71, streak + 0.073 * rapids);
+  foam = max(foam, bank * 0.56 * (1.0 - smoothstep(74.0, 136.0, camD)));
+  float brink = smoothstep(uBrink - 6.4, uBrink, s);
+  foam = max(foam, brink * smoothstep(0.43, 0.64, streak));
+  vec3 brinkGlass = vec3(0.069, 0.33, 0.39) * (uSunColor * (0.06 + 0.20 * sun) + uAmbSky * 0.80);
+  col = mix(col, brinkGlass, 0.92 * brink);
   vec2 wuv = (P.xz - uWake.xy) * uWake.z + 0.5;
   if (wuv.x > 0.0 && wuv.x < 1.0 && wuv.y > 0.0 && wuv.y < 1.0){
     vec4 wk = texture(uWakeTex, wuv);
@@ -280,8 +337,10 @@ void main(){
     float cut = 0.24 + 0.62 * sqrt(ageN);
     foam = max(foam, smoothstep(cut, cut + 0.16, streak) * (1.0 - smoothstep(0.80, 1.0, ageN)) * step(0.003, wk.a));
   }
-  vec3 foamCol = vec3(0.92, 0.95, 0.97) * (uSunColor * 0.30 * (0.25 + 0.75 * sun) + uAmbSky * 0.62);
+  vec3 foamCol = vec3(0.67, 0.81, 0.86) * (uSunColor * 0.18 * (0.25 + 0.75 * sun) + uAmbSky * 0.68);
   col = mix(col, foamCol, saturate(foam));
+  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(vec3(luma), col, 0.68 + 0.32 * uRiverExposure) * uRiverExposure;
   col = applyAtmosphere(col, P);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -289,12 +348,24 @@ void main(){
 
 const FALL_VERT = /* glsl */`
 precision highp float;
-attribute vec4 aFall;   // across, fall time, fraction, layer seed
+attribute vec4 aFall;
+attribute float aBank;
 varying vec4 vFall;
 varying vec3 vWorld;
+uniform vec2 uFlowDir;
+uniform float uTime;
 void main(){
-  vFall = aFall; vWorld = position;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+  vFall = aFall;
+  float phase = (aFall.y - uTime) * 5.6 + aFall.w * 3.7;
+  vec2 swirl = vec2(sin(phase + 2.4 * aFall.x), cos(phase * 1.36 + aFall.x));
+  vWorld = position;
+  vWorld.xz += (swirl.x * uFlowDir + swirl.y * vec2(-uFlowDir.y, uFlowDir.x)) * (aFall.z * 0.34);
+  // The far river grid rises and narrows with terrain LOD. Match its lip.
+  float d = distance(position, cameraPosition);
+  float join = 1.0 - smoothstep(0.0, 0.35, aFall.z);
+  vWorld.y += clamp((d - 110.0) * 0.006, 0.0, 5.0) * join;
+  vWorld.xz -= vec2(-uFlowDir.y, uFlowDir.x) * aBank * 0.25 * smoothstep(110.0, 400.0, d) * join;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
 
@@ -304,28 +375,38 @@ varying vec4 vFall;
 varying vec3 vWorld;
 uniform float uTime;
 uniform sampler2D uLightTex;
+uniform float uFallExposure;
 uniform vec4 uWorld;
 ${NOISE}
 ${NOISE_TEX}
 ${ATMOSPHERE}
 void main(){
   float u = vFall.x, t = vFall.y, k = clamp(vFall.z, 0.0, 1.0), seed = vFall.w;
-  // patterns ride down with the water: a feature keeps its (fall time - now) coordinate
-  float a = (t - uTime) * 0.55;
-  float strands = ntex(vec2((u + seed) * 60.0, a * 256.0 * 0.11)).r * 0.55 + ntex(vec2((u + seed) * 150.0 + 9.0, a * 256.0 * 0.23)).g * 0.45;
-  float clumps = ntex(vec2((u + seed) * 20.0 + 3.0, a * 256.0 * 0.05)).b;
-  // a glassy lip that tears into strands, then into veils
-  float body = mix(1.0, 0.74, smoothstep(0.05, 0.7, k));
-  float cut = mix(-0.05, 0.42, smoothstep(0.0, 0.85, k)) - (clumps - 0.5) * 0.35;
-  float alpha = smoothstep(cut, cut + 0.22, strands) * body + (1.0 - smoothstep(0.0, 0.06, k)) * 0.9;
-  alpha *= pow(max(1.0 - u * u, 0.0), mix(0.35, 0.9, k));
-  alpha *= 1.0 - smoothstep(0.90, 1.0, k) * 0.6;
-  if (alpha < 0.02) discard;
+  // Time of flight keeps streaks attached to accelerating parcels of water.
+  float travel = t - uTime;
+  vec2 uv = vec2(u * 38.0 + seed * 88.0, travel * 128.0);
+  float mass = ntex(uv).g;
+  float thread = ntex(uv * vec2(3.4, 1.9) + mass * 5.0).a;
+  float spray = ntex(uv * vec2(7.2, 3.3)).b;
+  float flow = mass * 0.54 + thread * 0.33 + spray * 0.13;
+  float torn = smoothstep(0.04, 0.65, k);
+  float edge = abs(u) + torn * (0.09 + 0.8 * (0.48 - flow));
+  float alpha = 1.0 - smoothstep(0.87, 1.01, edge);
+  alpha = mix(1.0, alpha, smoothstep(0.015, 0.18, k));
+  if (alpha < 0.04) discard;
   float sun = texture(uLightTex, vWorld.xz * uWorld.y + 0.5).r;
-  vec3 white = vec3(0.90, 0.94, 0.98) * (uSunColor * 0.30 * (0.3 + 0.7 * sun) + uAmbSky * 0.70);
-  vec3 glass = vec3(0.30, 0.55, 0.52) * (uSunColor * 0.2 * sun + uAmbSky * 0.6);
-  vec3 col = mix(glass, white, smoothstep(0.0, 0.10, k) * (0.6 + 0.4 * strands));
-  col = applyAtmosphere(col, vWorld);
+  vec3 light = uSunColor * (0.08 + 0.19 * sun) + uAmbSky * 0.67;
+  float crest = smoothstep(0.52, 0.59, flow + abs(u) * 0.065 + torn * 0.032);
+  float glint = smoothstep(0.62, 0.68, thread + 0.12 * spray);
+  vec3 core = mix(vec3(0.04, 0.23, 0.32), vec3(0.095, 0.40, 0.48), smoothstep(0.34, 0.52, flow));
+  vec3 veil = mix(core, vec3(0.19, 0.51, 0.57), crest);
+  float white = smoothstep(0.60, 0.71, flow + 0.094 * glint + 0.065 * edge + 0.16 * smoothstep(0.965, 1.0, k));
+  vec3 col = mix(veil, vec3(0.60, 0.79, 0.86), white) * light;
+  float lip = 1.0 - smoothstep(0.0, 0.11, k);
+  col = mix(col, vec3(0.069, 0.33, 0.39) * light, lip * (1.0 - 0.55 * white));
+  col += uAmbSky * vec3(0.019, 0.11, 0.10) * (1.0 - white);
+  col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 0.66 + 0.34 * uFallExposure);
+  col = applyAtmosphere(col * uFallExposure, vWorld);
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
 }
 `;

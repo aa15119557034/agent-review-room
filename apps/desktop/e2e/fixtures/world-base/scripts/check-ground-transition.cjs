@@ -113,7 +113,7 @@ async function main() {
     // module-private; extracting this pinned section avoids loading browser apps.
     const source = fs.readFileSync(path.join(root, 'src/island.js'), 'utf8');
     const constants = source.slice(source.indexOf('const stationRect ='), source.indexOf('async function json('));
-    const mask = source.slice(source.indexOf('function clearStationVegetation('), source.indexOf('async function loadProps('));
+    const mask = source.slice(source.indexOf('function clearStationVegetation('), source.indexOf('export function clearVegetationAreas('));
     assert.ok(constants && mask.includes('terrain.splatTex = texture'));
     const S = 1024, pixels = new Uint8Array(S * S * 4);
     for (let i = 0; i < pixels.length; i += 4) pixels.set([200, 77, 123, 220], i);

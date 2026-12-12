@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeAerial, patchAerial, hash32, rngFrom } from './block-common.js';
 import { toonEnabled } from './toon.js';
+import { leafFans, leafWash } from './crown-sprays.js';
 import * as layout from '../upstream/sakuragaoka/src/world/layout.js';
 
 // X-51 street props + vegetation (2026-11-21): the pieces both island-wide scatter passes share (street-props.js, vegetation-scatter.js).
@@ -67,6 +68,9 @@ export async function loadModel(url, spec = {}, id = url, warnings = []) {
     if (spec.toonCrown && !card) {
       const crown = new Uint8Array(n).fill(o.userData.stationCrown === true ? 1 : 0);
       g.setAttribute('stationCrown', new THREE.BufferAttribute(crown, 1));
+      if (spec.leafFans && o.userData.stationCrown === true) {
+        parts.push(leafFans(g, rngFrom(hash32(n, id.charCodeAt(id.length - 2)))));
+      }
     }
     if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i));
     if (spec.window && m.name === spec.window) {
@@ -126,33 +130,43 @@ export function makeMaterial({ gradientMap, aerial, name, map = null, alphaTest 
   return m;
 }
 
+let crownWash;
 /** Paint the three big values from the crown normals. Keep bark in the common lighting
  * and let the existing aerial fog run after the crown colors have been chosen. */
 function applyCrownColors(shader, kind) {
   const [shade, side, top] = kind === 'cherry'
     ? ['#986481', '#cf8fb3', '#f0b9ce']
-    : ['#326960', '#527f5b', '#7d9d63'];
+    : ['#285b52', '#4f8059', '#89ac62'];
+  crownWash ??= leafWash(rngFrom(751));
+  shader.uniforms.uLeafWash = { value: crownWash };
   shader.uniforms.uCrownShade = { value: new THREE.Color(shade) };
   shader.uniforms.uCrownSide = { value: new THREE.Color(side) };
   shader.uniforms.uCrownTop = { value: new THREE.Color(top) };
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float stationCrown;\nvarying float vStationCrown;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStationCrown = stationCrown;');
+    .replace('#include <common>', '#include <common>\nattribute float stationCrown;\nvarying float vStationCrown;\nvarying vec3 vLeafCoord;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vStationCrown = stationCrown;
+      vec3 anchor = instanceMatrix[3].xyz;
+      vLeafCoord = vec3(position.xz + position.y * vec2(0.51, -0.79) + anchor.xz,
+        fract(dot(anchor.xz, vec2(0.376, 0.721))) - 0.5);`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vStationCrown;\n'
-      + 'uniform vec3 uCrownShade, uCrownSide, uCrownTop;')
+      + 'varying vec3 vLeafCoord; uniform sampler2D uLeafWash; uniform vec3 uCrownShade, uCrownSide, uCrownTop;')
     .replace('#include <opaque_fragment>', `
       vec3 crownUp = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
 #if NUM_DIR_LIGHTS > 0
       crownUp = normalize( crownUp + directionalLights[ 0 ].direction * 0.42 );
 #endif
-      float crownLight = dot( normal, crownUp );
+      float wash = texture2D(uLeafWash, vLeafCoord.xy * 0.19).r - 0.45;
+      float marks = texture2D(uLeafWash, vLeafCoord.yx * 0.55).r - 0.45;
+      float crownLight = dot( normal, crownUp ) + 0.33 * wash + 0.18 * marks;
       float edge = clamp( fwidth( crownLight ) * 0.65, 0.012, 0.045 );
       float side = smoothstep( -0.18 - edge, -0.18 + edge, crownLight );
       float top = smoothstep( 0.35 - edge, 0.35 + edge, crownLight );
       vec3 crown = mix( mix( uCrownShade, uCrownSide, side ), uCrownTop, top );
       float leafValue = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-      crown *= mix( 0.93, 1.07, smoothstep( 0.06, 0.38, leafValue ) );
+      crown *= mix( 0.89, 1.10, smoothstep( 0.06, 0.38, leafValue ) );
+      crown *= (1.0 + 0.33 * wash + 0.22 * marks) * (1.0 + vLeafCoord.z * vec3(0.44, 0.20, -0.13));
       outgoingLight = mix( outgoingLight, crown, vStationCrown * uTbK );
       #include <opaque_fragment>
     `);

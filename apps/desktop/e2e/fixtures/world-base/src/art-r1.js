@@ -92,40 +92,52 @@ export function addArtR1Station({ ctx }) {
   {
     const S = C.space('W1'), k = S.k, FY = 0.30;
     const stock = createStock(ctx, 'w1-display');
-    // Cold-grey chest freezer on the landing, left of the door (lid is glass over ice-cream packs).
-    const fx = -1.48, fz = -2.22, body = M.t('#cfd5da', { paint: 0.03 }), teal = M.t('#12a899', { paint: 0.03 });
-    k.box(1.1, 0.56, 0.62, body, [fx, FY + 0.28, fz]);
-    k.box(1.12, 0.1, 0.02, teal, [fx, FY + 0.36, fz + 0.318]);
-    k.box(1.14, 0.05, 0.66, M.t('#8f989f'), [fx, FY + 0.585, fz]);
+    // The street side of the rail leaves the full ramp and landing open.
+    const fx = -2.08, fz = -1.01, base = S.gy(fx, fz) + 0.018;
+    const body = M.t('#cfd5da', { paint: 0.03 }), teal = M.t('#12a899', { paint: 0.03 });
+    k.box(1.1, 0.68, 0.62, body, [fx, base + 0.33, fz]);
+    k.box(1.12, 0.07, 0.02, teal, [fx, base + 0.58, fz + 0.318]);
+    k.box(1.14, 0.11, 0.065, M.t('#8f989f'), [fx, base + 0.72, fz - 0.287]);
     for (const dx of [-0.27, 0.27]) {
-      const lid = k.box(0.5, 0.02, 0.5, ctx.mat.glass({ opacity: 0.12, tint: '#b8d8ea', streaks: false }), [fx + dx, FY + 0.602, fz], [0, 0, 0]);
+      const lid = k.box(0.5, 0.02, 0.5, ctx.mat.glass({ opacity: 0.12, tint: '#b8d8ea', streaks: false }), [fx + dx, base + 0.758, fz], [0, 0, 0]);
       lid.castShadow = false; lid.receiveShadow = false; ctx.noOutline(lid);
     }
-    k.box(1.08, 0.02, 0.58, M.t('#e6eef2'), [fx, FY + 0.52, fz]);
+    k.box(1.08, 0.02, 0.58, M.t('#e6eef2'), [fx, base + 0.679, fz]);
     const packs = ['#ffd24a', '#ff6f91', '#52c7e8', '#8bd24f', '#ffffff', '#ff9a3c', '#b58cf0'];
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) stock.box(fx - 0.48 + i * 0.12, FY + 0.53, fz - 0.21 + j * 0.14, 0.1, 0.04, 0.12, packs[(i * 3 + j * 5) % packs.length], (rng() - 0.5) * 0.2);
-    note('freezer', 6 * 12 + 24);
-    // Beverage crates stacked beside the door.
-    crateTower(S, stock, -0.56, FY, -2.26, 0.08, ['#2f78c4', '#e7c14f', '#2f78c4'], ['#ffffff', '#ffb347', '#7bd389', '#ff8fb1', '#7ec8ff']);
-    crateTower(S, stock, -0.12, FY, -2.40, -0.05, ['#e7c14f', '#2f78c4'], ['#f4f1e8', '#ff8fb1', '#ffb347']);
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) stock.box(fx - 0.48 + i * 0.12, base + 0.689, fz - 0.18 + j * 0.12, 0.1, 0.04, 0.105, packs[(i * 3 + j * 5) % packs.length], (rng() - 0.5) * 0.2);
+    note('freezer', 6 * 12);
+    S.box(fx, fz, 1.14, 0.66, base, base + 0.78);
+    S.box(-0.89, -1.08, 1.09, 0.56, base, base + 1.14);
+    crateTower(S, stock, -1.16, S.gy(-1.16, -1.06) + 0.016, -1.06, 0.045, ['#307c92', '#e7b14f', '#52959c'], ['#ffffff', '#ffb347', '#a8d385']);
+    crateTower(S, stock, -0.62, S.gy(-0.62, -1.13) + 0.016, -1.13, -0.05, ['#c77646', '#52959c'], ['#f4f1e8', '#ff8fb1', '#ffb347']);
     // Open metal display rack on the pavement to the right of the entrance.
     {
       const rx = 3.2, rz = -2.32, ry = gh(S, rx, rz) + 0.02, grey = M.t('#9aa2a8', { paint: 0.03 });
+      ctx.services.outsideDisplay = { frame: S.f, fx, fz, base, rx, ry, rz };
       for (const sx of [-0.46, 0.46]) for (const sz of [-0.17, 0.17]) k.box(0.035, 1.3, 0.035, grey, [rx + sx, ry + 0.65, rz + sz]);
-      const colours = ['#ff7a59', '#ffd24a', '#47b8e0', '#ee5f93', '#8bd24f', '#ffffff', '#7a6df2', '#ff9a3c', '#3fcfb4'];
+      S.box(rx, rz, 1.02, 0.44, ry, ry + 1.45);
+      C.G.setShop('W1-outside', 0.18);
+      const rows = [['pbox', 7, 0.104, 0.195, 0.145], ['pet', 9, 0.078, 0.242, 0.078],
+        ['bag', 6, 0.12, 0.198, 0.077], ['pet', 8, 0.084, 0.271, 0.084]];
       for (let t = 0; t < 4; t++) {
         const sy = ry + 0.12 + t * 0.34;
         k.box(1.0, 0.02, 0.42, grey, [rx, sy, rz]);
-        for (let i = 0; i < 9; i++) {
-          const c = colours[(i * 2 + t * 3) % colours.length];
-          if (t % 2) stock.bottle(rx - 0.42 + i * 0.105, sy + 0.01, rz - 0.1 + (i % 2) * 0.16, 0.075, 0.27, c);
-          else stock.box(rx - 0.44 + i * 0.11, sy + 0.01, rz + 0.02, 0.095, 0.2 + (i % 3) * 0.03, 0.3, c, (rng() - 0.5) * 0.1);
+        const [kind, count, w, h, d] = rows[t];
+        for (let i = 0; i < count; i++) for (let j = 0; j < 2; j++) {
+          if (!j && (t + i * 3) % 11 === 1) continue;
+          const x = rx + 0.86 * ((i + 0.5) / count - 0.5), z = rz + 0.1 - j * (d + 0.018);
+          C.G.add(kind, S, [x, sy + 0.01, z], [w, h * (1 - (i % 3) * 0.025), d],
+            '#fff6ea', [0, 0.12 * (rng() - 0.5), 0], t * 3 + Math.floor(i / 3));
         }
       }
+      const goods = C.G.build('W1-outside');
+      stats.instancedMeshes += goods.length;
+      for (const b of goods) note(b.name, (b.geometry.index?.count ?? b.geometry.attributes.position.count) / 3 * b.count);
       k.box(1.04, 0.14, 0.03, M.t('#12a899'), [rx, ry + 1.38, rz + 0.2]);
       note('rack', 4 * 14 + 12 + 8 * 12);
     }
     // Chalk board and a sale flag on the landing edge.
+    S.box(2.42, -1.78, 0.46, 0.39, FY, FY + 0.8, 0.3);
     board(S, 2.42, FY, -1.78, 0.3, 0.46, 0.8, (g, w, h) => {
       g.fillStyle = '#1e3f43'; g.fillRect(0, 0, w, h);
       g.fillStyle = '#ffd24a'; g.fillRect(0, 0, w, h * 0.2);
@@ -154,7 +166,7 @@ export function addArtR1Station({ ctx }) {
         text(g, 'HIDAMARI MART', px(-4.0), h * 0.4, h * 0.2, '#e8fffb', px(-1.9) - px(-5.9), 900);
         text(g, '24時間営業', px(4.2), h * 0.36, h * 0.34, '#ffffff', px(5.9) - px(2.9), 900);
         text(g, 'OPEN 24H', px(4.2), h * 0.66, h * 0.17, '#ffd23f', px(5.5) - px(3.2), 900);
-      }, 'art-r1-w1-band-v1', 0.62);
+      }, 'art-r1-w1-band-v1', 0.36);
       const m = k.plane(W, H, band, [0, 3.62, -2.4]);
       m.castShadow = false; m.receiveShadow = false; m.userData.noBatch = true; ctx.noOutline(m);
       note('w1-sign-overlay', 2);

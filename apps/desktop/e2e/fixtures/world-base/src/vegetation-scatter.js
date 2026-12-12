@@ -4,6 +4,7 @@ import { addStationLawn } from './transition.js';
 import { SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, SWARD_EXPOSURE } from './island-ground.js';
 import { ATMOSPHERE, CLOUD_SHADOW, NOISE, TERRAIN_LOOKUP, VALUE_NOISE_2D } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
+import { SWARD_SHADOW, createSwardShadows } from './sward-shadows.js';
 
 // X-51 vegetation (2026-11-21): island-wide trees, bushes, hedges and grass tufts as InstancedMesh batches (one draw call per GLB, materials baked into
 // vertex colours, toon ramp + camera-distance fog from scatter-common.js). Models, sizes, origin offsets, radii, species weights and scale ranges live in
@@ -40,8 +41,6 @@ export const PARAMS = {
   hedge: { offset: 1.4, overlap: 0.92 },   // segment spacing = model length x overlap
   // World-space grass focuses include the extra meadow around (60, 110).
   grass: { cell: 4, p: 0.2, meadowBoost: 1.7, perTree: 2, cap: 30000, coverMin: 0.45, radius: [[280, 900, 450], [176, -1182, 150], [60, 110, 200]], flowerShare: 0.27,
-    // Station-local east lawn. The station clears its terrain cover and includes it in the walkable rectangle.
-    lawn: { x: [64, 91], z: [8, 126] },
     edge: { step: 1.7, p: 0.6, reach: [0.4, 2.6], reachFocus: 1.25, flower: 0.4, coverMin: 0.2 } },
   skipRoads: /:(mole|pier)$/,
 };
@@ -184,6 +183,56 @@ function plantShortSward(ctx, habitats, seed) {
   });
 }
 
+// The island's 3 m splat samples admit grass inside river bends. Use a local
+// 1 m planting mask so the painted ground itself stays continuous to the bank.
+function riverMask(rows) {
+  const bounds = new THREE.Box2();
+  for (const { x, z, hw } of rows) {
+    const r = hw * 1.12 + 3;
+    bounds.expandByPoint(new THREE.Vector2(x - r, z - r));
+    bounds.expandByPoint(new THREE.Vector2(x + r, z + r));
+  }
+  const { x: w, y: h } = bounds.getSize(new THREE.Vector2()).ceil();
+  const data = new Uint8Array(w * h);
+  for (const { x, z, hw } of rows) {
+    const cx = x - bounds.min.x - 0.5, cz = z - bounds.min.y - 0.5;
+    const radius = hw * 1.12 + 1.25;
+    for (let j = Math.ceil(cz - radius); j <= cz + radius; j++) {
+      for (let i = Math.ceil(cx - radius); i <= cx + radius; i++) {
+        if ((i - cx) ** 2 + (j - cz) ** 2 <= radius * radius) data[j * w + i] = 255;
+      }
+    }
+  }
+  const mask = new THREE.DataTexture(data, w, h, THREE.RedFormat);
+  mask.minFilter = mask.magFilter = THREE.LinearFilter;
+  mask.needsUpdate = true;
+  return { uBankMask: { value: mask }, uBankRect: { value: new THREE.Vector4(bounds.min.x, bounds.min.y, w, h) } };
+}
+
+// The authored clumps and the moving blades share the terrain palette,
+// slope lighting and cloud shapes, including the crest above the flower beds.
+const BLADE_PAINT = /* glsl */ `
+uniform mat4 uWbWorldToStation;
+uniform vec3 uBladeCool, uBladeWarm;
+uniform float uBladeExposure;
+${SWARD_SHADOW}
+${CLOUD_SHADOW}
+${SWARD_WARMTH}
+${SWARD_DAPPLE}
+vec3 swardPaint(vec3 P, float dist, float shadow, float gust, float t) {
+    vec2 localXZ = (uWbWorldToStation * vec4(P, 1.0)).xz;
+    float lod = mix(mix(0.72, 1.28, swardMeadow(P.xz)), 2.35, smoothstep(32.0, 430.0, dist));
+    float direct = dot(terrainN(P.xz, lod), uSunDir);
+    float sunlit = smoothstep(0.18, 0.70, shadow) * smoothstep(-0.13, 0.12, direct);
+${SWARD_PAINT_FIELD}
+${SWARD_EXPOSURE}
+    float cs = cloudShadow(P.xz, uTime);
+    vec3 ground = mix(uBladeCool, uBladeWarm, warmth) * light * mix(0.92, 1.0, cs) * uBladeExposure;
+    ground *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
+    vec3 tip = mix(vec3(1.09, 1.12, 1.18), vec3(1.24, 1.13, 1.04), sunlit * (1.0 - dappleShade));
+    return ground * mix(vec3(1.0), tip, t * (0.83 + 0.34 * gust));
+}`;
+
 function hillsideBladeMaterial(island) {
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uWorld', 'uHeightTex', 'uSplatTex', 'uLightTex']
     .map(name => [name, island.U[name]]));
@@ -208,35 +257,39 @@ void main(){
 varying vec3 vBladeWorld;
 varying float vBladeHeight;
 uniform float uTime;
-uniform mat4 uWbWorldToStation;
-uniform vec3 uBladeCool, uBladeWarm;
-uniform float uBladeExposure;
 ${NOISE}
 ${ATMOSPHERE}
-${CLOUD_SHADOW}
 ${TERRAIN_LOOKUP}
-${SWARD_WARMTH}
-${SWARD_DAPPLE}
+${BLADE_PAINT}
 void main(){
     vec3 P = vBladeWorld;
     float dist = distance(uCamPos, P);
-    vec2 localXZ = (uWbWorldToStation * vec4(P, 1.0)).xz;
-    float lod = mix(mix(0.72, 1.28, swardMeadow(P.xz)), 2.35, smoothstep(32.0, 430.0, dist));
-    float direct = dot(terrainN(P.xz, lod), uSunDir);
-    // The shoulder lies outside town and station shadow bounds. Use the island bake and the same cloud paint as its ground.
     float shadow = texture(uLightTex, worldUV(P.xz)).r;
-    float sunlit = smoothstep(0.18, 0.70, shadow) * smoothstep(-0.13, 0.12, direct);
-${SWARD_PAINT_FIELD}
-${SWARD_EXPOSURE}
-    float cs = cloudShadow(P.xz, uTime);
-    vec3 ground = mix(uBladeCool, uBladeWarm, warmth) * light * mix(0.92, 1.0, cs) * uBladeExposure;
-    ground *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     float tip = smoothstep(0.012, 0.17, vBladeHeight);
-    vec3 bladeTip = mix(vec3(1.07, 1.20, 1.18), vec3(1.24, 1.17, 0.93), sunlit * (1.0 - dappleShade));
-    vec3 colour = applyAtmosphere(ground * mix(vec3(1.0), bladeTip, tip), P);
+    vec3 colour = applyAtmosphere(swardPaint(P, dist, shadow, 0.5, tip), P);
     gl_FragColor = vec4(colour, 0.0);
 }`,
   });
+}
+
+// The original grass cards share the lawn's horizontal normals. Tone down
+// their warm direct band after toon quantisation, leaving flowers unaffected.
+function shadeStationTufts(station) {
+  for (const material of station.ctx.mat.cache.values()) {
+    if (material.name !== 'env-sway-tufts') continue;
+    const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
+    material.onBeforeCompile = function (shader, renderer) {
+      compile.call(this, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
+        #include <lights_fragment_end>
+        float tip = smoothstep(0.06, 0.90, vMapUv.y);
+        reflectedLight.directDiffuse *= mix(vec3(0.14, 0.25, 0.44), vec3(0.35, 0.53, 0.72), tip);
+        reflectedLight.indirectDiffuse *= mix(vec3(0.7, 0.86, 1.05), vec3(1.0), tip);
+      `);
+    };
+    material.customProgramCacheKey = () => key + '|sward-tufts';
+    material.needsUpdate = true;
+  }
 }
 
 function shortSwardMaterial(gradientMap, aerial, time) {
@@ -299,7 +352,10 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     const why = room(x, z, r * 0.7, { walk: T.walkMargin, bld: T.bldMargin, corr: T.corrMargin });
     if (why) { bump('tree-' + why.split(':')[0]); continue; }
     if (rd && rd.over < r + T.roadMargin) { bump('tree-road'); continue; }
-    const rec = { kind, x, y: h - 0.2, z, yaw: rng() * Math.PI * 2, sx: s, sy: s * (0.92 + rng() * 0.16), sz: s, r, ...tint(1, 0.3) };
+    // Vary the height of the broadleaf canopy without changing footprint,
+    // random sequence or the clearance of roadside trees.
+    const spread = sp === 'broadleaf' && !rd ? 0.27 : 0.08;
+    const rec = { kind, x, y: h - 0.2, z, yaw: rng() * Math.PI * 2, sx: s, sy: s * (1 + (rng() * 2 - 1) * spread), sz: s, r, ...tint(1, 0.3) };
     trees.push(rec);
   }
   // street trees (young): along the settlements' streets
@@ -416,7 +472,12 @@ export async function createVegetation({ scene, worldBase, island, station, flow
       const radius = (t.r ?? 1) * 0.35;
       const distance = paintedSward ? radius + 0.53 + rng() * 0.55 : radius + 0.8 + rng() * 1.5;
       const x = t.x + Math.cos(angle) * distance, z = t.z + Math.sin(angle) * distance;
-      if (ctx.cover(x, z) > 0.3 && !onRoad(x, z, 0.5)) tufts.push(makeTuft(x, z, ctx.groundY(x, z)));
+      if (ctx.cover(x, z) > 0.3 && !onRoad(x, z, 0.5)) {
+        // The meadow already carries wildflowers. Keep the roots low and green.
+        const tuft = makeTuft(x, z, ctx.groundY(x, z), paintedSward ? 0 : Gp.flowerShare);
+        if (paintedSward) tuft.sy *= 0.71;
+        tufts.push(tuft);
+      }
     }
   }
   const rootGrass = tufts.length;
@@ -500,9 +561,9 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   const keptTufts = planted.filter(({ kind, x, z }) => !flowerKinds.has(kind) || !habitats.some(({ bounds: [x0, z0, x1, z1], feather }) =>
     x > x0 + feather && x < x1 - feather && z > z0 + feather && z < z1 - feather));
   // The station lawn has a separate seed and leaves the existing island batches intact.
+  if (paintedSward && !dryRun) shadeStationTufts(station);
   const stationLawn = dryRun ? null : addStationLawn({
     station,
-    bounds: Gp.lawn,
     groundMaterials: paintedSward ? [island.terrain.material, island.transition.material] : [],
     random: rngFrom(hash32(P.seed, 51)),
     heightAt: (x, z) => ctx.groundY(x + ctx.ox, z + ctx.oz) - ctx.oy,
@@ -517,14 +578,24 @@ export async function createVegetation({ scene, worldBase, island, station, flow
       const field = 0.74 * noise2(u, v, 13, P.seed + 53)
         + 0.18 * noise2(u, v, 5, P.seed + 59)
         + 0.08 * noise2(u, v * 1.65, 2.8, P.seed + 61);
-      return 0.60 * smooth(0.417, 0.5, field) + 0.40 * smooth(0.54, 0.61, field);
+      const streaks = noise2(u, v * 2.6, 3.8, P.seed + 67);
+      return 0.49 * smooth(0.39, 0.53, field) + 0.33 * smooth(0.52, 0.65, field) + 0.18 * streaks;
     },
   });
   for (const g of keptTufts) push(g.kind, g);
   const beds = plantFlowerBeds(ctx, habitats, SP.grass.models, P.seed);
   const grassBands = plantGrassBands(ctx, habitats, P.seed);
   const meadowSward = plantShortSward(ctx, habitats, P.seed);
-  const carpetMaterial = meadowSward.some(a => a.carpet) ? hillsideBladeMaterial(island) : null;
+  const carpetMaterial = paintedSward ? hillsideBladeMaterial(island) : null;
+  const shade = paintedSward && !dryRun ? createSwardShadows(island, keptTrees, model) : null;
+  if (shade) {
+    Object.assign(carpetMaterial.uniforms, shade.uniforms);
+    island.meadow.setSward({
+      uniforms: carpetMaterial.uniforms,
+      masks: { ...riverMask(island.river.rows), ...shade.uniforms },
+      shader: `uniform vec3 uSunDir;\n${BLADE_PAINT}`,
+    });
+  }
   if (!dryRun) for (const bed of beds) island.meadow.addFlowerBed(bed.name, bed.flowers);
 
   // ---- batches --------------------------------------------------------------------------------------------------------------------------------------
@@ -574,6 +645,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   /** Called every frame with the camera; cheap unless the camera moved by `lod.step` m. Returns { near, far } counts of the LOD trees. */
   const update = camera => {
     camera.getWorldPosition(_cam);
+    shade?.update(_cam);
     const r = { near: 0, far: 0 }; for (const l of lods) { const c = l.update(_cam); r.near += c.near; r.far += c.far; }
     return r;
   };

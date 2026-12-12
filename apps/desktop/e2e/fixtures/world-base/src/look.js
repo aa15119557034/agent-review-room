@@ -349,23 +349,42 @@ export function createLook(renderer, camera) {
     }`, 'cascade bank gravel');
     ground.fragmentShader = insert(ground.fragmentShader, 'rockAmt = hblend(rockW, m.h, rh, 0.9);', `
     if (gorge > 0.0){
-      float layerHeight = ${afternoon ? 'P.y - P.x * 0.022' : 'bed'} + (lateral - 0.5) * 3.0;
-      float band = (layerHeight ${afternoon ? '+ 1.5 * sin(layerHeight * 0.24)' : ''}) * ${afternoon ? '0.136' : '0.205'};
-      float layerIndex = floor(band);
-      float joint = fract(band);
-      float slab = ntex(vec2(layerIndex * 17.0 + 4.0, (P.x - P.z) * 0.39)).r;
-      vec3 stone = mix(${stoneBands[0]}, ${stoneBands[1]}, smoothstep(0.31, 0.40, slab));
-      stone = mix(stone, ${stoneBands[2]}, smoothstep(0.49, 0.56, slab));
-      stone = mix(stone, ${stoneBands[3]}, smoothstep(0.64, 0.70, slab));
-      float seam = (1.0 - smoothstep(0.035, 0.099, min(joint, 1.0 - joint))) * mix(0.38, 0.87, lateral);
-      float face = ${afternoon ? '1.0' : '0.90 + 0.19 * wallH'};
-      stone = mix(stone * face, vec3(0.116, 0.104, 0.107), seam * 0.66);
+      // A skewed fracture field in cliff space. Vary both dip and slab
+      // length, so joints expire locally instead of tracing elevation.
+      vec2 radial = P.xz - uCascadeFoot;
+      vec2 faceUv = vec2(radial.x - radial.y * 0.54 + P.y * 0.19, P.y + radial.y * 0.43);
+      faceUv += (ntex(faceUv * 1.5).rg - 0.5) * 4.0;
+      vec2 fault = faceUv / vec2(11.5, 18.0);
+      float nearest = 20.0, second = 20.0;
+      vec2 key = vec2(0.0);
+      for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+        vec2 cell = floor(fault) + vec2(float(i), float(j));
+        vec2 delta = cell + 0.14 + 0.72 * hash22(cell) - fault;
+        float d = dot(delta, delta);
+        if (d < nearest) {
+          second = nearest;
+          nearest = d;
+          key = cell;
+        } else second = min(second, d);
+      }
+      float joint = second - nearest;
+      float slab = hash12(key + 7.1);
+      vec3 stone = mix(${stoneBands[0]}, ${stoneBands[1]}, smoothstep(0.14, 0.34, slab));
+      stone = mix(stone, ${stoneBands[2]}, smoothstep(0.46, 0.64, slab));
+      stone = mix(stone, ${stoneBands[3]}, smoothstep(0.75, 0.93, slab));
+      vec2 rockVein = ntex(faceUv * 4.5).ba;
+      float fracture = rockVein.x * 0.65 + ntex(faceUv * 16.0).g * 0.35;
+      float seam = (1.0 - smoothstep(0.008, 0.066, joint)) * smoothstep(0.41, 0.68, fracture);
+      stone *= (0.83 + 0.15 * smoothstep(0.35, 0.51, fracture) + 0.15 * smoothstep(0.53, 0.62, rockVein.y)) * (1.0 - 0.27 * seam);
+      stone *= mix(vec3(0.65, 0.78, 0.88), vec3(1.11, 1.01, 0.90), smoothstep(3.0, 75.0, P.y));
+      vec2 facet = hash22(key + 15.4) - 0.5;
+      vec3 wallNormal = normalize(N + vec3(facet.x, facet.y, -facet.x * 0.54) * 0.39);
       stone = mix(stone, stone * vec3(0.48, 0.54, 0.56), tide * 0.63);
       stone = mix(stone, vec3(0.16, 0.20, 0.086), moss * 0.58);
       rc = mix(rc, stone, gorge);
       rh = mix(rh, 0.70 - 0.28 * seam, gorge);
       rr = mix(rr, mix(0.84, 0.52, tide), gorge);
-      rn = normalize(mix(rn, N, gorge * ${afternoon ? '0.98' : '0.60'}));
+      rn = normalize(mix(rn, wallNormal, gorge * 0.96));
     }
     rockAmt = hblend(rockW, m.h, rh, 0.9);`, 'cascade warm stone faces');
     ground.fragmentShader = insert(ground.fragmentShader, 'dif = mix(dif, floor(dif * 3.0 + 0.5) / 3.0, uWorldToon);',
@@ -387,14 +406,18 @@ export function createLook(renderer, camera) {
   vec3 col = m.c * (uSunColor * dif * sh + amb`, 'cascade cool shadow');
     ground.needsUpdate = true;
 
-    // The fjord shares its water mesh with the open sea. Fade this palette out
-    // around the existing impact point so beaches and the harbour retain theirs.
+    const { impact, dir } = island.river.fall;
+    island.river.material.uniforms.uRiverExposure.value = afternoon ? 0.67 : 1;
+    island.river.fallMat.uniforms.uFallExposure.value = afternoon ? 0.52 : 1;
+    water.uniforms.uFallBase.value.set(impact.x, impact.z, 8.5);
+    water.uniforms.uCascadeFlowDir = { value: dir };
     // The upstream sea shades its own analytic seabed. Supply the water-facing
     // toes of the authored shelves so their shallow continuation reads through it.
     const toes = shelves.filter(shelf => shelf.toeDepth > 0);
     water.uniforms.uCascadeToe = { value: toes.map(({ world, rad }) => new THREE.Vector4(world[0], world[2], rad[0], rad[1])) };
     water.uniforms.uCascadeToeDir = { value: toes.map(({ outward, toeDepth }) => new THREE.Vector3(...outward, toeDepth)) };
     water.fragmentShader = insert(water.fragmentShader, 'void main(){', `
+uniform vec2 uCascadeFlowDir;
 uniform vec4 uCascadeToe[${toes.length}];
 uniform vec3 uCascadeToeDir[${toes.length}];
 uniform float uCascadeLod;
@@ -416,96 +439,49 @@ void main(){`, 'cascade rock toes');
   if (cascade > 0.0) bedH = mix(bedH, cascadeBed(refr, bedH), uCascadeLod);`, 'cascade region');
     water.fragmentShader = insert(water.fragmentShader, 'vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);', `vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);
   if (cascade > 0.0){
-    vec3 cascadeLight = uSunColor * (0.10 + 0.34 * sunVis) + uAmbSky * 0.60;
-    float shelf = smoothstep(0.35, 6.0, depth);
-    float basinCloud = ntex(P.xz * 0.82 + N.xz * 2.4 + vec2(uTime * 0.046, 0.0)).b;
-    float channel = smoothstep(4.0, 24.0, depth + (basinCloud - 0.5) * 7.0);
-    float stone = smoothstep(0.35, 0.66, nz.g * 0.65 + nz.r * 0.35);
-    vec3 shelfRock = mix(vec3(0.25, 0.27, 0.17), vec3(0.66, 0.59, 0.39), stone);
-    vec3 shelfCol = shelfRock * exp(-depth * vec3(0.74, 0.25, 0.17));
-    shelfCol += vec3(0.025, 0.255, 0.195) * shelf * (0.73 + caust * 0.18);
-    vec3 channelCol = mix(vec3(0.016, 0.074, 0.17), vec3(0.036, 0.182, 0.285), smoothstep(0.34, 0.66, basinCloud));
+    vec3 cascadeLight = (uSunColor * (0.10 + 0.34 * sunVis) + uAmbSky * 0.60) * ${afternoon ? '0.73' : '1.0'};
+    float shelf = smoothstep(0.06, 1.8, depth);
+    float basinCloud = ntex(P.xz * 1.54 + N.xz * 5.5).b;
+    float channel = smoothstep(9.0, 39.0, depth + (basinCloud - 0.5) * 23.0);
+    float stone = smoothstep(0.38, 0.63, nz.g * 0.65 + nz.r * 0.35);
+    vec3 shelfRock = mix(vec3(0.08, 0.15, 0.155), vec3(0.28, 0.29, 0.19), stone);
+    vec3 shelfCol = mix(shelfRock, vec3(0.043, 0.34, 0.30), shelf);
+    shelfCol *= 0.74 + 0.32 * stone + caust * 0.24;
+    vec3 channelCol = mix(vec3(0.012, 0.082, 0.195), vec3(0.037, 0.176, 0.25), smoothstep(0.37, 0.63, basinCloud));
     body = mix(body, mix(shelfCol, channelCol, channel) * cascadeLight, cascade);
   }`, 'cascade shelves and channel');
     water.fragmentShader = insert(water.fragmentShader,
       'float foam = max(cap, wbShoreFoam);', `float foam = max(cap, wbShoreFoam);
   if (cascade > 0.0){
     float surfaceDepth = max(P.y - cascadeBed(P.xz, terrainH(P.xz)), 0.0);
-    float rockEdge = 1.0 - smoothstep(0.35, 2.25, surfaceDepth + (stretch - 0.5) * 1.7);
-    float brokenEdge = smoothstep(0.37, 0.63, bubbles * 0.7 + setNoise * 0.3);
-    float ledgeFoam = rockEdge * (0.21 + 0.68 * brokenEdge);
+    float rockEdge = 1.0 - smoothstep(0.05, 0.83, surfaceDepth + (stretch - 0.5) * 1.1);
+    float brokenEdge = smoothstep(0.38, 0.59, bubbles * 0.7 + setNoise * 0.3);
+    float ledgeFoam = rockEdge * (0.12 + 0.73 * brokenEdge);
     ledgeFoam *= 1.0 - smoothstep(0.85, 3.0, wbWaterFootprint);
-    foam = max(cap, mix(wbShoreFoam, ledgeFoam, cascade * smoothstep(0.06, 0.30, cliffy)));
+    foam = max(cap, mix(wbShoreFoam, ledgeFoam, cascade));
     float flecks = smoothstep(0.72, 0.86, fz2.b) * smoothstep(0.52, 0.73, fz1.a);
-    col += uSunColor * (flecks * cascade * sunVis * (1.0 - smoothstep(0.25, 0.95, wbWaterFootprint)) * 0.16);
+    col += (uSunColor * sunVis * 0.14 + uAmbSky * 0.53) * flecks * cascade * (1.0 - smoothstep(0.25, 0.95, wbWaterFootprint));
   }`, 'cascade rock-foot foam');
     water.fragmentShader = insert(water.fragmentShader,
       'foam = max(foam, smoothstep(0.75 - boil * 0.75, 0.95 - boil * 0.55, bubbles + ring * 0.12 * (1.0 - boil)));',
-      `float plume = ntex(P.xz * 1.4 + vec2(uTime * 0.34, -uTime * 0.19)).g;
-    float washCells = plume * 0.58 + bubbles * 0.42;
-    float rim = smoothstep(0.56 - 0.24 * boil, 0.75 - 0.21 * boil, washCells + ring * 0.09) * pow(boil, 0.75);
-    float cycle = fract(fd / 7.8 - uTime * 0.39 + (plume - 0.5) * 0.09);
-    float ringWidth = 0.023 + 0.015 * (1.0 - boil);
-    float wave = 1.0 - smoothstep(ringWidth, ringWidth + 0.078, min(cycle, 1.0 - cycle));
-    float splash = wave * smoothstep(0.39, 0.62, plume * 0.68 + bubbles * 0.32);
-    splash *= smoothstep(2.0, 5.0, fd) * (1.0 - smoothstep(13.0, 22.0, fd));
-    float distantFoam = smoothstep(0.75 - boil * 0.75, 0.95 - boil * 0.55, bubbles + ring * 0.12 * (1.0 - boil));
-    foam = max(foam, mix(distantFoam, max(rim, splash * 0.88), uCascadeLod));
-    col = mix(col, vec3(0.045, 0.28, 0.25) * (uSunColor * 0.26 + uAmbSky * 0.54), boil * 0.36 * uCascadeLod);`, 'cascade impact lace');
-
-    const fall = island.river.fallMat;
-    // Keep the wide sheet as the rim and stagger the narrower veils in a curved cross-section.
-    fall.uniforms.uCascadeFlowDir = { value: island.river.fall.dir };
-    fall.vertexShader = insert(fall.vertexShader, 'varying vec3 vWorld;', `varying vec3 vWorld;
-varying float vCascadeFallNear;
-uniform vec2 uCascadeFlowDir;`, 'cascade depth vertex entry');
-    fall.vertexShader = insert(fall.vertexShader, 'vFall = aFall; vWorld = position;', `vFall = aFall;
-  vCascadeFallNear = (1.0 - smoothstep(52.0, 115.0, distance(cameraPosition, position)))
-    * smoothstep(0.06, 0.28, aFall.z) * (1.0 - smoothstep(0.965, 1.0, aFall.z));
-  float layer = aFall.w / 7.31;
-  float section = max(1.0 - aFall.x * aFall.x, 0.0);
-  float bow = mix(0.36, 1.38, step(1.5, layer)) * section * section;
-  float depth = (layer - 1.0) * (0.22 + 0.50 * section) + bow;
-  float stagger = (1.0 - layer) * (0.91 + 0.28 * sin(aFall.z * 9.0 + layer * 1.8));
-  float shape = vCascadeFallNear * (1.0 - smoothstep(0.92, 1.0, aFall.z));
-  vec2 across = vec2(-uCascadeFlowDir.y, uCascadeFlowDir.x);
-  vWorld = position;
-  vWorld.xz += (uCascadeFlowDir * depth + across * stagger) * shape;`, 'cascade front sheet depth');
-    fall.vertexShader = insert(fall.vertexShader, 'gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);',
-      'gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);', 'cascade depth projection');
-    fall.fragmentShader = insert(fall.fragmentShader, 'varying vec3 vWorld;', 'varying vec3 vWorld;\nvarying float vCascadeFallNear;', 'cascade depth fragment entry');
-    fall.fragmentShader = insert(fall.fragmentShader, 'float a = (t - uTime) * 0.55;',
-      'float a = (t - uTime) * 0.55 + (seed / 7.31 - 1.0) * 0.31 * vCascadeFallNear;', 'cascade layer phase');
-    fall.fragmentShader = insert(fall.fragmentShader, 'float body = mix(1.0, 0.74, smoothstep(0.05, 0.7, k));', `float ribbons = smoothstep(0.26, 0.74, clumps * 0.7 + strands * 0.3);
-  float body = mix(1.0, 0.86, smoothstep(0.06, 0.65, k));`, 'cascade sheet coverage');
-    fall.fragmentShader = insert(fall.fragmentShader, 'if (alpha < 0.02) discard;', `float rim = 0.0;
-  float front = clamp(seed / 14.62, 0.0, 1.0);
-  if (vCascadeFallNear > 0.0) {
-    // The broad sheet just outside the two inner veils catches light on either fold.
-    float outerSheet = 1.0 - abs(front * 2.0 - 1.0);
-    float flank = abs(u) + (clumps - 0.5) * 0.05;
-    rim = outerSheet * smoothstep(0.65, 0.79, flank) * (1.0 - smoothstep(0.88, 0.99, flank));
-    rim *= mix(0.72, 1.0, strands);
-    // The central veils cover a fraction of the MSAA samples so the following layers can show through.
-    float veil = min(0.59, alpha * mix(0.38, 0.62, ribbons) + ribbons * 0.10);
-    float rimCoverage = rim * (0.89 + 0.10 * clumps);
-    alpha = mix(alpha, max(veil, rimCoverage), vCascadeFallNear);
-  }
-  if (alpha < 0.02) discard;`, 'cascade rim coverage');
-    fall.fragmentShader = insert(fall.fragmentShader, 'vec3 glass = vec3(0.30, 0.55, 0.52) * (uSunColor * 0.2 * sun + uAmbSky * 0.6);', `vec3 glass = vec3(0.067, 0.34, 0.36) * (uSunColor * (0.12 + 0.25 * sun) + uAmbSky * 0.68);`, 'cascade blue-green ribbons');
-    fall.fragmentShader = insert(fall.fragmentShader, 'vec3 col = mix(glass, white, smoothstep(0.0, 0.10, k) * (0.6 + 0.4 * strands));', `float aerated = smoothstep(0.01, 0.24, k);
-  float shoulders = smoothstep(0.41, 0.76, abs(u)) * (1.0 - smoothstep(0.82, 0.99, abs(u)));
-  float whiteness = clamp(mix(0.16 + 0.50 * ribbons, 0.24 + 0.67 * ribbons, aerated) + shoulders * 0.37, 0.0, 1.0);
-  vec3 col = mix(glass, white, whiteness);
-  if (vCascadeFallNear > 0.0) {
-    vec3 veilTint = glass * mix(vec3(0.70, 0.83, 1.05), vec3(0.94, 1.08, 1.15), front);
-    float foam = mix(0.17, 0.42, ribbons) * mix(0.68, 1.0, front);
-    vec3 veilColor = mix(veilTint, white, foam);
-    vec3 rimLight = white * vec3(1.08, 1.17, 1.24);
-    vec3 sectionColor = mix(veilColor, rimLight, smoothstep(0.03, 0.76, rim));
-    col = mix(col, sectionColor, vCascadeFallNear);
-  }`, 'cascade aeration');
-    fall.needsUpdate = true;
+      `vec2 delta = P.xz - uFallBase.xy;
+    vec2 wash = vec2(dot(delta, vec2(-uCascadeFlowDir.y, uCascadeFlowDir.x)), dot(delta, uCascadeFlowDir));
+    float radius = length(wash * vec2(0.54, 1.0));
+    vec2 downstream = normalize(wash + vec2(0.01, 2.0)) * 1.8;
+    vec2 uv = wash * vec2(0.63, 0.82) + N.xz * 0.59;
+    float surge = sin(radius * 2.2 - uTime * 4.9 + bubbles * 4.1 + N.z * 1.6);
+    float plume = ntex(uv * 18.0 + vec2(0.0, -uTime * 14.0)).g;
+    float surgeDist = radius + (plume - 0.5) * 2.8;
+    float core = 1.0 - smoothstep(3.6, 5.6, surgeDist);
+    float washMask = 1.0 - smoothstep(4.3, 10.5, surgeDist);
+    // Two advecting noise channels create a web of foam around clear pools.
+    vec2 cellNoise = ntex(uv * 29.0 + vec2(0.0, -uTime * 22.0) + downstream * 3.0).ra;
+    float lace = 1.0 - smoothstep(0.018, 0.078 + core * 0.13, abs(cellNoise.x - cellNoise.y));
+    float crest = smoothstep(0.86, 0.99, surge) * smoothstep(0.33, 0.59, bubbles);
+    float rim = max(crest, lace * washMask) * (1.0 - smoothstep(9.5, 15.0, surgeDist));
+    float splash = max(core * (0.57 + 0.43 * lace), rim);
+    foam = max(foam, splash * uCascadeLod);
+    col = mix(col, vec3(0.044, 0.29, 0.32) * (uSunColor * 0.22 + uAmbSky * 0.58), washMask * 0.87 * uCascadeLod);`, 'cascade impact lace');
   }
 
   function applyIsland(island) {
@@ -577,11 +553,12 @@ uniform vec2 uCascadeFlowDir;`, 'cascade depth vertex entry');
     meadow.wbTownUniforms = townUniforms;
     for (const s of meadow.shells) for (const mesh of s.pool) { const old = mesh.material; mesh.material = s.material(); old.dispose(); }
     const water = island.water.material;
-    // The shallow coefficient, rather than bloom, dominates the cyan halos.
-    // Keep deep-water colour and the transmitted seabed independently calibrated.
+    // The illuminated sand bed still shows through at the waterline.
+    // Let lagoons tend to jade and exposed water to a deeper marine blue.
     water.fragmentShader = insert(water.fragmentShader, 'vec3 shallow = vec3(0.030, 0.420, 0.380);',
       `vec3 shallow = vec3(0.030, 0.420, 0.380);
-  shallow *= 0.4;`, 'shallow water scatter');
+  shallow *= vec3(0.66, 0.53, 0.52);
+  deep = vec3(0.009, 0.083, 0.161);`, 'shallow water scatter');
     // Compute derivatives before the upstream shore discard. Both water LOD
     // corrections use the actual world-space pixel footprint, not camera height.
     water.fragmentShader = insert(water.fragmentShader, 'vec3 P = vWorld;',
@@ -596,7 +573,10 @@ uniform vec2 uCascadeFlowDir;`, 'cascade depth vertex entry');
     // Unresolved shore bubbles average into a solid collar. Resolved surf,
     // whitecaps and the later wake/waterfall contributions retain their values.
     water.fragmentShader = insert(water.fragmentShader, 'float foam = max(max(cap, surfBand * 0.9), max(lace, churn));',
-      `float wbShoreFoam = max(surfBand * 0.9, max(lace, churn));
+      `float wbShoreFoam = max(surfBand * 0.8, max(lace, churn));
+  float wbEdges = (1.0 - smoothstep(0.15, 1.35, depth)) * smoothstep(0.39, 0.58, bubbles);
+  wbShoreFoam *= 0.43 + 0.43 * smoothstep(0.43, 0.62, bubbles + 0.10 * roll);
+  wbShoreFoam = max(wbShoreFoam, wbEdges);
   wbShoreFoam *= mix(1.0, 0.35, smoothstep(0.75, 3.0, wbWaterFootprint));
   float foam = max(cap, wbShoreFoam);`, 'shore foam coverage');
     water.needsUpdate = true;

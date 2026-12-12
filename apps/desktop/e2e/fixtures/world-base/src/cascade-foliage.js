@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { loadModel, makeBatch } from './scatter-common.js';
+import { loadModel, makeBatch, limitInstancedDetailDistance } from './scatter-common.js';
 
 const ASSETS = '/station-foliage/';
 const SHRUBS = ['cascade-spreading', 'cascade-upright', 'cascade-trailing'];
@@ -37,6 +37,25 @@ const POCKETS = [
     [0, -223.65, -485.38, 0.0, 1.78, 1.67], [3, -223.00, -485.54, -1.2, 1.51, 1.51],
     [2, -224.37, -485.13, 0.6, 1.52, 1.47],
   ]],
+  ['gorge-shoulders', 'cascade-cliff-buttresses', [
+    [0, -223.19, -473.36, 0.31, 3.72, 2.65], [1, -225.07, -474.30, -1.8, 2.51, 2.96],
+    [4, -221.31, -473.83, 2.1, 2.10, 2.90], [4, -218.81, -477.56, -0.4, 2.54, 3.36],
+    [1, -214.32, -474.32, 2.31, 2.8, 3.32], [0, -212.91, -475.73, -1.19, 2.58, 1.99],
+    [0, -208.72, -475.53, -1.44, 3.18, 2.04], [4, -210.13, -476.94, -0.92, 2.87, 2.4],
+    [1, -189.72, -487.82, -0.4, 2.94, 3.22], [4, -191.60, -487.82, 2.5, 2.32, 3.76],
+    [0, -188.61, -492.64, 0.83, 3.4, 2.35], [1, -184.85, -492.17, 1.95, 2.9, 3.21],
+    [0, -183.72, -504.73, -0.3, 4.15, 2.67], [4, -185.6, -505.2, 0.56, 2.45, 3.7],
+  ]],
+  ['pool-garden', 'cascade-cliff-buttresses', [
+    [1, -233.86, -474.09, -0.4, 3.2, 3.8], [0, -233.86, -475.97, 1.44, 4.1, 3.15],
+    [4, -225.4, -480.02, 2.87, 2.62, 4.23], [0, -223.52, -478.61, -0.37, 3.46, 2.4],
+    [0, -213.90, -481.16, 0.5, 3.12, 2.34], [4, -213.43, -483.04, -1.34, 2.1, 3.5],
+    [1, -194.82, -495.71, 0.7, 2.45, 3.1], [0, -196.23, -494.3, -1.08, 3.1, 2.5],
+    [4, -196.70, -496.18, -0.4, 2.54, 3.3], [0, -200.30, -490.42, 0.67, 2.92, 2.61],
+    [0, -201.53, -506.83, 2.7, 2.3, 1.86], [1, -201.53, -508.71, -1.0, 1.95, 2.33],
+    [3, -203.41, -506.83, -0.42, 2.45, 1.66], [4, -202.16, -512.58, 2.33, 1.73, 1.87],
+    [0, -230.63, -484.15, 1.1, 2.78, 2.48], [4, -228.75, -483.68, 2.41, 1.83, 1.42],
+  ]],
   ['upper-ledge', 'cascade-high-ledge', [
     [0, -195.15, -490.57, -0.5, 2.85, 2.29], [1, -195.18, -489.34, 1.4, 2.16, 2.05],
     [1, -194.61, -491.52, 0.4, 1.75, 1.60], [4, -195.82, -490.81, -2.07, 1.22, 1.15],
@@ -65,6 +84,33 @@ function rootHeight(surface, x, z, radius) {
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0.24 || hi - lo > radius * 1.65) return null;
   // Sink the root slightly into the lowest part of its footprint. The crowns keep their upright form.
   return lo - 0.035;
+}
+
+// Break up the near bank with clumps of folded grass. Probe outward
+// from the water on both banks, avoiding stems rooted in the river.
+function riverGrass(island, model, material) {
+  const { rows, group } = island.river;
+  const items = [];
+  let seed = 6829;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 10; i < rows.length - 2; i += 2 + Math.floor(random() * 5)) {
+    const r = rows[i];
+    const side = random() > 0.5 ? 1 : -1;
+    let d = r.hw * 0.58;
+    while (d < r.hw * 2.4 && island.heightAt(r.x - r.tz * d * side, r.z + r.tx * d * side) < r.y + 0.09) d += 0.23;
+    const count = 3 + Math.floor(random() * 9);
+    for (let j = 0; j < count; ++j) {
+      const lane = (d + random() * 0.88) * side, along = (random() - 0.5) * 3.4;
+      const x = r.x - r.tz * lane + r.tx * along, z = r.z + r.tx * lane + r.tz * along;
+      const y = rootHeight(island.heightAt, x, z, 0.13);
+      if (y == null || y <= r.y || y > r.y + 0.81) continue;
+      const sx = 0.74 + random() * 1.41;
+      items.push({ x, y, z, yaw: random() * 6.28, sx, sy: sx * (0.82 + random() * 0.61), tint: 0.72 + random() * 0.22 });
+    }
+  }
+  const mesh = makeBatch({ name: 'riverbank-ribbon-grass', model, material, items });
+  limitInstancedDetailDistance(mesh, 270);
+  group.add(mesh);
 }
 
 export async function addCascadeFoliage(island, { gradientMap = null, shelves = null } = {}) {
@@ -118,6 +164,7 @@ export async function addCascadeFoliage(island, { gradientMap = null, shelves = 
     group.add(mesh);
     triangles += model.geometry.index.count * items.length / 3;
   });
+  riverGrass(island, grasses[1], material);
   island.root.add(group);
   return { group, placements, skipped, triangles };
 }
