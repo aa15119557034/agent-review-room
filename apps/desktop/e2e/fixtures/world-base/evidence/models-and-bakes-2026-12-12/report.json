@@ -1,0 +1,4478 @@
+{
+  "gpu": {
+    "settings": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "clockSeconds": 5,
+      "seed": "0x254",
+      "warmup": 60,
+      "renderedFrames": 120,
+      "measuredFrames": 118,
+      "rounds": 3,
+      "telemetryIntervalMs": 250,
+      "preheatMinMs": 6000,
+      "preheatWindowMs": 4000,
+      "preheatTimeoutMs": 60000,
+      "clockTolerance": 0.1,
+      "maxRoundAttempts": 3
+    },
+    "order": [
+      [
+        "base",
+        "candidate"
+      ],
+      [
+        "candidate",
+        "base"
+      ],
+      [
+        "base",
+        "candidate"
+      ]
+    ],
+    "sources": {
+      "base": {
+        "revision": "ef97af597ace5e64a742e6c8c16e24fc8f3cc458"
+      },
+      "candidate": {
+        "revision": "048b1aa4b3c30deb294494cbdd9c78126ca2cfe1"
+      }
+    },
+    "profiles": [
+      {
+        "side": "base",
+        "round": 1,
+        "attempt": 1,
+        "bakeMs": 21859,
+        "errors": [],
+        "warmed": {
+          "clocks": [
+            2017,
+            2032,
+            2032,
+            2040,
+            2040,
+            2032,
+            2047,
+            2047,
+            1995,
+            1995,
+            2032,
+            2032,
+            2002,
+            2002,
+            2032,
+            2032
+          ],
+          "median": 2032
+        },
+        "clockMedian": 1992.75,
+        "clockWindows": {
+          "art-a-street": [
+            2017,
+            2040,
+            2040,
+            2025,
+            2025
+          ],
+          "art-b-konbini": [
+            2010,
+            2010,
+            2010,
+            2010
+          ],
+          "art-c-alley": [
+            1995,
+            1995,
+            2002,
+            2002
+          ],
+          "art-d-laundry": [
+            1912,
+            1912,
+            1905
+          ],
+          "sample-e-harbour": [
+            2047,
+            2047,
+            2047,
+            2047,
+            2040,
+            2040
+          ],
+          "sample-f-hillside": [
+            1672,
+            1672,
+            1732
+          ],
+          "sample-g-rail": [
+            2025,
+            1987,
+            1972,
+            1972,
+            2025
+          ],
+          "sample-h-north": [
+            1822,
+            1785
+          ]
+        }
+      },
+      {
+        "side": "candidate",
+        "round": 1,
+        "attempt": 1,
+        "bakeMs": 8319,
+        "errors": [],
+        "warmed": {
+          "clocks": [
+            2025,
+            2025,
+            2040,
+            2032,
+            2032,
+            2032,
+            2032,
+            2017,
+            2017,
+            2002,
+            2002,
+            2002,
+            2002,
+            2040,
+            2040
+          ],
+          "median": 2025
+        },
+        "clockMedian": 1979.5,
+        "clockWindows": {
+          "art-a-street": [
+            2032,
+            2010,
+            2010,
+            1972,
+            1972,
+            1965,
+            1965
+          ],
+          "art-b-konbini": [
+            1987,
+            2002,
+            2002,
+            1995
+          ],
+          "art-c-alley": [
+            2047,
+            2032,
+            2032,
+            2010
+          ],
+          "art-d-laundry": [
+            1875,
+            1882,
+            1882
+          ],
+          "sample-e-harbour": [
+            2032,
+            2025,
+            2025,
+            2025,
+            2025,
+            2017
+          ],
+          "sample-f-hillside": [
+            1725,
+            1725,
+            1740
+          ],
+          "sample-g-rail": [
+            1987,
+            2010,
+            2010,
+            1987,
+            1987
+          ],
+          "sample-h-north": [
+            1807,
+            1807
+          ]
+        }
+      },
+      {
+        "side": "candidate",
+        "round": 2,
+        "attempt": 1,
+        "bakeMs": 3850,
+        "errors": [],
+        "warmed": {
+          "clocks": [
+            2040,
+            2040,
+            2032,
+            2032,
+            2040,
+            2040,
+            2032,
+            2032,
+            1995,
+            1995,
+            2040,
+            2032,
+            2032,
+            2040,
+            2040,
+            2010
+          ],
+          "median": 2032
+        },
+        "clockMedian": 1972.5,
+        "clockWindows": {
+          "art-a-street": [
+            1957,
+            2017,
+            2017,
+            2017,
+            2017,
+            1995
+          ],
+          "art-b-konbini": [
+            1995,
+            1987,
+            1987,
+            1995
+          ],
+          "art-c-alley": [
+            1972,
+            1980,
+            1980,
+            1987
+          ],
+          "art-d-laundry": [
+            1762,
+            1762,
+            1770,
+            1770
+          ],
+          "sample-e-harbour": [
+            2002,
+            2025,
+            2025,
+            2017,
+            2017
+          ],
+          "sample-f-hillside": [
+            1725,
+            1732
+          ],
+          "sample-g-rail": [
+            1965,
+            1965,
+            1965,
+            1965,
+            1965
+          ],
+          "sample-h-north": [
+            2002,
+            1807,
+            1807
+          ]
+        }
+      },
+      {
+        "side": "base",
+        "round": 2,
+        "attempt": 1,
+        "bakeMs": 3819,
+        "errors": [],
+        "warmed": {
+          "clocks": [
+            2032,
+            2047,
+            2047,
+            2032,
+            1980,
+            1980,
+            1942,
+            1942,
+            2032,
+            2032,
+            1972,
+            1972,
+            2047
+          ],
+          "median": 2032
+        },
+        "clockMedian": 2010,
+        "clockWindows": {
+          "art-a-street": [
+            2047,
+            2047,
+            2047,
+            2047,
+            2032,
+            2032,
+            2025
+          ],
+          "art-b-konbini": [
+            2010,
+            2010,
+            1995,
+            1995,
+            2010
+          ],
+          "art-c-alley": [
+            2025,
+            2025,
+            2025,
+            2025
+          ],
+          "art-d-laundry": [
+            1860,
+            1860,
+            1942,
+            1942
+          ],
+          "sample-e-harbour": [
+            2025,
+            2032,
+            2032,
+            2032,
+            2032,
+            2032
+          ],
+          "sample-f-hillside": [
+            1860,
+            1732
+          ],
+          "sample-g-rail": [
+            1972,
+            1972,
+            2017,
+            2017,
+            2010
+          ],
+          "sample-h-north": [
+            1807,
+            1785
+          ]
+        }
+      },
+      {
+        "side": "base",
+        "round": 3,
+        "attempt": 1,
+        "bakeMs": 4029,
+        "errors": [],
+        "warmed": {
+          "clocks": [
+            2017,
+            2017,
+            2025,
+            2025,
+            1987,
+            1987,
+            2002,
+            2002,
+            2017,
+            2017,
+            2010,
+            2010,
+            1987,
+            1987,
+            2017
+          ],
+          "median": 2010
+        },
+        "clockMedian": 1960.75,
+        "clockWindows": {
+          "art-a-street": [
+            2002,
+            2002,
+            1972,
+            1987,
+            1987
+          ],
+          "art-b-konbini": [
+            1995,
+            1995,
+            1995
+          ],
+          "art-c-alley": [
+            1957,
+            1957,
+            1972,
+            1972
+          ],
+          "art-d-laundry": [
+            1755,
+            1755,
+            1725
+          ],
+          "sample-e-harbour": [
+            2002,
+            2002,
+            2002,
+            2002,
+            2017,
+            2017
+          ],
+          "sample-f-hillside": [
+            2032,
+            1717,
+            1717
+          ],
+          "sample-g-rail": [
+            1942,
+            1942,
+            1957,
+            1957,
+            1987,
+            1987
+          ],
+          "sample-h-north": [
+            2017,
+            1800
+          ]
+        }
+      },
+      {
+        "side": "candidate",
+        "round": 3,
+        "attempt": 1,
+        "bakeMs": 3845,
+        "errors": [],
+        "warmed": {
+          "clocks": [
+            2032,
+            2032,
+            2002,
+            2002,
+            1995,
+            1995,
+            1987,
+            1987,
+            2025,
+            2025,
+            2017,
+            2002,
+            2002,
+            1987,
+            1987
+          ],
+          "median": 2002
+        },
+        "clockMedian": 1953.25,
+        "clockWindows": {
+          "art-a-street": [
+            1942,
+            1987,
+            1987,
+            1942,
+            1942,
+            1957
+          ],
+          "art-b-konbini": [
+            1980,
+            1987,
+            1995,
+            1995
+          ],
+          "art-c-alley": [
+            1987,
+            2010,
+            2010,
+            1972
+          ],
+          "art-d-laundry": [
+            1747,
+            1747,
+            1792
+          ],
+          "sample-e-harbour": [
+            2032,
+            2032,
+            2032,
+            2025,
+            2025,
+            2025
+          ],
+          "sample-f-hillside": [
+            1695,
+            1695,
+            1695
+          ],
+          "sample-g-rail": [
+            1950,
+            1957,
+            1957,
+            1965,
+            1965
+          ],
+          "sample-h-north": [
+            2010,
+            1822
+          ]
+        }
+      }
+    ],
+    "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002520) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "summary": [
+      {
+        "name": "art-a-street",
+        "base": {
+          "rounds": [
+            10.130303999999999,
+            11.540480000000002,
+            10.317471999999999
+          ],
+          "p95": 10.317471999999999
+        },
+        "candidate": {
+          "rounds": [
+            12.192256,
+            9.523039999999998,
+            9.536511999999997
+          ],
+          "p95": 9.536511999999997
+        }
+      },
+      {
+        "name": "art-b-konbini",
+        "base": {
+          "rounds": [
+            11.197183999999998,
+            10.666495999999995,
+            10.399743999999998
+          ],
+          "p95": 10.666495999999995
+        },
+        "candidate": {
+          "rounds": [
+            11.433984,
+            10.5216,
+            10.322591999999998
+          ],
+          "p95": 10.5216
+        }
+      },
+      {
+        "name": "art-c-alley",
+        "base": {
+          "rounds": [
+            10.229567999999997,
+            10.083328,
+            9.571328000000003
+          ],
+          "p95": 10.083328
+        },
+        "candidate": {
+          "rounds": [
+            9.883647999999999,
+            9.634816,
+            9.86112
+          ],
+          "p95": 9.86112
+        }
+      },
+      {
+        "name": "art-d-laundry",
+        "base": {
+          "rounds": [
+            7.418880000000003,
+            6.642688000000002,
+            6.781952000000002
+          ],
+          "p95": 6.781952000000002
+        },
+        "candidate": {
+          "rounds": [
+            7.431168,
+            6.974208000000003,
+            6.802432000000001
+          ],
+          "p95": 6.974208000000003
+        }
+      },
+      {
+        "name": "sample-e-harbour",
+        "base": {
+          "rounds": [
+            12.468543999999996,
+            11.159552000000001,
+            10.869600000000002
+          ],
+          "p95": 11.159552000000001
+        },
+        "candidate": {
+          "rounds": [
+            11.373567999999999,
+            10.780672000000001,
+            11.009024
+          ],
+          "p95": 11.009024
+        }
+      },
+      {
+        "name": "sample-f-hillside",
+        "base": {
+          "rounds": [
+            6.960928000000002,
+            6.690816000000002,
+            6.971392000000003
+          ],
+          "p95": 6.960928000000002
+        },
+        "candidate": {
+          "rounds": [
+            7.599104000000002,
+            7.007232000000001,
+            6.928192
+          ],
+          "p95": 7.007232000000001
+        }
+      },
+      {
+        "name": "sample-g-rail",
+        "base": {
+          "rounds": [
+            11.844352,
+            13.149183999999998,
+            11.058016000000002
+          ],
+          "p95": 11.844352
+        },
+        "candidate": {
+          "rounds": [
+            12.824095999999999,
+            10.705760000000001,
+            10.782719999999998
+          ],
+          "p95": 10.782719999999998
+        }
+      },
+      {
+        "name": "sample-h-north",
+        "base": {
+          "rounds": [
+            5.240608000000003,
+            4.874240000000001,
+            5.065728000000002
+          ],
+          "p95": 5.065728000000002
+        },
+        "candidate": {
+          "rounds": [
+            5.3319680000000025,
+            5.723136,
+            4.808224000000001
+          ],
+          "p95": 5.3319680000000025
+        }
+      }
+    ]
+  },
+  "meta": {
+    "base": {
+      "samples": 2832,
+      "max": 23.622656,
+      "over": 3,
+      "slowest": 11.844352,
+      "fastest": 5.065728000000002,
+      "g": [
+        {
+          "round": 1,
+          "batches": [
+            [
+              1090,
+              6441665,
+              116
+            ],
+            [
+              1646,
+              8831253,
+              4
+            ]
+          ]
+        },
+        {
+          "round": 2,
+          "batches": [
+            [
+              1090,
+              6441665,
+              116
+            ],
+            [
+              1646,
+              8831253,
+              4
+            ]
+          ]
+        },
+        {
+          "round": 3,
+          "batches": [
+            [
+              1090,
+              6441665,
+              116
+            ],
+            [
+              1646,
+              8831253,
+              4
+            ]
+          ]
+        }
+      ]
+    },
+    "candidate": {
+      "samples": 2832,
+      "max": 16.550688,
+      "over": 0,
+      "slowest": 11.009024,
+      "fastest": 5.3319680000000025,
+      "g": [
+        {
+          "round": 1,
+          "batches": [
+            [
+              1092,
+              6489813,
+              116
+            ],
+            [
+              1648,
+              8919105,
+              4
+            ]
+          ]
+        },
+        {
+          "round": 2,
+          "batches": [
+            [
+              1092,
+              6489813,
+              116
+            ],
+            [
+              1648,
+              8919105,
+              4
+            ]
+          ]
+        },
+        {
+          "round": 3,
+          "batches": [
+            [
+              1092,
+              6489813,
+              116
+            ],
+            [
+              1648,
+              8919105,
+              4
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "frames": [
+    {
+      "name": "evening-art-a-street",
+      "before": [
+        1174,
+        7080775
+      ],
+      "after": [
+        1174,
+        7128447
+      ]
+    },
+    {
+      "name": "evening-art-b-konbini",
+      "before": [
+        617,
+        6095518
+      ],
+      "after": [
+        617,
+        6142578
+      ]
+    },
+    {
+      "name": "evening-art-c-alley",
+      "before": [
+        460,
+        5648837
+      ],
+      "after": [
+        462,
+        5697407
+      ]
+    },
+    {
+      "name": "evening-art-d-laundry",
+      "before": [
+        442,
+        6957667
+      ],
+      "after": [
+        445,
+        7028777
+      ]
+    },
+    {
+      "name": "evening-sample-e-harbour",
+      "before": [
+        1073,
+        5917996
+      ],
+      "after": [
+        1075,
+        5980647
+      ]
+    },
+    {
+      "name": "evening-sample-f-hillside",
+      "before": [
+        273,
+        5784983
+      ],
+      "after": [
+        273,
+        5782457
+      ]
+    },
+    {
+      "name": "evening-sample-g-rail",
+      "before": [
+        1090,
+        6441665
+      ],
+      "after": [
+        1648,
+        8919105
+      ]
+    },
+    {
+      "name": "evening-sample-h-north",
+      "before": [
+        153,
+        3410796
+      ],
+      "after": [
+        153,
+        3409900
+      ]
+    },
+    {
+      "name": "evening-shop-interior",
+      "before": [
+        497,
+        5330896
+      ],
+      "after": [
+        499,
+        5378770
+      ]
+    },
+    {
+      "name": "evening-cascade-overview",
+      "before": [
+        194,
+        3940645
+      ],
+      "after": [
+        195,
+        3970091
+      ]
+    },
+    {
+      "name": "evening-cascade-bank",
+      "before": [
+        172,
+        3054736
+      ],
+      "after": [
+        172,
+        3051516
+      ]
+    },
+    {
+      "name": "evening-cart-crate",
+      "before": [
+        1404,
+        6980177
+      ],
+      "after": [
+        1406,
+        7042746
+      ]
+    },
+    {
+      "name": "evening-cart-side",
+      "before": [
+        137,
+        2163915
+      ],
+      "after": [
+        139,
+        2176688
+      ]
+    },
+    {
+      "name": "evening-cart-rims",
+      "before": [
+        1475,
+        8021664
+      ],
+      "after": [
+        2033,
+        10512051
+      ]
+    },
+    {
+      "name": "evening-cascade-leaf-detail",
+      "before": [
+        1448,
+        7323197
+      ],
+      "after": [
+        1450,
+        7403745
+      ]
+    },
+    {
+      "name": "evening-ground-01",
+      "before": [
+        885,
+        5720167
+      ],
+      "after": [
+        887,
+        5768315
+      ]
+    },
+    {
+      "name": "evening-ground-02",
+      "before": [
+        217,
+        3887227
+      ],
+      "after": [
+        217,
+        3884665
+      ]
+    },
+    {
+      "name": "evening-spawn-1",
+      "before": [
+        1303,
+        8183439
+      ],
+      "after": [
+        1303,
+        8228847
+      ]
+    },
+    {
+      "name": "evening-spawn-3",
+      "before": [
+        1306,
+        8164570
+      ],
+      "after": [
+        1306,
+        8209978
+      ]
+    },
+    {
+      "name": "evening-cross-shop",
+      "before": [
+        788,
+        6632297
+      ],
+      "after": [
+        788,
+        6677975
+      ]
+    },
+    {
+      "name": "evening-corner",
+      "before": [
+        625,
+        3541806
+      ],
+      "after": [
+        625,
+        3592690
+      ]
+    },
+    {
+      "name": "evening-lawn",
+      "before": [
+        239,
+        3263750
+      ],
+      "after": [
+        239,
+        3314208
+      ]
+    },
+    {
+      "name": "evening-blind-1",
+      "before": [
+        592,
+        7268397
+      ],
+      "after": [
+        592,
+        7314083
+      ]
+    },
+    {
+      "name": "evening-blind-2",
+      "before": [
+        1274,
+        6212654
+      ],
+      "after": [
+        1274,
+        6262638
+      ]
+    },
+    {
+      "name": "evening-blind-3",
+      "before": [
+        1026,
+        6115473
+      ],
+      "after": [
+        1028,
+        6163621
+      ]
+    },
+    {
+      "name": "evening-blind-4",
+      "before": [
+        369,
+        5330352
+      ],
+      "after": [
+        371,
+        5378860
+      ]
+    },
+    {
+      "name": "evening-blind-5",
+      "before": [
+        614,
+        4079783
+      ],
+      "after": [
+        616,
+        4130493
+      ]
+    },
+    {
+      "name": "evening-meadow",
+      "before": [
+        244,
+        5417391
+      ],
+      "after": [
+        248,
+        5419411
+      ]
+    },
+    {
+      "name": "evening-hill-turn",
+      "before": [
+        1470,
+        8233838
+      ],
+      "after": [
+        2028,
+        10711094
+      ]
+    },
+    {
+      "name": "evening-headland",
+      "before": [
+        446,
+        6988068
+      ],
+      "after": [
+        451,
+        7058428
+      ]
+    },
+    {
+      "name": "evening-harbour-side",
+      "before": [
+        599,
+        4816956
+      ],
+      "after": [
+        601,
+        4880265
+      ]
+    },
+    {
+      "name": "evening-forest",
+      "before": [
+        246,
+        5347174
+      ],
+      "after": [
+        250,
+        5350779
+      ]
+    },
+    {
+      "name": "evening-edge",
+      "before": [
+        253,
+        5641698
+      ],
+      "after": [
+        257,
+        5647263
+      ]
+    },
+    {
+      "name": "evening-road-1",
+      "before": [
+        206,
+        4172488
+      ],
+      "after": [
+        206,
+        4171210
+      ]
+    },
+    {
+      "name": "evening-road-2",
+      "before": [
+        134,
+        2926693
+      ],
+      "after": [
+        134,
+        2925671
+      ]
+    },
+    {
+      "name": "evening-road-3",
+      "before": [
+        308,
+        5567281
+      ],
+      "after": [
+        308,
+        5561697
+      ]
+    },
+    {
+      "name": "evening-lip",
+      "before": [
+        319,
+        4717429
+      ],
+      "after": [
+        321,
+        4746009
+      ]
+    },
+    {
+      "name": "evening-basin",
+      "before": [
+        268,
+        3853292
+      ],
+      "after": [
+        269,
+        3850106
+      ]
+    },
+    {
+      "name": "evening-e3",
+      "before": [
+        789,
+        5622176
+      ],
+      "after": [
+        791,
+        5670050
+      ]
+    },
+    {
+      "name": "evening-river-bend",
+      "before": [
+        242,
+        5086031
+      ],
+      "after": [
+        243,
+        5114659
+      ]
+    },
+    {
+      "name": "evening-river-run",
+      "before": [
+        275,
+        6185190
+      ],
+      "after": [
+        275,
+        6180502
+      ]
+    },
+    {
+      "name": "evening-lip-top",
+      "before": [
+        1470,
+        7528876
+      ],
+      "after": [
+        1472,
+        7608766
+      ]
+    },
+    {
+      "name": "evening-new-1",
+      "before": [
+        934,
+        8031314
+      ],
+      "after": [
+        380,
+        5689700
+      ]
+    },
+    {
+      "name": "evening-new-2",
+      "before": [
+        323,
+        4698961
+      ],
+      "after": [
+        879,
+        7178049
+      ]
+    },
+    {
+      "name": "evening-new-3",
+      "before": [
+        867,
+        6590259
+      ],
+      "after": [
+        867,
+        6635937
+      ]
+    },
+    {
+      "name": "evening-new-4",
+      "before": [
+        230,
+        3124858
+      ],
+      "after": [
+        230,
+        3175504
+      ]
+    },
+    {
+      "name": "evening-new-5",
+      "before": [
+        573,
+        6270470
+      ],
+      "after": [
+        573,
+        6318422
+      ]
+    },
+    {
+      "name": "afternoon-art-a-street",
+      "before": [
+        1170,
+        7073410
+      ],
+      "after": [
+        1170,
+        7121082
+      ]
+    },
+    {
+      "name": "afternoon-sample-e-harbour",
+      "before": [
+        1069,
+        5910631
+      ],
+      "after": [
+        1071,
+        5973282
+      ]
+    },
+    {
+      "name": "afternoon-sample-f-hillside",
+      "before": [
+        269,
+        5777618
+      ],
+      "after": [
+        269,
+        5775092
+      ]
+    },
+    {
+      "name": "afternoon-sample-g-rail",
+      "before": [
+        1086,
+        6434300
+      ],
+      "after": [
+        1088,
+        6482448
+      ]
+    },
+    {
+      "name": "afternoon-sample-h-north",
+      "before": [
+        150,
+        3403907
+      ],
+      "after": [
+        150,
+        3403011
+      ]
+    },
+    {
+      "name": "afternoon-cascade-overview",
+      "before": [
+        190,
+        3933280
+      ],
+      "after": [
+        191,
+        3962726
+      ]
+    },
+    {
+      "name": "afternoon-cascade-bank",
+      "before": [
+        168,
+        3047371
+      ],
+      "after": [
+        724,
+        5473443
+      ]
+    },
+    {
+      "name": "afternoon-cart-crate",
+      "before": [
+        1400,
+        6972812
+      ],
+      "after": [
+        1402,
+        7035381
+      ]
+    },
+    {
+      "name": "afternoon-cart-side",
+      "before": [
+        133,
+        2156550
+      ],
+      "after": [
+        135,
+        2169323
+      ]
+    },
+    {
+      "name": "afternoon-cart-rims",
+      "before": [
+        1471,
+        8014299
+      ],
+      "after": [
+        1473,
+        8075394
+      ]
+    },
+    {
+      "name": "afternoon-cascade-leaf-detail",
+      "before": [
+        1444,
+        7315832
+      ],
+      "after": [
+        1446,
+        7396380
+      ]
+    },
+    {
+      "name": "afternoon-lawn",
+      "before": [
+        235,
+        3256385
+      ],
+      "after": [
+        235,
+        3306843
+      ]
+    },
+    {
+      "name": "afternoon-meadow",
+      "before": [
+        240,
+        5410026
+      ],
+      "after": [
+        244,
+        5412046
+      ]
+    },
+    {
+      "name": "afternoon-hill-turn",
+      "before": [
+        1466,
+        8226473
+      ],
+      "after": [
+        1468,
+        8274437
+      ]
+    },
+    {
+      "name": "afternoon-harbour-side",
+      "before": [
+        595,
+        4809591
+      ],
+      "after": [
+        597,
+        4872900
+      ]
+    },
+    {
+      "name": "afternoon-forest",
+      "before": [
+        242,
+        5339809
+      ],
+      "after": [
+        246,
+        5343414
+      ]
+    },
+    {
+      "name": "afternoon-edge",
+      "before": [
+        249,
+        5634333
+      ],
+      "after": [
+        253,
+        5639898
+      ]
+    },
+    {
+      "name": "afternoon-lip",
+      "before": [
+        315,
+        4710064
+      ],
+      "after": [
+        317,
+        4738644
+      ]
+    },
+    {
+      "name": "afternoon-basin",
+      "before": [
+        264,
+        3845927
+      ],
+      "after": [
+        265,
+        3842741
+      ]
+    },
+    {
+      "name": "afternoon-river-bend",
+      "before": [
+        238,
+        5078666
+      ],
+      "after": [
+        239,
+        5107294
+      ]
+    },
+    {
+      "name": "afternoon-river-run",
+      "before": [
+        271,
+        6177825
+      ],
+      "after": [
+        271,
+        6173137
+      ]
+    },
+    {
+      "name": "afternoon-lip-top",
+      "before": [
+        1466,
+        7521511
+      ],
+      "after": [
+        2024,
+        10030693
+      ]
+    },
+    {
+      "name": "night-art-a-street",
+      "before": [
+        1174,
+        7080896
+      ],
+      "after": [
+        1174,
+        7128568
+      ]
+    },
+    {
+      "name": "night-art-b-konbini",
+      "before": [
+        617,
+        6095639
+      ],
+      "after": [
+        617,
+        6142699
+      ]
+    },
+    {
+      "name": "night-art-c-alley",
+      "before": [
+        460,
+        5648958
+      ],
+      "after": [
+        462,
+        5697528
+      ]
+    },
+    {
+      "name": "night-art-d-laundry",
+      "before": [
+        442,
+        6957788
+      ],
+      "after": [
+        445,
+        7028898
+      ]
+    },
+    {
+      "name": "night-shop-interior",
+      "before": [
+        497,
+        5331017
+      ],
+      "after": [
+        499,
+        5378891
+      ]
+    },
+    {
+      "name": "night-cascade-bank",
+      "before": [
+        172,
+        3054857
+      ],
+      "after": [
+        172,
+        3051637
+      ]
+    },
+    {
+      "name": "night-cart-crate",
+      "before": [
+        1404,
+        6980298
+      ],
+      "after": [
+        1962,
+        9472159
+      ]
+    },
+    {
+      "name": "night-cart-side",
+      "before": [
+        137,
+        2164036
+      ],
+      "after": [
+        139,
+        2176809
+      ]
+    },
+    {
+      "name": "night-cart-rims",
+      "before": [
+        1475,
+        8021785
+      ],
+      "after": [
+        1477,
+        8082880
+      ]
+    },
+    {
+      "name": "night-ground-01",
+      "before": [
+        885,
+        5720288
+      ],
+      "after": [
+        887,
+        5768436
+      ]
+    },
+    {
+      "name": "night-ground-02",
+      "before": [
+        217,
+        3887348
+      ],
+      "after": [
+        217,
+        3884786
+      ]
+    },
+    {
+      "name": "night-spawn-1",
+      "before": [
+        1303,
+        8183560
+      ],
+      "after": [
+        1303,
+        8228968
+      ]
+    },
+    {
+      "name": "night-cross-shop",
+      "before": [
+        788,
+        6632418
+      ],
+      "after": [
+        788,
+        6678096
+      ]
+    },
+    {
+      "name": "night-forest",
+      "before": [
+        246,
+        5347295
+      ],
+      "after": [
+        250,
+        5350900
+      ]
+    }
+  ],
+  "walk": [
+    {
+      "view": "first",
+      "start": [
+        281.6,
+        8.812,
+        934
+      ],
+      "end": [
+        280.6616427886665,
+        8.436264267351934,
+        920.5808666911405
+      ],
+      "fps": 77.53871267599253,
+      "p95": 15.799999999995634,
+      "max": 31.10000000000582,
+      "distance": 13.457147928063835,
+      "count": 342,
+      "overBudget": 10
+    },
+    {
+      "view": "third",
+      "start": [
+        281.6,
+        8.812,
+        934
+      ],
+      "end": [
+        280.6629034723692,
+        8.43676906862477,
+        920.5988953080275
+      ],
+      "fps": 78.47406500192773,
+      "p95": 15,
+      "max": 30.69999999999709,
+      "distance": 13.439068238503936,
+      "count": 346,
+      "overBudget": 2
+    }
+  ],
+  "probes": [
+    {
+      "path": [
+        [
+          0,
+          40836,
+          0
+        ],
+        [
+          220,
+          0,
+          1749
+        ],
+        [
+          570,
+          0,
+          1749
+        ],
+        [
+          0,
+          40836,
+          0
+        ]
+      ],
+      "patches": 887,
+      "captures": [
+        [
+          "forest",
+          [
+            [
+              "vegetation-grove-rock",
+              46,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              137,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              109,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              155,
+              true
+            ]
+          ]
+        ],
+        [
+          "edge",
+          [
+            [
+              "vegetation-grove-rock",
+              56,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              167,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              134,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              190,
+              true
+            ]
+          ]
+        ],
+        [
+          "sample-e-harbour",
+          [
+            [
+              "vegetation-grove-rock",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              0,
+              true
+            ]
+          ]
+        ],
+        [
+          "art-a-street",
+          [
+            [
+              "vegetation-grove-rock",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              0,
+              true
+            ]
+          ]
+        ]
+      ],
+      "plan": {
+        "version": 1,
+        "fingerprint": "1055:2727829:296620.2:943601.4",
+        "items": [
+          {
+            "area": "01-left-wall",
+            "cell": 0,
+            "kind": "poster",
+            "pos": [
+              -4.84,
+              1.55,
+              30.2
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0105,
+              -0.9999
+            ],
+            "w": 0.484,
+            "h": 0.671
+          },
+          {
+            "area": "01-left-wall",
+            "cell": 9,
+            "kind": "sticker",
+            "pos": [
+              -4.84,
+              1.3,
+              29.3
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              -0.1831,
+              -0.9831
+            ],
+            "w": 0.3,
+            "h": 0.3
+          },
+          {
+            "area": "01-left-wall",
+            "cell": 3,
+            "kind": "poster",
+            "pos": [
+              -4.84,
+              1.45,
+              27.2
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              -0.0005,
+              -1
+            ],
+            "w": 0.44,
+            "h": 0.61
+          },
+          {
+            "area": "01-left-pole",
+            "cell": 10,
+            "kind": "sticker",
+            "pos": [
+              -3.3504,
+              1.75,
+              28.8388
+            ],
+            "normal": [
+              -0.309,
+              0,
+              0.9511
+            ],
+            "right": [
+              0.9436,
+              -0.1246,
+              0.3066
+            ],
+            "w": 0.16,
+            "h": 0.16
+          },
+          {
+            "area": "01-right-shop",
+            "cell": 5,
+            "kind": "poster",
+            "pos": [
+              6.4178,
+              1.5,
+              24.46
+            ],
+            "normal": [
+              -0.8506,
+              0,
+              -0.5258
+            ],
+            "right": [
+              -0.5258,
+              0.0032,
+              0.8506
+            ],
+            "w": 0.62,
+            "h": 0.8595
+          },
+          {
+            "area": "01-right-shop",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              5.546,
+              3.05,
+              28.28
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0143,
+              0.9999
+            ],
+            "w": 0.34,
+            "h": 0.34
+          },
+          {
+            "area": "01-right-shop",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              6.27,
+              1.5,
+              21.75
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.999,
+              -0.0442,
+              0
+            ],
+            "w": 0.34,
+            "h": 0.34
+          },
+          {
+            "area": "01-right-pole",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              3.32,
+              1.9,
+              23.1306
+            ],
+            "normal": [
+              -0.812,
+              0.0065,
+              0.5836
+            ],
+            "right": [
+              0.5783,
+              -0.1261,
+              0.806
+            ],
+            "w": 0.22,
+            "h": 0.22
+          },
+          {
+            "area": "21-mailboxes",
+            "cell": 7,
+            "kind": "poster",
+            "pos": [
+              -3,
+              6.75,
+              -123.252
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.9998,
+              0.0204,
+              0
+            ],
+            "w": 0.42,
+            "h": 0.5823
+          },
+          {
+            "area": "21-mailboxes",
+            "cell": 9,
+            "kind": "sticker",
+            "pos": [
+              -1.85,
+              6.25,
+              -123.25
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.9943,
+              0.1066,
+              0
+            ],
+            "w": 0.2,
+            "h": 0.2
+          },
+          {
+            "area": "main",
+            "cell": 0,
+            "kind": "poster",
+            "pos": [
+              -9.369,
+              1.4303,
+              9.0226
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0085,
+              -1
+            ],
+            "w": 0.3685,
+            "h": 0.5109
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              8.6,
+              1.8712,
+              6.2454
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0439,
+              0.999
+            ],
+            "w": 0.1448,
+            "h": 0.1448
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              8.6,
+              1.1044,
+              6.0741
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.205,
+              0.9788
+            ],
+            "w": 0.1464,
+            "h": 0.1464
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              5.0498,
+              1.1225,
+              14.6932
+            ],
+            "normal": [
+              -0.8525,
+              0,
+              0.5227
+            ],
+            "right": [
+              0.5204,
+              0.0931,
+              0.8488
+            ],
+            "w": 0.1313,
+            "h": 0.1313
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              6,
+              1.2023,
+              20.3267
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0869,
+              0.9962
+            ],
+            "w": 0.1312,
+            "h": 0.1312
+          },
+          {
+            "area": "laundry",
+            "cell": 7,
+            "kind": "poster",
+            "pos": [
+              7.5398,
+              6.3294,
+              -123.25
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.9999,
+              -0.0158,
+              0
+            ],
+            "w": 0.6149,
+            "h": 0.8525
+          },
+          {
+            "area": "laundry",
+            "cell": 10,
+            "kind": "sticker",
+            "pos": [
+              5.9703,
+              6.0147,
+              -123.25
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.985,
+              -0.1723,
+              0
+            ],
+            "w": 0.1732,
+            "h": 0.1732
+          },
+          {
+            "area": "rear",
+            "cell": 4,
+            "kind": "poster",
+            "pos": [
+              2.9427,
+              6.1145,
+              -133.45
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9999,
+              0.0161,
+              0
+            ],
+            "w": 0.554,
+            "h": 0.7681
+          },
+          {
+            "area": "rear",
+            "cell": 4,
+            "kind": "poster",
+            "pos": [
+              6.2559,
+              5.7507,
+              -133.45
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9997,
+              -0.0256,
+              0
+            ],
+            "w": 0.5994,
+            "h": 0.831
+          },
+          {
+            "area": "rear",
+            "cell": 3,
+            "kind": "poster",
+            "pos": [
+              0.6796,
+              5.7972,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9999,
+              0.017,
+              0
+            ],
+            "w": 0.6133,
+            "h": 0.8503
+          },
+          {
+            "area": "rear",
+            "cell": 3,
+            "kind": "poster",
+            "pos": [
+              -3.3747,
+              6.2966,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -1,
+              0.001,
+              0
+            ],
+            "w": 0.4893,
+            "h": 0.6783
+          },
+          {
+            "area": "rear",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              4.4536,
+              6.4387,
+              -133.45
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9779,
+              0.2089,
+              0
+            ],
+            "w": 0.2213,
+            "h": 0.2213
+          },
+          {
+            "area": "rear",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              7.6323,
+              6.1887,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9815,
+              0.1914,
+              0
+            ],
+            "w": 0.2131,
+            "h": 0.2131
+          },
+          {
+            "area": "rear",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              -14.7133,
+              6.4913,
+              -132.5
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9841,
+              -0.1777,
+              0
+            ],
+            "w": 0.2065,
+            "h": 0.2065
+          },
+          {
+            "area": "rear",
+            "cell": 12,
+            "kind": "doodle",
+            "pos": [
+              20.5278,
+              6.1463,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9989,
+              -0.0474,
+              0
+            ],
+            "w": 0.3639,
+            "h": 0.3639
+          },
+          {
+            "area": "rear",
+            "cell": 12,
+            "kind": "doodle",
+            "pos": [
+              -1.0162,
+              5.9339,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9856,
+              0.1691,
+              0
+            ],
+            "w": 0.3414,
+            "h": 0.3414
+          }
+        ]
+      },
+      "stats": {
+        "posters": 10,
+        "stickers": 14,
+        "doodles": 2,
+        "rejected": 141,
+        "byArea": {
+          "01-left-wall": [
+            {
+              "kind": "poster",
+              "at": [
+                -4.84,
+                1.55,
+                30.2
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                -4.84,
+                1.3,
+                29.3
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                -4.84,
+                1.45,
+                27.2
+              ]
+            }
+          ],
+          "01-left-pole": [
+            {
+              "kind": "sticker",
+              "at": [
+                -3.35,
+                1.75,
+                28.84
+              ]
+            }
+          ],
+          "01-right-shop": [
+            {
+              "kind": "poster",
+              "at": [
+                6.42,
+                1.5,
+                24.46
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                5.55,
+                3.05,
+                28.28
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                6.27,
+                1.5,
+                21.75
+              ]
+            }
+          ],
+          "01-right-pole": [
+            {
+              "kind": "sticker",
+              "at": [
+                3.32,
+                1.9,
+                23.13
+              ]
+            }
+          ],
+          "21-mailboxes": [
+            {
+              "kind": "poster",
+              "at": [
+                -3,
+                6.75,
+                -123.25
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                -1.85,
+                6.25,
+                -123.25
+              ]
+            }
+          ],
+          "main": [
+            {
+              "kind": "poster",
+              "at": [
+                -9.37,
+                1.43,
+                9.02
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                8.6,
+                1.87,
+                6.25
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                8.6,
+                1.1,
+                6.07
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                5.05,
+                1.12,
+                14.69
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                6,
+                1.2,
+                20.33
+              ]
+            }
+          ],
+          "laundry": [
+            {
+              "kind": "poster",
+              "at": [
+                7.54,
+                6.33,
+                -123.25
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                5.97,
+                6.01,
+                -123.25
+              ]
+            }
+          ],
+          "rear": [
+            {
+              "kind": "poster",
+              "at": [
+                2.94,
+                6.11,
+                -133.45
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                6.26,
+                5.75,
+                -133.45
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                0.68,
+                5.8,
+                -131
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                -3.37,
+                6.3,
+                -131
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                4.45,
+                6.44,
+                -133.45
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                7.63,
+                6.19,
+                -131
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                -14.71,
+                6.49,
+                -132.5
+              ]
+            },
+            {
+              "kind": "doodle",
+              "at": [
+                20.53,
+                6.15,
+                -131
+              ]
+            },
+            {
+              "kind": "doodle",
+              "at": [
+                -1.02,
+                5.93,
+                -131
+              ]
+            }
+          ]
+        },
+        "source": "planned (forced)",
+        "rays": 3474,
+        "explicit": {
+          "placed": 10,
+          "adjusted": [
+            {
+              "at": "01-left-wall#0",
+              "slide": 0.4,
+              "up": 0.5,
+              "size": 0.88
+            },
+            {
+              "at": "01-left-wall#9",
+              "slide": -0.4,
+              "up": 0,
+              "size": 1
+            },
+            {
+              "at": "01-left-wall#3",
+              "slide": 0.2,
+              "up": 0.3,
+              "size": 0.88
+            }
+          ],
+          "missed": []
+        },
+        "drawCalls": 1,
+        "triangles": 52
+      }
+    },
+    {
+      "path": [
+        [
+          0,
+          40836,
+          0
+        ],
+        [
+          220,
+          0,
+          1749
+        ],
+        [
+          570,
+          0,
+          1749
+        ],
+        [
+          0,
+          40836,
+          0
+        ]
+      ],
+      "patches": 887,
+      "captures": [
+        [
+          "forest",
+          [
+            [
+              "vegetation-grove-rock",
+              46,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              137,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              109,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              155,
+              true
+            ]
+          ]
+        ],
+        [
+          "edge",
+          [
+            [
+              "vegetation-grove-rock",
+              56,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              167,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              134,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              190,
+              true
+            ]
+          ]
+        ],
+        [
+          "sample-e-harbour",
+          [
+            [
+              "vegetation-grove-rock",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              0,
+              true
+            ]
+          ]
+        ],
+        [
+          "art-a-street",
+          [
+            [
+              "vegetation-grove-rock",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-chip",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-fern",
+              0,
+              true
+            ],
+            [
+              "vegetation-grove-contact",
+              0,
+              true
+            ]
+          ]
+        ]
+      ],
+      "plan": {
+        "version": 1,
+        "fingerprint": "1055:2727829:296620.2:943601.4",
+        "items": [
+          {
+            "area": "01-left-wall",
+            "cell": 0,
+            "kind": "poster",
+            "pos": [
+              -4.84,
+              1.55,
+              30.2
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0105,
+              -0.9999
+            ],
+            "w": 0.484,
+            "h": 0.671
+          },
+          {
+            "area": "01-left-wall",
+            "cell": 9,
+            "kind": "sticker",
+            "pos": [
+              -4.84,
+              1.3,
+              29.3
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              -0.1831,
+              -0.9831
+            ],
+            "w": 0.3,
+            "h": 0.3
+          },
+          {
+            "area": "01-left-wall",
+            "cell": 3,
+            "kind": "poster",
+            "pos": [
+              -4.84,
+              1.45,
+              27.2
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              -0.0005,
+              -1
+            ],
+            "w": 0.44,
+            "h": 0.61
+          },
+          {
+            "area": "01-left-pole",
+            "cell": 10,
+            "kind": "sticker",
+            "pos": [
+              -3.3504,
+              1.75,
+              28.8388
+            ],
+            "normal": [
+              -0.309,
+              0,
+              0.9511
+            ],
+            "right": [
+              0.9436,
+              -0.1246,
+              0.3066
+            ],
+            "w": 0.16,
+            "h": 0.16
+          },
+          {
+            "area": "01-right-shop",
+            "cell": 5,
+            "kind": "poster",
+            "pos": [
+              6.4178,
+              1.5,
+              24.46
+            ],
+            "normal": [
+              -0.8506,
+              0,
+              -0.5258
+            ],
+            "right": [
+              -0.5258,
+              0.0032,
+              0.8506
+            ],
+            "w": 0.62,
+            "h": 0.8595
+          },
+          {
+            "area": "01-right-shop",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              5.546,
+              3.05,
+              28.28
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0143,
+              0.9999
+            ],
+            "w": 0.34,
+            "h": 0.34
+          },
+          {
+            "area": "01-right-shop",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              6.27,
+              1.5,
+              21.75
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.999,
+              -0.0442,
+              0
+            ],
+            "w": 0.34,
+            "h": 0.34
+          },
+          {
+            "area": "01-right-pole",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              3.32,
+              1.9,
+              23.1306
+            ],
+            "normal": [
+              -0.812,
+              0.0065,
+              0.5836
+            ],
+            "right": [
+              0.5783,
+              -0.1261,
+              0.806
+            ],
+            "w": 0.22,
+            "h": 0.22
+          },
+          {
+            "area": "21-mailboxes",
+            "cell": 7,
+            "kind": "poster",
+            "pos": [
+              -3,
+              6.75,
+              -123.252
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.9998,
+              0.0204,
+              0
+            ],
+            "w": 0.42,
+            "h": 0.5823
+          },
+          {
+            "area": "21-mailboxes",
+            "cell": 9,
+            "kind": "sticker",
+            "pos": [
+              -1.85,
+              6.25,
+              -123.25
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.9943,
+              0.1066,
+              0
+            ],
+            "w": 0.2,
+            "h": 0.2
+          },
+          {
+            "area": "main",
+            "cell": 0,
+            "kind": "poster",
+            "pos": [
+              -9.369,
+              1.4303,
+              9.0226
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0085,
+              -1
+            ],
+            "w": 0.3685,
+            "h": 0.5109
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              8.6,
+              1.8712,
+              6.2454
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0439,
+              0.999
+            ],
+            "w": 0.1448,
+            "h": 0.1448
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              8.6,
+              1.1044,
+              6.0741
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.205,
+              0.9788
+            ],
+            "w": 0.1464,
+            "h": 0.1464
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              5.0498,
+              1.1225,
+              14.6932
+            ],
+            "normal": [
+              -0.8525,
+              0,
+              0.5227
+            ],
+            "right": [
+              0.5204,
+              0.0931,
+              0.8488
+            ],
+            "w": 0.1313,
+            "h": 0.1313
+          },
+          {
+            "area": "main",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              6,
+              1.2023,
+              20.3267
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ],
+            "right": [
+              0,
+              0.0869,
+              0.9962
+            ],
+            "w": 0.1312,
+            "h": 0.1312
+          },
+          {
+            "area": "laundry",
+            "cell": 7,
+            "kind": "poster",
+            "pos": [
+              7.5398,
+              6.3294,
+              -123.25
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.9999,
+              -0.0158,
+              0
+            ],
+            "w": 0.6149,
+            "h": 0.8525
+          },
+          {
+            "area": "laundry",
+            "cell": 10,
+            "kind": "sticker",
+            "pos": [
+              5.9703,
+              6.0147,
+              -123.25
+            ],
+            "normal": [
+              0,
+              0,
+              1
+            ],
+            "right": [
+              0.985,
+              -0.1723,
+              0
+            ],
+            "w": 0.1732,
+            "h": 0.1732
+          },
+          {
+            "area": "rear",
+            "cell": 4,
+            "kind": "poster",
+            "pos": [
+              2.9427,
+              6.1145,
+              -133.45
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9999,
+              0.0161,
+              0
+            ],
+            "w": 0.554,
+            "h": 0.7681
+          },
+          {
+            "area": "rear",
+            "cell": 4,
+            "kind": "poster",
+            "pos": [
+              6.2559,
+              5.7507,
+              -133.45
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9997,
+              -0.0256,
+              0
+            ],
+            "w": 0.5994,
+            "h": 0.831
+          },
+          {
+            "area": "rear",
+            "cell": 3,
+            "kind": "poster",
+            "pos": [
+              0.6796,
+              5.7972,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9999,
+              0.017,
+              0
+            ],
+            "w": 0.6133,
+            "h": 0.8503
+          },
+          {
+            "area": "rear",
+            "cell": 3,
+            "kind": "poster",
+            "pos": [
+              -3.3747,
+              6.2966,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -1,
+              0.001,
+              0
+            ],
+            "w": 0.4893,
+            "h": 0.6783
+          },
+          {
+            "area": "rear",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              4.4536,
+              6.4387,
+              -133.45
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9779,
+              0.2089,
+              0
+            ],
+            "w": 0.2213,
+            "h": 0.2213
+          },
+          {
+            "area": "rear",
+            "cell": 8,
+            "kind": "sticker",
+            "pos": [
+              7.6323,
+              6.1887,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9815,
+              0.1914,
+              0
+            ],
+            "w": 0.2131,
+            "h": 0.2131
+          },
+          {
+            "area": "rear",
+            "cell": 11,
+            "kind": "sticker",
+            "pos": [
+              -14.7133,
+              6.4913,
+              -132.5
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9841,
+              -0.1777,
+              0
+            ],
+            "w": 0.2065,
+            "h": 0.2065
+          },
+          {
+            "area": "rear",
+            "cell": 12,
+            "kind": "doodle",
+            "pos": [
+              20.5278,
+              6.1463,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9989,
+              -0.0474,
+              0
+            ],
+            "w": 0.3639,
+            "h": 0.3639
+          },
+          {
+            "area": "rear",
+            "cell": 12,
+            "kind": "doodle",
+            "pos": [
+              -1.0162,
+              5.9339,
+              -131
+            ],
+            "normal": [
+              0,
+              0,
+              -1
+            ],
+            "right": [
+              -0.9856,
+              0.1691,
+              0
+            ],
+            "w": 0.3414,
+            "h": 0.3414
+          }
+        ]
+      },
+      "stats": {
+        "posters": 10,
+        "stickers": 14,
+        "doodles": 2,
+        "rejected": 141,
+        "byArea": {
+          "01-left-wall": [
+            {
+              "kind": "poster",
+              "at": [
+                -4.84,
+                1.55,
+                30.2
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                -4.84,
+                1.3,
+                29.3
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                -4.84,
+                1.45,
+                27.2
+              ]
+            }
+          ],
+          "01-left-pole": [
+            {
+              "kind": "sticker",
+              "at": [
+                -3.35,
+                1.75,
+                28.84
+              ]
+            }
+          ],
+          "01-right-shop": [
+            {
+              "kind": "poster",
+              "at": [
+                6.42,
+                1.5,
+                24.46
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                5.55,
+                3.05,
+                28.28
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                6.27,
+                1.5,
+                21.75
+              ]
+            }
+          ],
+          "01-right-pole": [
+            {
+              "kind": "sticker",
+              "at": [
+                3.32,
+                1.9,
+                23.13
+              ]
+            }
+          ],
+          "21-mailboxes": [
+            {
+              "kind": "poster",
+              "at": [
+                -3,
+                6.75,
+                -123.25
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                -1.85,
+                6.25,
+                -123.25
+              ]
+            }
+          ],
+          "main": [
+            {
+              "kind": "poster",
+              "at": [
+                -9.37,
+                1.43,
+                9.02
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                8.6,
+                1.87,
+                6.25
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                8.6,
+                1.1,
+                6.07
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                5.05,
+                1.12,
+                14.69
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                6,
+                1.2,
+                20.33
+              ]
+            }
+          ],
+          "laundry": [
+            {
+              "kind": "poster",
+              "at": [
+                7.54,
+                6.33,
+                -123.25
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                5.97,
+                6.01,
+                -123.25
+              ]
+            }
+          ],
+          "rear": [
+            {
+              "kind": "poster",
+              "at": [
+                2.94,
+                6.11,
+                -133.45
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                6.26,
+                5.75,
+                -133.45
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                0.68,
+                5.8,
+                -131
+              ]
+            },
+            {
+              "kind": "poster",
+              "at": [
+                -3.37,
+                6.3,
+                -131
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                4.45,
+                6.44,
+                -133.45
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                7.63,
+                6.19,
+                -131
+              ]
+            },
+            {
+              "kind": "sticker",
+              "at": [
+                -14.71,
+                6.49,
+                -132.5
+              ]
+            },
+            {
+              "kind": "doodle",
+              "at": [
+                20.53,
+                6.15,
+                -131
+              ]
+            },
+            {
+              "kind": "doodle",
+              "at": [
+                -1.02,
+                5.93,
+                -131
+              ]
+            }
+          ]
+        },
+        "source": "planned (forced)",
+        "rays": 3474,
+        "explicit": {
+          "placed": 10,
+          "adjusted": [
+            {
+              "at": "01-left-wall#0",
+              "slide": 0.4,
+              "up": 0.5,
+              "size": 0.88
+            },
+            {
+              "at": "01-left-wall#9",
+              "slide": -0.4,
+              "up": 0,
+              "size": 1
+            },
+            {
+              "at": "01-left-wall#3",
+              "slide": 0.2,
+              "up": 0.3,
+              "size": 0.88
+            }
+          ],
+          "missed": []
+        },
+        "drawCalls": 1,
+        "triangles": 52
+      }
+    }
+  ],
+  "bakes": [
+    {
+      "time": "evening",
+      "models": [
+        {
+          "path": "/assets/models/boulders.glb",
+          "sha256": "05123f357a9b8029fff53fe962c8304df64824d73053bf4de574b65cde41bd1a",
+          "length": 669820
+        },
+        {
+          "path": "/assets/models/lighthouse.glb",
+          "sha256": "53f9ba81d89a1c4485590581a481679081eba129dd74047251b7d1e3a58d47fa",
+          "length": 4857788
+        },
+        {
+          "path": "/assets/models/menhir.glb",
+          "sha256": "82d68e3300134f1eb851707528d09cca01d6fb5db91e597b14de15b9e7bacb6c",
+          "length": 620588
+        },
+        {
+          "path": "/assets/models/tree.glb",
+          "sha256": "2030e3db94e8f0b7e57cb46e339a00b88ea4f1a3f3e8ebe03ea1eed5d81ef9d0",
+          "length": 2687820
+        },
+        {
+          "path": "/assets/town/cairnwick.bin",
+          "sha256": "87a55100636efeea7de019ed9f7d680357b15d952e540df111d65ffe659eacb2",
+          "length": 10427172
+        },
+        {
+          "path": "/assets/town/fields.bin",
+          "sha256": "76998bb9bb27c06d0150a866fc9e79f9b29135419a0207f504d7b6cbe175ed33",
+          "length": 12404076
+        },
+        {
+          "path": "/assets/town/larkhaven.bin",
+          "sha256": "c21f34a0bb6df9257c367f1ac387a19a49289cf5f9f751ea7901fe534b761204",
+          "length": 49242248
+        },
+        {
+          "path": "/blocks/skyline-tower-landmark-billboard.glb",
+          "sha256": "dd37d329042d49d6a1b8b5caf909433907eecfcb9d759e20d01696757972b3aa",
+          "length": 151712
+        },
+        {
+          "path": "/blocks/skyline-tower-landmark-tank.glb",
+          "sha256": "24a2bca65a4e720868da9b9621b823309efac964a3fc9e61a25e711bbaf507a1",
+          "length": 152356
+        },
+        {
+          "path": "/blocks/skyline-tower-midrise30-billboard.glb",
+          "sha256": "027f232e201dd03ca537e75fd70679b26b9417f7d80b9cdf24aaa652b1575796",
+          "length": 56008
+        },
+        {
+          "path": "/blocks/skyline-tower-midrise30-tank.glb",
+          "sha256": "004f5f43ac41de5e6ae66d12d83b1fa81f07cdf8268cd99e996885a5bbc5d165",
+          "length": 56636
+        },
+        {
+          "path": "/blocks/skyline-tower-setback-billboard.glb",
+          "sha256": "38601f9d846dd6abab1a69162de33621d2dcc67f09e0ca2ab057dbddbd4955de",
+          "length": 96888
+        },
+        {
+          "path": "/blocks/skyline-tower-setback-tank.glb",
+          "sha256": "cb79350def84b4083251631f78dc7b57281c48d4cd9fa915eb8199525508151e",
+          "length": 97520
+        },
+        {
+          "path": "/blocks/skyline-tower-slab-billboard.glb",
+          "sha256": "ff5adfa10d667df072ec6a0383fd2c9d049a2f62168cda8e850678665e29f1bb",
+          "length": 65632
+        },
+        {
+          "path": "/blocks/skyline-tower-slab-tank.glb",
+          "sha256": "8b7dc551ed9abc6018ae50f7b44aa033be6ae730d1a18f3e7273d3b43a6b7e2c",
+          "length": 66260
+        },
+        {
+          "path": "/blocks/skyline-tower-slim-billboard.glb",
+          "sha256": "2d5c01ea6db99850d14b52765431f8d3baea49488cda6779c7cd1bc0fec3737d",
+          "length": 114276
+        },
+        {
+          "path": "/blocks/skyline-tower-slim-tank.glb",
+          "sha256": "ed0c7903c3fdc0d2de8ea5c1bf68b8c74091d347e9134bf26bf3f7668167b6f8",
+          "length": 114904
+        },
+        {
+          "path": "/blocks/street-facade-01.glb",
+          "sha256": "34c89444357738fac3f6152cbfbe16905ee6f31836fe7bbc82a03acb917233f5",
+          "length": 75504
+        },
+        {
+          "path": "/blocks/street-facade-02.glb",
+          "sha256": "36883d7da428d4d45354ce8f568e0bbbdbf50666bd7ed867707aa6652bc32004",
+          "length": 73516
+        },
+        {
+          "path": "/blocks/street-facade-03.glb",
+          "sha256": "36fb3884ce2a1362b49f8a7dfafaf7cf586f48d39119a5815b9ba7849daefe53",
+          "length": 84980
+        },
+        {
+          "path": "/blocks/street-facade-04.glb",
+          "sha256": "f517cf41324347fa011284c37982e5d6e65ec994634bdfadf5e0a19f2972cd2c",
+          "length": 342580
+        },
+        {
+          "path": "/grass-v2/flower-pink.glb",
+          "sha256": "7aa146148847e99618b2583f10d73a04b77a2430854ea8c4ed4a12af80ed9291",
+          "length": 119456
+        },
+        {
+          "path": "/grass-v2/flower-white.glb",
+          "sha256": "6cbc8f7c3de12b4ea91b1f755d6c369c57989c1ac3f7d4cf7d0c865cef21d527",
+          "length": 119456
+        },
+        {
+          "path": "/grass-v2/flower-yellow.glb",
+          "sha256": "c2ea4899c15284ea6834892324f9d335983b11538ba8f4d67b990e83bc476b5b",
+          "length": 119456
+        },
+        {
+          "path": "/konbini-interior/konbini-interior.glb",
+          "sha256": "61448e2061653681e2a01adedb0cd82bf7723b6a6c58677c66dcc0945f73fce3",
+          "length": 2930668
+        },
+        {
+          "path": "/mature-sakura/mature-sakura.glb",
+          "sha256": "14716b7af7db3bcae453b17ebe97a9fa0d4d38155731cc2b56ed28e4fa7b24f3",
+          "length": 2193656
+        },
+        {
+          "path": "/poles-v2/pole-utility-a.glb",
+          "sha256": "88e7d19c5e25ba32d2c921a9e4ea295e14244b30e51848c2224e965344c01d66",
+          "length": 28356
+        },
+        {
+          "path": "/poles-v2/pole-utility-b.glb",
+          "sha256": "7ab36b87cef9280b79f5d9d715aa80634fcd2c4a90517136fce1543418d4e7b7",
+          "length": 30116
+        },
+        {
+          "path": "/prop-assets/plastic_crate_02/plastic_crate_02_1k.gltf",
+          "sha256": "531f7ba7d4b501759b04fb704db1948bcaab34d8342e71e3f5877d9f0340dba7",
+          "length": 2947
+        },
+        {
+          "path": "/prop-assets/plastic_crate_02/plastic_crate_02.bin",
+          "sha256": "f51696aa04643b5c1948da88be8ce1d4e92596ae4908b0132cd690f8fb8e0b63",
+          "length": 186848
+        },
+        {
+          "path": "/station-art/alley-workshop.glb",
+          "sha256": "b8286aa8f9cc5c735d7d847bcc4c1b8b71f31a6ca049aabb531e68c3252c8fc2",
+          "length": 70344
+        },
+        {
+          "path": "/station-art/laundry-infill.glb",
+          "sha256": "d945d0756f402227ae329d1408707a428c120646aa3bac73c927821d98183be6",
+          "length": 60052
+        },
+        {
+          "path": "/station-art/station-exchange.glb",
+          "sha256": "03584bb83631b49b118727b9b37a2a021dee693365263acecef24e56b9621a78",
+          "length": 79160
+        },
+        {
+          "path": "/station-foliage/bank-shrub-a.glb",
+          "sha256": "df7d6e3d6f973cc8e8000c26f06454564788ffafd70c807059e7b09138e72222",
+          "length": 18092
+        },
+        {
+          "path": "/station-foliage/bank-shrub-b.glb",
+          "sha256": "bbe1b4717f9b14c29c982cd094253910bfae424284688de6ddb8e8825194da2b",
+          "length": 18096
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-a-far.glb",
+          "sha256": "48231a05d9ea49c7bb310dd05ebb4d0a743f5a8d3200fdb5156ca2028427de06",
+          "length": 12200
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-a.glb",
+          "sha256": "1174bd83819db96ce968eeb4aa027257db5c59becaa5892e07aad69d20645fbe",
+          "length": 71080
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-b-far.glb",
+          "sha256": "fc546060fadf03fbd2ecca89df66da22991627b318023253a12a3a1a2b436a08",
+          "length": 12200
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-b.glb",
+          "sha256": "3eef7705cc9622f7d905ea8a943a1fbfc4029b7dd9bee45aa68e81aac5da1a72",
+          "length": 71080
+        },
+        {
+          "path": "/station-foliage/cascade-rocks/cascade-gorge.glb",
+          "sha256": "0316e1849af619328f524d28797f96624a018aa60342104538be3a4a5b4a8ebf",
+          "length": 827772
+        },
+        {
+          "path": "/station-foliage/cascade-rocks/cascade-rocks.glb",
+          "sha256": "681f121ca102dd5d1a5a63de1018e45912064f9f464c2d03137855a2a2cdc1c1",
+          "length": 53404
+        },
+        {
+          "path": "/station-foliage/cascade-shrubs.glb",
+          "sha256": "b7b7682248f9c55a18f2af6b1eb130cc7ea770e988bc3c161a6924575352ce48",
+          "length": 250204
+        },
+        {
+          "path": "/station-foliage/edge-hedge.glb",
+          "sha256": "a42bce16d30b758581e6e9e3c1eaf1f91b5685dc1bf89bb6ca7d4153bd9f8a87",
+          "length": 26624
+        },
+        {
+          "path": "/station-foliage/harbour-cart/citrus.glb",
+          "sha256": "2fe321e695a98a5907a4875e9c9718bfcdc6eefed1e0ffa768714e6449ce9612",
+          "length": 710372
+        },
+        {
+          "path": "/station-foliage/island-cherry-crown.glb",
+          "sha256": "b7dddb5d8034ae8c9107ff086d3d1d7f037280c2345bdf4e49540148246c4b62",
+          "length": 12624
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-grass-fan.glb",
+          "sha256": "71a5f3c24959a40039621aaef365d887f625d89038a6d87892e40fcdbecab521",
+          "length": 45788
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-grass-sweep.glb",
+          "sha256": "1af2f1cb24fb674dedc2e9e77141e518b2c6b722a73f47f5020efd9714793ad6",
+          "length": 42360
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-sward-bowed.glb",
+          "sha256": "b113c4792e2d5bf15d5ff573ddc6ae7c43df60f81b48f210953bf5397936017f",
+          "length": 66692
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-sward-low.glb",
+          "sha256": "6d165dd68c4fc621c6006098e77baf4adab41afc9198be282969eec774bd1bd4",
+          "length": 60136
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-a.glb",
+          "sha256": "46811a148716bc902bb40742decb6d26ef9c8d5b86d62c3fb41fda045baa875e",
+          "length": 3148
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-a.glb",
+          "sha256": "46811a148716bc902bb40742decb6d26ef9c8d5b86d62c3fb41fda045baa875e",
+          "length": 3148
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-b.glb",
+          "sha256": "1cea1209439614083e71935078d518bc321f91cee57f14019dad46a575f8c4e1",
+          "length": 3152
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-b.glb",
+          "sha256": "1cea1209439614083e71935078d518bc321f91cee57f14019dad46a575f8c4e1",
+          "length": 3152
+        },
+        {
+          "path": "/station-foliage/rail-leaf-sprays.glb",
+          "sha256": "379e59e3f79504a7756c13121e1dfbac62949fa27d8026a177f4d386a8a4d6f8",
+          "length": 38688
+        },
+        {
+          "path": "/station-foliage/station-cedar-far.glb",
+          "sha256": "95f26f05732327b324d14362df5b0135f5e66ea7036d9cb1833e24679cd29c8a",
+          "length": 9036
+        },
+        {
+          "path": "/station-foliage/station-cedar.glb",
+          "sha256": "2e71c9eab60f8971bbbd3f305ff6a87fe16cf8c8dd332510a0a0a9804711c2cb",
+          "length": 22520
+        },
+        {
+          "path": "/station-foliage/street-young-crown.glb",
+          "sha256": "5adfe28a6fd8ef474881c02a95662c63bde6d32781b240142ff0b4cf8649df74",
+          "length": 14920
+        },
+        {
+          "path": "/street-props-v3/prop-recycle-bin.glb",
+          "sha256": "8379a258afc35b2972c2b476cb3de01c4bd9bea0dfc2190ac5b00db509f5316a",
+          "length": 29208
+        },
+        {
+          "path": "/street-props-v3/prop-sign-stop.glb",
+          "sha256": "244a1ee263f3bb6f54d9b0329249b34877db3af2d029b58e19dada12ea8dc51f",
+          "length": 113504
+        },
+        {
+          "path": "/street-props-v3/prop-vending-coffee.glb",
+          "sha256": "fe0f26fb67b28409ec55bdcdaede23089667286d28ec3543da38456ca3728e02",
+          "length": 132544
+        },
+        {
+          "path": "/street-props-v3/prop-vending-drinks.glb",
+          "sha256": "6256c719002551f68ef4ccfc6b55ab8a9346899823258c09e120d949388575f2",
+          "length": 132540
+        },
+        {
+          "path": "/street-props/prop-guardrail.glb",
+          "sha256": "373de258336f977cf9653cb173165d3d9970170adde01b4a82ca2c71fdf94199",
+          "length": 5156
+        },
+        {
+          "path": "/street-props/prop-hydrant.glb",
+          "sha256": "9cf422eba08cf62b867c6c6c072d72337af45d21fb75305f58fb52f6b2561aad",
+          "length": 6536
+        },
+        {
+          "path": "/street-props/prop-postbox.glb",
+          "sha256": "6119d0398f7b578da9144a1115406a07025999ce42d375a2b94d44f29d9fb04c",
+          "length": 8204
+        },
+        {
+          "path": "/street-props/prop-sign-blue.glb",
+          "sha256": "c610a1db5a86ec127b149ef987e47d74d3b186cd6455105d1bf18ffdea6bac69",
+          "length": 4508
+        },
+        {
+          "path": "/street-props/prop-sign-speed.glb",
+          "sha256": "1f742962777b0fbf8886bfee8b0f2fd9ec2c3901d098e31dbb609330c0b9a27e",
+          "length": 5324
+        },
+        {
+          "path": "/street-props/prop-sign-warning.glb",
+          "sha256": "f233df2ffa8f01b9d7ebbc04daaf82aa5ca15828b7070f14e9b69d73f713800c",
+          "length": 3848
+        }
+      ],
+      "faces": [
+        {
+          "file": "px.png",
+          "sha256": "473be73192a6b12a6de9fd23fa77c9a840e3806ea19ba3c1b4bbaad1a1a097c7",
+          "over2": [
+            16,
+            4,
+            4
+          ],
+          "maxEncodingError": 0.007876196292567084
+        },
+        {
+          "file": "nx.png",
+          "sha256": "a252ec8e4896f4ff03290b80a329422985822fc396193d6a192a443bf0b202d8",
+          "over2": [
+            91,
+            29,
+            0
+          ],
+          "maxEncodingError": 0.008571381727659588
+        },
+        {
+          "file": "py.png",
+          "sha256": "2fdf3eb006134c8045d3161f562286837b468d42035628700a84014069a23cb2",
+          "over2": [
+            1,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.00844641316623429
+        },
+        {
+          "file": "ny.png",
+          "sha256": "bbc3075cefddd29700de244ff0ccbe4b0414618c1257cfe8369e9340aae68889",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.0031034010611700746
+        },
+        {
+          "file": "pz.png",
+          "sha256": "4201640960ddf3a3ad839632c2078f21c34c49a912c2a605912410afcaad2827",
+          "over2": [
+            123,
+            16,
+            16
+          ],
+          "maxEncodingError": 0.008268110763932635
+        },
+        {
+          "file": "nz.png",
+          "sha256": "1e911aab59c26d4bd07f6334464d4c4072c5b396e7e20ed37cdfd8df7297e046",
+          "over2": [
+            91,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.008571381727659588
+        }
+      ]
+    },
+    {
+      "time": "afternoon",
+      "models": [
+        {
+          "path": "/assets/models/boulders.glb",
+          "sha256": "05123f357a9b8029fff53fe962c8304df64824d73053bf4de574b65cde41bd1a",
+          "length": 669820
+        },
+        {
+          "path": "/assets/models/lighthouse.glb",
+          "sha256": "53f9ba81d89a1c4485590581a481679081eba129dd74047251b7d1e3a58d47fa",
+          "length": 4857788
+        },
+        {
+          "path": "/assets/models/menhir.glb",
+          "sha256": "82d68e3300134f1eb851707528d09cca01d6fb5db91e597b14de15b9e7bacb6c",
+          "length": 620588
+        },
+        {
+          "path": "/assets/models/tree.glb",
+          "sha256": "2030e3db94e8f0b7e57cb46e339a00b88ea4f1a3f3e8ebe03ea1eed5d81ef9d0",
+          "length": 2687820
+        },
+        {
+          "path": "/assets/town/cairnwick.bin",
+          "sha256": "87a55100636efeea7de019ed9f7d680357b15d952e540df111d65ffe659eacb2",
+          "length": 10427172
+        },
+        {
+          "path": "/assets/town/fields.bin",
+          "sha256": "76998bb9bb27c06d0150a866fc9e79f9b29135419a0207f504d7b6cbe175ed33",
+          "length": 12404076
+        },
+        {
+          "path": "/assets/town/larkhaven.bin",
+          "sha256": "c21f34a0bb6df9257c367f1ac387a19a49289cf5f9f751ea7901fe534b761204",
+          "length": 49242248
+        },
+        {
+          "path": "/blocks/skyline-tower-landmark-billboard.glb",
+          "sha256": "dd37d329042d49d6a1b8b5caf909433907eecfcb9d759e20d01696757972b3aa",
+          "length": 151712
+        },
+        {
+          "path": "/blocks/skyline-tower-landmark-tank.glb",
+          "sha256": "24a2bca65a4e720868da9b9621b823309efac964a3fc9e61a25e711bbaf507a1",
+          "length": 152356
+        },
+        {
+          "path": "/blocks/skyline-tower-midrise30-billboard.glb",
+          "sha256": "027f232e201dd03ca537e75fd70679b26b9417f7d80b9cdf24aaa652b1575796",
+          "length": 56008
+        },
+        {
+          "path": "/blocks/skyline-tower-midrise30-tank.glb",
+          "sha256": "004f5f43ac41de5e6ae66d12d83b1fa81f07cdf8268cd99e996885a5bbc5d165",
+          "length": 56636
+        },
+        {
+          "path": "/blocks/skyline-tower-setback-billboard.glb",
+          "sha256": "38601f9d846dd6abab1a69162de33621d2dcc67f09e0ca2ab057dbddbd4955de",
+          "length": 96888
+        },
+        {
+          "path": "/blocks/skyline-tower-setback-tank.glb",
+          "sha256": "cb79350def84b4083251631f78dc7b57281c48d4cd9fa915eb8199525508151e",
+          "length": 97520
+        },
+        {
+          "path": "/blocks/skyline-tower-slab-billboard.glb",
+          "sha256": "ff5adfa10d667df072ec6a0383fd2c9d049a2f62168cda8e850678665e29f1bb",
+          "length": 65632
+        },
+        {
+          "path": "/blocks/skyline-tower-slab-tank.glb",
+          "sha256": "8b7dc551ed9abc6018ae50f7b44aa033be6ae730d1a18f3e7273d3b43a6b7e2c",
+          "length": 66260
+        },
+        {
+          "path": "/blocks/skyline-tower-slim-billboard.glb",
+          "sha256": "2d5c01ea6db99850d14b52765431f8d3baea49488cda6779c7cd1bc0fec3737d",
+          "length": 114276
+        },
+        {
+          "path": "/blocks/skyline-tower-slim-tank.glb",
+          "sha256": "ed0c7903c3fdc0d2de8ea5c1bf68b8c74091d347e9134bf26bf3f7668167b6f8",
+          "length": 114904
+        },
+        {
+          "path": "/blocks/street-facade-01.glb",
+          "sha256": "34c89444357738fac3f6152cbfbe16905ee6f31836fe7bbc82a03acb917233f5",
+          "length": 75504
+        },
+        {
+          "path": "/blocks/street-facade-02.glb",
+          "sha256": "36883d7da428d4d45354ce8f568e0bbbdbf50666bd7ed867707aa6652bc32004",
+          "length": 73516
+        },
+        {
+          "path": "/blocks/street-facade-03.glb",
+          "sha256": "36fb3884ce2a1362b49f8a7dfafaf7cf586f48d39119a5815b9ba7849daefe53",
+          "length": 84980
+        },
+        {
+          "path": "/blocks/street-facade-04.glb",
+          "sha256": "f517cf41324347fa011284c37982e5d6e65ec994634bdfadf5e0a19f2972cd2c",
+          "length": 342580
+        },
+        {
+          "path": "/grass-v2/flower-pink.glb",
+          "sha256": "7aa146148847e99618b2583f10d73a04b77a2430854ea8c4ed4a12af80ed9291",
+          "length": 119456
+        },
+        {
+          "path": "/grass-v2/flower-white.glb",
+          "sha256": "6cbc8f7c3de12b4ea91b1f755d6c369c57989c1ac3f7d4cf7d0c865cef21d527",
+          "length": 119456
+        },
+        {
+          "path": "/grass-v2/flower-yellow.glb",
+          "sha256": "c2ea4899c15284ea6834892324f9d335983b11538ba8f4d67b990e83bc476b5b",
+          "length": 119456
+        },
+        {
+          "path": "/konbini-interior/konbini-interior.glb",
+          "sha256": "61448e2061653681e2a01adedb0cd82bf7723b6a6c58677c66dcc0945f73fce3",
+          "length": 2930668
+        },
+        {
+          "path": "/mature-sakura/mature-sakura.glb",
+          "sha256": "14716b7af7db3bcae453b17ebe97a9fa0d4d38155731cc2b56ed28e4fa7b24f3",
+          "length": 2193656
+        },
+        {
+          "path": "/poles-v2/pole-utility-a.glb",
+          "sha256": "88e7d19c5e25ba32d2c921a9e4ea295e14244b30e51848c2224e965344c01d66",
+          "length": 28356
+        },
+        {
+          "path": "/poles-v2/pole-utility-b.glb",
+          "sha256": "7ab36b87cef9280b79f5d9d715aa80634fcd2c4a90517136fce1543418d4e7b7",
+          "length": 30116
+        },
+        {
+          "path": "/prop-assets/plastic_crate_02/plastic_crate_02_1k.gltf",
+          "sha256": "531f7ba7d4b501759b04fb704db1948bcaab34d8342e71e3f5877d9f0340dba7",
+          "length": 2947
+        },
+        {
+          "path": "/prop-assets/plastic_crate_02/plastic_crate_02.bin",
+          "sha256": "f51696aa04643b5c1948da88be8ce1d4e92596ae4908b0132cd690f8fb8e0b63",
+          "length": 186848
+        },
+        {
+          "path": "/station-art/alley-workshop.glb",
+          "sha256": "b8286aa8f9cc5c735d7d847bcc4c1b8b71f31a6ca049aabb531e68c3252c8fc2",
+          "length": 70344
+        },
+        {
+          "path": "/station-art/laundry-infill.glb",
+          "sha256": "d945d0756f402227ae329d1408707a428c120646aa3bac73c927821d98183be6",
+          "length": 60052
+        },
+        {
+          "path": "/station-art/station-exchange.glb",
+          "sha256": "03584bb83631b49b118727b9b37a2a021dee693365263acecef24e56b9621a78",
+          "length": 79160
+        },
+        {
+          "path": "/station-foliage/bank-shrub-a.glb",
+          "sha256": "df7d6e3d6f973cc8e8000c26f06454564788ffafd70c807059e7b09138e72222",
+          "length": 18092
+        },
+        {
+          "path": "/station-foliage/bank-shrub-b.glb",
+          "sha256": "bbe1b4717f9b14c29c982cd094253910bfae424284688de6ddb8e8825194da2b",
+          "length": 18096
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-a-far.glb",
+          "sha256": "48231a05d9ea49c7bb310dd05ebb4d0a743f5a8d3200fdb5156ca2028427de06",
+          "length": 12200
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-a.glb",
+          "sha256": "1174bd83819db96ce968eeb4aa027257db5c59becaa5892e07aad69d20645fbe",
+          "length": 71080
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-b-far.glb",
+          "sha256": "fc546060fadf03fbd2ecca89df66da22991627b318023253a12a3a1a2b436a08",
+          "length": 12200
+        },
+        {
+          "path": "/station-foliage/canopy-grove/canopy-b.glb",
+          "sha256": "3eef7705cc9622f7d905ea8a943a1fbfc4029b7dd9bee45aa68e81aac5da1a72",
+          "length": 71080
+        },
+        {
+          "path": "/station-foliage/cascade-rocks/cascade-gorge.glb",
+          "sha256": "0316e1849af619328f524d28797f96624a018aa60342104538be3a4a5b4a8ebf",
+          "length": 827772
+        },
+        {
+          "path": "/station-foliage/cascade-rocks/cascade-rocks.glb",
+          "sha256": "681f121ca102dd5d1a5a63de1018e45912064f9f464c2d03137855a2a2cdc1c1",
+          "length": 53404
+        },
+        {
+          "path": "/station-foliage/cascade-shrubs.glb",
+          "sha256": "b7b7682248f9c55a18f2af6b1eb130cc7ea770e988bc3c161a6924575352ce48",
+          "length": 250204
+        },
+        {
+          "path": "/station-foliage/edge-hedge.glb",
+          "sha256": "a42bce16d30b758581e6e9e3c1eaf1f91b5685dc1bf89bb6ca7d4153bd9f8a87",
+          "length": 26624
+        },
+        {
+          "path": "/station-foliage/harbour-cart/citrus.glb",
+          "sha256": "2fe321e695a98a5907a4875e9c9718bfcdc6eefed1e0ffa768714e6449ce9612",
+          "length": 710372
+        },
+        {
+          "path": "/station-foliage/island-cherry-crown.glb",
+          "sha256": "b7dddb5d8034ae8c9107ff086d3d1d7f037280c2345bdf4e49540148246c4b62",
+          "length": 12624
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-grass-fan.glb",
+          "sha256": "71a5f3c24959a40039621aaef365d887f625d89038a6d87892e40fcdbecab521",
+          "length": 45788
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-grass-sweep.glb",
+          "sha256": "1af2f1cb24fb674dedc2e9e77141e518b2c6b722a73f47f5020efd9714793ad6",
+          "length": 42360
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-sward-bowed.glb",
+          "sha256": "b113c4792e2d5bf15d5ff573ddc6ae7c43df60f81b48f210953bf5397936017f",
+          "length": 66692
+        },
+        {
+          "path": "/station-foliage/meadow-grass/meadow-sward-low.glb",
+          "sha256": "6d165dd68c4fc621c6006098e77baf4adab41afc9198be282969eec774bd1bd4",
+          "length": 60136
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-a.glb",
+          "sha256": "46811a148716bc902bb40742decb6d26ef9c8d5b86d62c3fb41fda045baa875e",
+          "length": 3148
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-a.glb",
+          "sha256": "46811a148716bc902bb40742decb6d26ef9c8d5b86d62c3fb41fda045baa875e",
+          "length": 3148
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-b.glb",
+          "sha256": "1cea1209439614083e71935078d518bc321f91cee57f14019dad46a575f8c4e1",
+          "length": 3152
+        },
+        {
+          "path": "/station-foliage/meadow-ribbon-b.glb",
+          "sha256": "1cea1209439614083e71935078d518bc321f91cee57f14019dad46a575f8c4e1",
+          "length": 3152
+        },
+        {
+          "path": "/station-foliage/rail-leaf-sprays.glb",
+          "sha256": "379e59e3f79504a7756c13121e1dfbac62949fa27d8026a177f4d386a8a4d6f8",
+          "length": 38688
+        },
+        {
+          "path": "/station-foliage/station-cedar-far.glb",
+          "sha256": "95f26f05732327b324d14362df5b0135f5e66ea7036d9cb1833e24679cd29c8a",
+          "length": 9036
+        },
+        {
+          "path": "/station-foliage/station-cedar.glb",
+          "sha256": "2e71c9eab60f8971bbbd3f305ff6a87fe16cf8c8dd332510a0a0a9804711c2cb",
+          "length": 22520
+        },
+        {
+          "path": "/station-foliage/street-young-crown.glb",
+          "sha256": "5adfe28a6fd8ef474881c02a95662c63bde6d32781b240142ff0b4cf8649df74",
+          "length": 14920
+        },
+        {
+          "path": "/street-props-v3/prop-recycle-bin.glb",
+          "sha256": "8379a258afc35b2972c2b476cb3de01c4bd9bea0dfc2190ac5b00db509f5316a",
+          "length": 29208
+        },
+        {
+          "path": "/street-props-v3/prop-sign-stop.glb",
+          "sha256": "244a1ee263f3bb6f54d9b0329249b34877db3af2d029b58e19dada12ea8dc51f",
+          "length": 113504
+        },
+        {
+          "path": "/street-props-v3/prop-vending-coffee.glb",
+          "sha256": "fe0f26fb67b28409ec55bdcdaede23089667286d28ec3543da38456ca3728e02",
+          "length": 132544
+        },
+        {
+          "path": "/street-props-v3/prop-vending-drinks.glb",
+          "sha256": "6256c719002551f68ef4ccfc6b55ab8a9346899823258c09e120d949388575f2",
+          "length": 132540
+        },
+        {
+          "path": "/street-props/prop-guardrail.glb",
+          "sha256": "373de258336f977cf9653cb173165d3d9970170adde01b4a82ca2c71fdf94199",
+          "length": 5156
+        },
+        {
+          "path": "/street-props/prop-hydrant.glb",
+          "sha256": "9cf422eba08cf62b867c6c6c072d72337af45d21fb75305f58fb52f6b2561aad",
+          "length": 6536
+        },
+        {
+          "path": "/street-props/prop-postbox.glb",
+          "sha256": "6119d0398f7b578da9144a1115406a07025999ce42d375a2b94d44f29d9fb04c",
+          "length": 8204
+        },
+        {
+          "path": "/street-props/prop-sign-blue.glb",
+          "sha256": "c610a1db5a86ec127b149ef987e47d74d3b186cd6455105d1bf18ffdea6bac69",
+          "length": 4508
+        },
+        {
+          "path": "/street-props/prop-sign-speed.glb",
+          "sha256": "1f742962777b0fbf8886bfee8b0f2fd9ec2c3901d098e31dbb609330c0b9a27e",
+          "length": 5324
+        },
+        {
+          "path": "/street-props/prop-sign-warning.glb",
+          "sha256": "f233df2ffa8f01b9d7ebbc04daaf82aa5ca15828b7070f14e9b69d73f713800c",
+          "length": 3848
+        }
+      ],
+      "faces": [
+        {
+          "file": "px.png",
+          "sha256": "1f7715689da1bbebca6f6900c7b22591e39c925a9c2af6a00585952641bbaaa9",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.006482802710675584
+        },
+        {
+          "file": "nx.png",
+          "sha256": "18bf48c647482172b3f5f0c18520c970ccd2c6017de6a0336d5cc2b576853e97",
+          "over2": [
+            125,
+            120,
+            122
+          ],
+          "maxEncodingError": 0.00865326174987291
+        },
+        {
+          "file": "py.png",
+          "sha256": "b20b1946e00747e8e0defbee718035eacdf7b55306e2c0cbcead2318e75d27eb",
+          "over2": [
+            15,
+            13,
+            12
+          ],
+          "maxEncodingError": 0.008468518414922688
+        },
+        {
+          "file": "ny.png",
+          "sha256": "6a28e0193418a5312efe7abe26451917befeaad4403fc7f9e6b706945dc7ca9e",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.004965652231813
+        },
+        {
+          "file": "pz.png",
+          "sha256": "540058c12100b9e0e54b55da0954f959d25a754d7b6f21343febab5928c64296",
+          "over2": [
+            82,
+            70,
+            60
+          ],
+          "maxEncodingError": 0.008701066780779865
+        },
+        {
+          "file": "nz.png",
+          "sha256": "a94dce7aba0c747b9a1415ace6ab3d0d4ccd7eb79e44bde7063a0db868a0d801",
+          "over2": [
+            348,
+            333,
+            344
+          ],
+          "maxEncodingError": 0.008845488233368393
+        }
+      ]
+    }
+  ]
+}
