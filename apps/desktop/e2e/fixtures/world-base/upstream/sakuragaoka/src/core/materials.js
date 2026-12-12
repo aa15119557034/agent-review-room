@@ -44,9 +44,20 @@ function makeGradientMap() {
 
 const NOISE_GLSL = /* glsl */`
 float pn_hash(vec3 p){ p = fract(p*0.3183099+vec3(0.1,0.2,0.3)); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-float pn_noise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
-  return mix(mix(mix(pn_hash(i+vec3(0,0,0)),pn_hash(i+vec3(1,0,0)),f.x),mix(pn_hash(i+vec3(0,1,0)),pn_hash(i+vec3(1,1,0)),f.x),f.y),
-             mix(mix(pn_hash(i+vec3(0,0,1)),pn_hash(i+vec3(1,0,1)),f.x),mix(pn_hash(i+vec3(0,1,1)),pn_hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float pn_noise(vec3 x){
+  vec3 i = floor(x), f = fract(x);
+  f = f*f*(3.0-2.0*f);
+  // Each axis has two distinct hash inputs. Evaluate the four XY corners
+  // together at each Z, retaining pn_hash's product and interpolation order.
+  vec2 px = fract(vec2(i.x, i.x+1.0)*0.3183099+0.1)*17.0;
+  vec2 py = fract(vec2(i.y, i.y+1.0)*0.3183099+0.2)*17.0;
+  vec2 pz = fract(vec2(i.z, i.z+1.0)*0.3183099+0.3)*17.0;
+  vec4 xy = px.xyxy*py.xxyy, sum = px.xyxy+py.xxyy;
+  vec4 lo = fract(xy*pz.x*(sum+pz.x)), hi = fract(xy*pz.y*(sum+pz.y));
+  vec4 alongX = mix(vec4(lo.xz,hi.xz), vec4(lo.yw,hi.yw), f.x);
+  vec2 alongY = mix(alongX.xz, alongX.yw, f.y);
+  return mix(alongY.x, alongY.y, f.z);
+}
 float paintNoise(vec3 p){ return (pn_noise(p*0.45)*0.6 + pn_noise(p*1.9+11.0)*0.4) * 2.0 - 1.0; }
 `;
 
@@ -73,6 +84,18 @@ function patchPaint(material, amount, grime) {
   material.customProgramCacheKey = () => 'paint';
 }
 
+// JSON.stringify calls Texture.toJSON before a replacer sees the value.
+// Reduce texture slots to identity first, so even a cache hit never encodes
+// an entire atlas. Preserve the original options and their property order.
+function materialOptionsKey(opts) {
+  const key = { ...opts };
+  for (const name of Object.keys(key)) {
+    const value = key[name];
+    if (value?.isTexture) key[name] = 'tex:' + value.uuid;
+  }
+  return JSON.stringify(key);
+}
+
 export function createMaterials(shared) {
   const gradientMap = makeGradientMap();
   const cache = new Map();
@@ -83,7 +106,7 @@ export function createMaterials(shared) {
    *  emissive, emissiveIntensity, paint (0..0.15 hand-painted variation, default 0.05),
    *  polygonOffset (number: factor, negative pulls toward camera), depthWrite, name, flatShading */
   function toon(c = '#ffffff', opts = {}) {
-    const key = 'toon|' + color(c).getHexString() + '|' + JSON.stringify(opts, (k, v) => (v && v.isTexture ? v.uuid : v));
+    const key = 'toon|' + color(c).getHexString() + '|' + materialOptionsKey(opts);
     if (cache.has(key)) return cache.get(key);
     const m = new THREE.MeshToonMaterial({
       color: color(c),
@@ -116,7 +139,7 @@ export function createMaterials(shared) {
 
   /** Unlit / self-lit material (screens, lamps, lit signs, interior glow). intensity > 1 blooms. */
   function emissive(c = '#ffffff', intensity = 1.6, opts = {}) {
-    const key = 'emi|' + color(c).getHexString() + '|' + intensity + '|' + JSON.stringify(opts, (k, v) => (v && v.isTexture ? v.uuid : v));
+    const key = 'emi|' + color(c).getHexString() + '|' + intensity + '|' + materialOptionsKey(opts);
     if (cache.has(key)) return cache.get(key);
     const m = new THREE.MeshBasicMaterial({
       color: color(c).multiplyScalar(intensity), map: opts.map || null, transparent: !!opts.transparent,
@@ -130,7 +153,7 @@ export function createMaterials(shared) {
   /** Anime-style glass: blue-grey sky reflection, fresnel, two diagonal highlight streaks,
    *  lets a dim interior show through. opts: tint, opacity (0.15..0.7), streaks (bool), frost (bool: 磨砂) */
   function glass(opts = {}) {
-    const key = 'glass|' + JSON.stringify(opts);
+    const key = 'glass|' + materialOptionsKey(opts);
     if (cache.has(key)) return cache.get(key);
     const m = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {

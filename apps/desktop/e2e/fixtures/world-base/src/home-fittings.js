@@ -91,7 +91,26 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     stats.planters++;
   }
 
-  for (const { FF, cu, yb, w, h, fl, role, kind, frost, shutter, hood, style, traditional, apartment, bay } of windows) {
+  function slidingTrack(F, w, h, z, frame, lip) {
+    // Jamb bead, front sash guide and a latch on the meeting stile.
+    F.box(M.plain, lip, w - 0.074, 0.031, 0.045, 0, 0.054, z + 0.031, { skip: 'bdrl' });
+    F.box(M.plain, frame, w - 0.074, 0.043, 0.045, 0, h - 0.058, z + 0.031, { skip: 'btrl' });
+    F.box(M.plain, lip, 0.018, h - 0.134, 0.024, 0.027, h / 2, z + 0.038, { skip: 'btdl' });
+    if (h > 1.3) F.box(M.plain, metal, 0.069, 0.139, 0.061, -0.002, h * 0.49, z + 0.048, { skip: 'b' });
+  }
+
+  function drape(F, w, h, tint, side) {
+    // Folds sit between the glass and the painted room. Vary the width
+    // along the hem so the fabric changes silhouette as the viewer passes.
+    for (let k = 0; k < 5; k++) {
+      const x = side * (w / 2 - 0.068 - k * 0.061);
+      const height = h - 0.148 - 0.023 * (k % 3);
+      F.box(M.plain, tint, 0.081, height, 0.006, x, h - 0.044 - height / 2, -0.156,
+        { ry: (k % 2 ? 1 : -1) * 0.69, skip: 'rltbd' });
+    }
+  }
+
+  for (const { FF, cu, yb, w, h, fl, role, kind, frost, shutter, hood, style, traditional, apartment, bay, glassZ, frame } of windows) {
     const F = anchor(FF, cu, yb);
     const p = F.origin;
     const r = ctx.rng('sash-' + [p.x, p.y, p.z].map(n => n.toFixed(2)).join('/'));
@@ -100,7 +119,13 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     if (kind === 'std' || kind === 'big') {
       const lip = timber ? '#b29375' : '#abb7bc';
       F.box(M.plain, lip, w + 0.088, 0.018, 0.03, 0, -0.011, 0.135, { skip: 'bdrl' });
-      if (shutter === 'none') F.box(M.plain, lip, w + 0.028, 0.029, 0.062, 0, h - 0.004, 0.089, { skip: 'b' });
+      if (shutter === 'none') F.box(M.plain, lip, w + 0.028, 0.029, 0.062, 0, h - 0.004, 0.081, { skip: 'b' });
+      if (glassZ < 0) slidingTrack(F, w, h, glassZ, frame, lip);
+      if (kind === 'big' && !frost && glassZ < 0) {
+        const curtain = timber ? '#c3ac8d' : '#c6c7bc';
+        drape(F, w, h, curtain, cu < 0 ? 1 : -1);
+        if (apartment && bay % 2 === 0) drape(F, w, h, '#abbec7', cu < 0 ? -1 : 1);
+      }
     }
     if (apartment && role === 'balc' && fl === 0) {
       if (bay % 2 === 0) canopy(F, w, h, '#758e90');
@@ -121,6 +146,21 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     }
   }
 
+  function balustradePanel(F, slats, accent, w, h, x) {
+    if (!slats) {
+      panel(F, 3, accent, w, h, x, h / 2 + 0.12, 0.012);
+      return;
+    }
+    // Proud battens on a dark backing instead of flat painted stripes.
+    F.box(M.plain, '#514844', w, h, 0.012, x, h / 2 + 0.12, 0.005, { skip: 'rltbd' });
+    const count = Math.max(4, Math.round(w / 0.104));
+    const pitch = w / count;
+    for (let k = 0; k < count; k++) {
+      const colour = k % 5 === 1 ? '#ad886a' : k % 3 === 0 ? '#b29071' : accent;
+      F.box(M.plain, colour, pitch - 0.017, h + 0.004, 0.046, x + (k + 0.5) * pitch - w / 2, h / 2 + 0.12, 0.032, { skip: 'btd' });
+    }
+  }
+
   for (const { FF, u, y, w, d, h, futon, dish, wood, apartment, bay } of balconies) {
     const F = anchor(FF, u, y, d);
     const left = -w / 2 + (apartment && dish ? 0.55 : 0.084);
@@ -133,7 +173,7 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     if (!futon) {
       for (let j = 0; j < bays; ++j) {
         const x = left + pitch * (j + 0.5);
-        panel(F, slats ? 1 : 3, accent, pitch - 0.024, h - 0.176, x, h / 2 + 0.032, 0.012);
+        balustradePanel(F, slats, accent, pitch - 0.024, h - 0.176, x);
         F.box(M.plain, metal, 0.029, h - 0.124, 0.046, x - pitch / 2, h / 2 + 0.031, 0.021, { skip: 'btd' });
       }
       F.box(M.plain, metal, right - left, 0.06, 0.074, (right + left) / 2, h - 0.042, 0.032, { skip: 'b' });
@@ -141,7 +181,7 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
       if (!apartment) {
         for (const s of [-1, 1]) {
           const side = F.sub(s * w / 2, 0, -d / 2, s * Math.PI / 2);
-          panel(side, slats ? 1 : 3, accent, d - 0.12, h - 0.176, 0, h / 2 + 0.032, 0.009);
+          balustradePanel(side, slats, accent, d - 0.12, h - 0.176, 0);
           for (const y of [h - 0.042, 0.09]) side.box(M.plain, metal, d, 0.06, 0.06, 0, y, 0.025, { skip: 'b' });
           side.box(M.plain, metal, 0.062, h - 0.18, 0.065, -s * (d / 2 - 0.03), h / 2 + 0.026, 0.023, { skip: 'btd' });
         }
@@ -149,6 +189,18 @@ export function addHomeFittings(ctx, gb, shadow, shadowColours) {
     }
     underside(F, -0.17, w - 0.1, 0.45, -d + 0.008);
     if (apartment) {
+      // Small service runs terminate at the actual partition, clear of the
+      // window below. Each bracket carries the front edge of the floor slab.
+      F.box(M.plain, '#848993', w - 0.035, 0.047, 0.092, 0, -0.098, -0.009, { skip: 'b' });
+      const joint = w / 2 - 0.176;
+      F.box(M.plain, metal, 0.08, 0.074, d - 0.046, joint, -0.173, -d / 2, { skip: 'bt' });
+      F.beam(M.plain, '#707b80', [joint, -0.61, -d + 0.003], [joint, -0.198, -0.24], 0.059, 0.076, { skip: 'fb' });
+      if (bay % 2 === 1) {
+        const service = F.sub(joint - 0.26, -1.244, -d);
+        P.elecMeter(service, 0, 0);
+        service.box(M.plain, '#9caaa9', 0.051, 0.91, 0.048, 0, 0.619, 0.021, { skip: 'btd' });
+        service.box(M.plain, metal, 0.076, 0.053, 0.059, 0, 0.831, 0.026, { skip: 'b' });
+      }
       if (!futon && bay % 2 === 1) P.futon(F, 0.25, h + 0.078, 0.026, r);
       if (!futon && bay % 2 === 0) windowBox(F.sub(0.29, h + 0.08, 0.05), 1.24, '#a76042', r);
       // The apartment has a continuous fascia. Split it into individual bays,

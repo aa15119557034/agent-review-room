@@ -123,48 +123,73 @@ export class River {
     // launch velocity, lateral spread and bowed section down to the pool.
     // [bank limits, landing centre, half-width, throw relative to impact]
     const jets = [
-      [-1, -0.70, -9.1, 1.1, -0.5],
-      [-0.70, -0.23, -5.5, 2.45, 0.85],
-      [-0.23, 0.40, -0.7, 3.6, -0.65],
-      [0.40, 0.82, 4.7, 2.2, 1.1],
-      [0.82, 1, 8.1, 0.92, -1.25],
+      [-1, -0.70, -9.1, 1.28, -0.5],
+      [-0.70, -0.23, -5.5, 2.87, 0.74],
+      [-0.23, 0.40, -0.7, 3.91, -0.59],
+      [0.40, 0.82, 4.7, 2.44, 0.87],
+      [0.82, 1, 8.1, 0.88, -1.16],
     ];
-    const FR = 64, FA = 15;
-    const fpos = [], fa = [], fidx = [], banks = [];
+    // Divide the original fourteen spans at the lip into unequal lobes.
+    // Each lobe has a different forward throw: from the pool the observer
+    // looks almost straight along the width of the waterfall.
+    const lobes = [
+      [[0, 4, -0.56], [4, 11, 0.32], [11, 14, 0.83]],
+      [[0, 2, -0.26], [2, 11, 0.85], [11, 14, 0.32]],
+      [[0, 3, -0.37], [3, 12, 1.38], [12, 14, 0.17]],
+      [[0, 3, 0.68], [3, 14, 0.18]],
+      [[0, 4, 0.95], [4, 10, 0.20], [10, 14, -0.17]],
+    ];
+    // Shorter intervals near the pool resolve the acceleration of the fall.
+    const FR = 152;
+    const fpos = [], fa = [], fidx = [], banks = [], filaments = [];
     const flight = Math.sqrt(2 * (last.y + 1.15) / G);
     const reach = Math.hypot(impact.x - last.x, impact.z - last.z);
     for (const [L, [left, right, center, width, offset]] of jets.entries()) {
-      const base0 = fpos.length / 3;
-      for (let i = 0; i <= FR; i++) {
-        const k = i / FR, t = k * flight;
-        // Retain a continuous upstream lip, then separate the flow at the
-        // two rock teeth. The thicker central channel spreads again at impact.
-        const split = Math.sin(Math.PI * k ** 0.67) * Math.min(1, k / 0.115);
-        const pinch = split * [0.12, 0.39, 0.33, 0.31, 0.19][L];
-        const drift = split * (0.11 + 0.075 * L) * Math.sin(4.9 * k + 2.2 * L);
-        for (let j = 0; j < FA; j++) {
-          const u = (j / (FA - 1)) * 2 - 1;
-          const bank = (left + (right - left) * j / (FA - 1)) * last.hw * 1.12;
-          const spread = center + u * width;
-          const lane = bank + (spread - bank) * k - pinch * u + drift;
-          const fold = 0.96 - u * u + 0.15 * Math.sin(8 * u + L);
-          const fluting = 0.12 * Math.sin(11 * u + 3 * L + k * 4) + 0.09 * Math.cos(5 * u - L);
-          const distance = k * (reach + offset + width * (fold * 0.49 + fluting));
-          fpos.push(last.x + last.tx * distance - last.tz * lane,
-            last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
-          fa.push(u, t, k, L);
-          banks.push(bank);
+      for (const [start, end, throwDelta] of lobes[L]) {
+        const FA = end - start + 1;
+        const id = L * 7.1 + start * 1.37;
+        const fine = end - start <= 3 || L === 4;
+        const part = (fine ? 0.72 : 0.83) + 0.085 * (0.5 + 0.5 * Math.sin(4.31 * id));
+        const half = width * (end - start) / 14;
+        const base0 = fpos.length / 3;
+        for (let i = 0; i <= FR; i++) {
+          const k = i <= 40 ? i / 64 : 0.625 + 0.375 * (i - 40) / (FR - 40);
+          const t = k * flight;
+          const opening = THREE.MathUtils.smoothstep(k, part, fine ? 0.969 : 0.995);
+          // Retain a continuous upstream lip, then separate the flow at the
+          // two rock teeth. The thicker central channel spreads again at impact.
+          const split = Math.sin(Math.PI * k ** 0.67) * Math.min(1, k / 0.115);
+          const pinch = split * [0.12, 0.39, 0.33, 0.31, 0.19][L];
+          const drift = split * (0.11 + 0.075 * L) * Math.sin(4.9 * k + 2.2 * L);
+          for (let j = 0; j < FA; j++) {
+            const q = j / (FA - 1) * 2 - 1;
+            const across = (start + j) / 14;
+            const u = across * 2 - 1;
+            const bank = (left + (right - left) * across) * last.hw * 1.12;
+            const spread = center + u * width;
+            const lane = bank + (spread - bank) * k - pinch * u + drift - opening * half * q * (fine ? 0.29 : 0.07);
+            const fold = 0.96 - u * u + 0.15 * Math.sin(8 * u + L);
+            const fluting = 0.12 * Math.sin(11 * u + 3 * L + k * 4) + 0.09 * Math.cos(5 * u - L);
+            const lobe = throwDelta + Math.min(1.15, half * 0.78) * (0.64 - q*q + 0.38 * q);
+            const distance = k * (reach + offset + THREE.MathUtils.lerp(width * (fold * 0.49 + fluting), lobe, opening));
+            fpos.push(last.x + last.tx * distance - last.tz * lane,
+              last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
+            fa.push(u, t, k, L);
+            banks.push(bank);
+            filaments.push(q, opening, id, half);
+          }
         }
-      }
-      for (let i = 0; i < FR; i++) for (let j = 0; j < FA - 1; j++) {
-        const a = base0 + i * FA + j, b = a + 1, c = a + FA, d = c + 1;
-        fidx.push(a, b, c, b, d, c);
+        for (let i = 0; i < FR; i++) for (let j = 0; j < FA - 1; j++) {
+          const a = base0 + i * FA + j, b = a + 1, c = a + FA, d = c + 1;
+          fidx.push(a, b, c, b, d, c);
+        }
       }
     }
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(fpos), 3));
     fg.setAttribute('aFall', new THREE.BufferAttribute(new Float32Array(fa), 4));
     fg.setAttribute('aBank', new THREE.Float32BufferAttribute(banks, 1));
+    fg.setAttribute('aFilament', new THREE.Float32BufferAttribute(filaments, 4));
     fg.setIndex(fidx);
     this.fallMat = new THREE.ShaderMaterial({
       uniforms: { ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uLightTex', 'uWorld'),
@@ -300,8 +325,12 @@ void main(){
   vec4 nz = ntex((P.xz + N.xz * 0.6) * 8.0);
   vec3 bedCol = mix(vec3(0.17, 0.21, 0.18), vec3(0.46, 0.43, 0.29), smoothstep(0.31, 0.66, nz.r));
   vec3 lightIn = uSunColor * (0.06 + 0.27 * sun) + uAmbSky * 0.62;
-  float run = smoothstep(0.25, 0.85, depth + (nz.b - 0.5) * 0.46);
-  vec3 current = mix(vec3(0.047, 0.36, 0.30), vec3(0.017, 0.17, 0.24), run);
+  // Broad shoals and sheltered channels remain anchored to the riverbed.
+  // A much thinner moving layer crosses their boundaries along the current.
+  float slowWater = ntex(vec2(f.x * 3.2, (f.y - 0.51 * uTime) * 2.1)).g;
+  float run = depth + (nz.b - 0.5) * 0.29 + (slowWater - 0.5) * 0.30 - 0.21 * abs(u);
+  vec3 current = mix(vec3(0.071, 0.51, 0.356), vec3(0.03, 0.325, 0.331), smoothstep(0.30, 0.365, run));
+  current = mix(current, vec3(0.013, 0.125, 0.276), smoothstep(0.511, 0.585, run));
   float caustic = 1.0 - smoothstep(0.02, 0.14, abs(r1.z - r2.w));
   vec3 body = mix(bedCol, current, 1.0 - exp(-depth * 6.0)) * lightIn;
   vec2 bedUV = P.xz + N.xz * 0.42;
@@ -318,7 +347,7 @@ void main(){
   float bankRefl = smoothstep(0.35, 1.0, abs(u)) * (0.45 + 0.4 * (1.0 - saturate(dot(V, vec3(0.0, 1.0, 0.0)))));
   sky = mix(sky * mix(0.72, 1.0, light.g), vec3(0.10, 0.19, 0.045) * (uSunColor * 0.3 * sun + uAmbSky * 0.6), bankRefl);
   vec3 H = normalize(uSunDir + V);
-  float spec = pow(saturate(dot(N, H)), 380.0) * 22.0 * sun;
+  float spec = smoothstep(0.995, 0.999, dot(N, H)) * (0.44 + 1.65 * smoothstep(0.59, 0.66, r1.a)) * sun;
   // from afar a stream is a thread of dulled sky, not a mirror
   float farK = smoothstep(90.0, 320.0, camD);
   sky = mix(sky, sky * vec3(0.50, 0.60, 0.74), farK);
@@ -328,7 +357,10 @@ void main(){
   float streak = ntex(vec2(f.x * 32.0, (f.y - uTime * speed) * 12.0)).b * 0.62
                + ntex(vec2(f.x * 70.0, (f.y - uTime * 2.9) * 29.0)).a * 0.38;
   float rapids = smoothstep(0.06, 0.34, slope);
-  float foam = smoothstep(0.78 - 0.17 * rapids, 0.87 - 0.17 * rapids, streak) * 0.91;
+  float foam = smoothstep(0.78 - 0.17 * rapids, 0.84 - 0.17 * rapids, streak) * 0.91;
+  // Short bright strokes on the downstream edge of each ripple.
+  float tips = smoothstep(0.631, 0.703, r2.b) * smoothstep(0.60, 0.68, r1.a);
+  foam = max(foam, tips * (0.41 + 0.34 * rapids) * (1.0 - smoothstep(26.0, 66.0, camD)));
   float bank = (1.0 - smoothstep(0.009, 0.114, depth)) * smoothstep(0.51, 0.71, streak + 0.073 * rapids);
   foam = max(foam, bank * 0.56 * (1.0 - smoothstep(74.0, 136.0, camD)));
   float brink = smoothstep(uBrink - 6.4, uBrink, s);
@@ -356,6 +388,8 @@ const FALL_VERT = /* glsl */`
 precision highp float;
 attribute vec4 aFall;
 attribute float aBank;
+attribute vec4 aFilament;
+varying vec2 vFilament;
 varying vec4 vFall;
 varying vec3 vWorld;
 uniform vec2 uFlowDir;
@@ -372,6 +406,16 @@ void main(){
                + 0.55 * cos(phase * 2.75 - 3.9 * aFall.x + 5.0 * aFall.z);
   float broken = smoothstep(0.38, 0.92, aFall.z) * (1.0 - smoothstep(0.98, 1.0, aFall.z));
   vWorld.xz += vec2(-uFlowDir.y, uFlowDir.x) * ripple * broken * (0.07 + 0.22 * abs(aFall.x));
+  // Keep both copies of every seam coincident until they separate. Moving
+  // bulges and constrictions follow the same time of flight as the foam.
+  vFilament = aFilament.xy;
+  float q = aFilament.x, part = aFilament.y, seed = aFilament.z;
+  float parcel = (aFall.y - uTime) * 17.6 + seed;
+  float bend = sin(parcel) * 0.21 + sin(2.27 * parcel + 0.7 * seed) * 0.104;
+  float neck = sin(parcel * 1.43 + 1.4) * 0.28 + cos(2.6 * parcel) * 0.16;
+  vec2 across = vec2(-uFlowDir.y, uFlowDir.x);
+  vWorld.xz += part * (uFlowDir * (bend + q * min(0.48, 0.73 * aFilament.w) * (0.75 + 1.6 * neck))
+                    + across * (q * aFilament.w * neck * 0.79 + 0.10 * sin(1.7 * parcel)));
   // The far river grid rises and narrows with terrain LOD. Match its lip.
   float d = distance(position, cameraPosition);
   float join = 1.0 - smoothstep(0.0, 0.35, aFall.z);
@@ -383,6 +427,7 @@ void main(){
 
 const FALL_FRAG = /* glsl */`
 precision highp float;
+varying vec2 vFilament;
 varying vec4 vFall;
 varying vec3 vWorld;
 uniform float uTime;
@@ -414,18 +459,21 @@ void main(){
   float fray = folds.y * 0.61 + bubbles.y * 0.39;
   edge += breakup * (1.12 * (fray - 0.5) + 0.06 * sin(17.0 * u + 10.0 * travel + seed));
   flow += breakup * (0.52 * (pockets - 0.5) + 0.24 * (bubbles.y - 0.5));
+  float q = vFilament.x, opening = vFilament.y;
+  float splitEdge = abs(q) + 0.94 * (fray - 0.46) + 0.33 * (bubbles.x - 0.48);
+  edge = max(edge, splitEdge * opening + smoothstep(0.87, 1.0, abs(u)) * opening * (bubbles.g - 0.42));
   // The post pass treats alpha as outline coverage. Cut torn edges here,
   // keeping a bright thread along the torn margin instead of a black stroke.
   if (mix(abs(u), edge, smoothstep(0.015, 0.18, k)) > 1.0) discard;
   float sun = texture(uLightTex, vWorld.xz * uWorld.y + 0.5).r;
   vec3 light = uSunColor * (0.08 + 0.19 * sun) + uAmbSky * 0.67;
-  float crest = smoothstep(0.51, 0.575, flow + abs(u) * 0.047 + torn * 0.021);
+  float crest = smoothstep(0.485, 0.528, flow + abs(u) * 0.047 + torn * 0.021);
   float glint = smoothstep(0.67, 0.78, ribbons.y + thread * 0.15);
   // A deeper, translucent apron under the bright falling threads leaves the
   // white rim to the actual upward spray where it intersects the surface.
   float apron = smoothstep(0.948, 0.996, k + 0.012 * (mass - 0.5));
   vec3 core = mix(vec3(0.021, 0.133, 0.25), vec3(0.043, 0.286, 0.354), smoothstep(0.37, 0.435, flow));
-  vec3 veil = mix(core, vec3(0.115, 0.412, 0.488), crest);
+  vec3 veil = mix(core, vec3(0.165, 0.492, 0.67), crest);
   float margin = smoothstep(0.90, 0.99, edge);
   float streak = smoothstep(0.66, 0.75, strands.x * 0.74 + strands.y * 0.26);
   float white = smoothstep(0.60, 0.674, flow + 0.069 * glint + 0.062 * margin - 0.061 * apron);
@@ -434,8 +482,20 @@ void main(){
   float aerated = smoothstep(0.56, 0.675, pockets + 0.08 * apron + 0.045 * margin);
   float shortStreak = smoothstep(0.34, 0.69, 0.62 * folds.x + 0.38 * bubbles.y);
   white = mix(white, max(white * (0.17 + 0.80 * shortStreak), aerated * 0.78), breakup);
+  white = mix(white, white * 0.64 + 0.28 * smoothstep(0.46, 0.68, pockets), opening);
   veil = mix(veil, mix(vec3(0.019, 0.118, 0.198), vec3(0.10, 0.51, 0.52), smoothstep(0.26, 0.66, pockets)), breakup * 0.36);
-  vec3 col = mix(veil * (1.0 - 0.20 * apron), vec3(0.64, 0.80, 0.86), white) * light;
+  float shelf = smoothstep(0.932, 0.941, k + (folds.g - 0.5) * 0.064 + (mass - 0.5) * 0.068);
+  veil = mix(veil, vec3(0.014, 0.128, 0.264), shelf * (0.45 + 0.30 * apron));
+  white *= 1.0 - 0.53 * shelf * (1.0 - streak);
+  // Break long reflections into overlapping patches of light above the
+  // darker curtain. Keep the pale rim of each pocket moving with the fall.
+  float sheet = smoothstep(0.46, 0.52, 0.62 * mass + 0.38 * folds.y);
+  float fleck = smoothstep(0.615, 0.654, pockets + 0.038 * margin);
+  vec3 scatter = mix(vec3(0.04, 0.265, 0.41), vec3(0.235, 0.576, 0.76), sheet);
+  scatter = mix(scatter, vec3(0.022, 0.158, 0.274), shelf * 0.84);
+  veil = mix(veil, scatter, breakup * 0.63);
+  white = max(white, fleck * breakup * (1.0 - 0.28 * apron));
+  vec3 col = mix(veil * (1.0 - 0.20 * apron), vec3(0.67, 0.83, 0.88), white) * light;
   float lip = 1.0 - smoothstep(0.0, 0.11, k);
   col = mix(col, vec3(0.069, 0.33, 0.39) * light, lip * (1.0 - 0.55 * white));
   col += uAmbSky * vec3(0.009, 0.048, 0.061) * (1.0 - white);

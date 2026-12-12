@@ -101,6 +101,13 @@ const PLACE = /* glsl */`
 #ifdef SWARD_ROOTS
 uniform sampler2D uBankMask;
 uniform vec4 uBankRect;
+// Bend long swathes of grass around shallower pockets of wildflowers.
+// All LODs sample the same field, independent of cell and camera movement.
+vec4 meadowSwath(vec2 xz) {
+  vec2 p = vec2(dot(xz, vec2(.83, .56)), dot(xz, vec2(-.56, .83)));
+  p.y += 1.6 * sin(.27 * p.x + .11 * p.y);
+  return textureLod(uNoiseTex, p / vec2(69.0, 13.0), 1.0);
+}
 float landCover(vec2 xz) {
   vec2 uv = (xz - uBankRect.xy) / uBankRect.zw;
   return 1.0 - smoothstep(0.06, 0.55, textureLod(uBankMask, uv, 0.0).r);
@@ -213,6 +220,11 @@ void main(){
 
   // clumps: neighbours share height and lean
   vec4 cl = hash42(floor(xz / 0.75));
+  #ifdef PAINTED_SWARD
+  vec4 sweep = meadowSwath(xz);
+  // Keep a little variation inside a tuft without square steps between them.
+  cl = mix(cl, sweep, 0.76);
+  #endif
   float wet = splat.b;
   float hgt = uBlade.y * mix(0.50, 1.30, rnd.w) * mix(0.72, 1.28, cl.x) * mix(0.86, 1.22, wet) * (0.55 + 0.45 * cover);
   // flowers shade out the grass a little so the heads stand proud
@@ -220,8 +232,8 @@ void main(){
   float wid = uBlade.x * mix(0.7, 1.25, rnd.x);
   #ifdef PAINTED_SWARD
   // Broad sweeps of taller grass, interleaved with cropped patches.
-  vec3 sweep = textureLod(uNoiseTex, vec2(xz.x + 0.5*xz.y, xz.y*2.4) / 48.0, 0.0).rgb;
-  hgt *= mix(0.72, 1.45, smoothstep(0.29, 0.70, sweep.b)) * (1.0 - 0.32 * swardMeadow(xz));
+  float crest = smoothstep(.34, .65, sweep.b);
+  hgt *= mix(.62, 1.86, crest) * (1.0 - .35 * swardMeadow(xz));
   wid *= smoothstep(0.12, 0.75, cover) * clamp(hgt / uBlade.y, 0.38, 1.0);
   root.y -= 0.012;
   #endif
@@ -234,7 +246,7 @@ void main(){
   float flutter = sin(uTime * (3.4 + rnd.x * 3.1) + rnd.y * 6.2831) * (0.035 + 0.11 * gust);
   vec2 lean = rdir * (0.16 + 0.26 * cl.z) + wdir * (0.10 + 0.82 * gust) * uWind.z * uLeanK + vec2(-wdir.y, wdir.x) * flutter;
   #ifdef PAINTED_SWARD
-  lean += (sweep.rg - 0.5) * 1.12 + rdir * (0.13 + 0.12 * rnd.x);
+  lean += (sweep.rg - .5) * 1.28 + wdir * (.14 + .36 * gust) * crest;
   #endif
   vec4 wk = wakeAt(xz);
   // the wake drags blades along its push and whips them at the rider's passing speed
@@ -271,6 +283,7 @@ void main(){
   // on cliff ledges the sward is short, wind-burnt and darker (matches the far-field ground)
   #ifdef PAINTED_SWARD
   vec3 tint = swardPaint(root, d, light.r, gust, t);
+  tint *= mix(vec3(.89, .93, 1.02), vec3(1.18, 1.09, .95), crest * t);
   #else
   vec3 tint = mix(meadowTint(xz, wet), vec3(0.135, 0.170, 0.060), smoothstep(0.25, 0.8, light.a) * 0.62);
   #endif
@@ -383,6 +396,26 @@ void main(){
   #else
   // flowers gather in drifts: denser splat -> more of the candidates bloom
   float dens = splat.r * splat.a;
+  #ifdef SWARD_ROOTS
+  float detail = 1.0 - smoothstep(55.0, 114.0, d);
+  float accent = 0.0;
+  float lift = 0.0;
+  float natural = dens;
+  if (detail > 0.0 && splat.a > .55 && dens > .012) {
+    vec4 swath = meadowSwath(xz);
+    // Small knots inside the long swath. Preserve the native wildflowers
+    // between them and strengthen only existing grass-covered habitat.
+    float bloom = smoothstep(.36, .60, swath.a + (.5 - swath.b) * .34);
+    float knot = smoothstep(.36, .72, vnoise(xz * .89 + swath.rg * 1.3));
+    float cluster = knot * (.24 + .76 * bloom);
+    float openGrass = smoothstep(.55, .86, splat.a) * smoothstep(.012, .045, dens);
+    dens += openGrass * (.048 * bloom + .34 * cluster) * (1.0 - smoothstep(.17, .55, dens));
+    lift = detail * smoothstep(.27, .65, swath.b);
+    if (r2.y < .27 + .58 * cluster) {
+      accent = swath.g > .55 ? .94 : (swath.r < .39 ? .67 : .85);
+    }
+  }
+  #endif
   float keep = step(r2.x, dens * 1.08) * step(0.03, dens);
   // ---- one continuous field across the shells. Each flower has a rank; the fraction of this
   // shell's candidates that should show falls with distance, and a flower shrinks into the ground
@@ -394,6 +427,9 @@ void main(){
   float share = smoothstep(uShell.y, uShell.z, d) * (1.0 - smoothstep(uShell.w * 0.85, uShell.w, d));
   float thr = want * share;
   float fade = smoothstep(0.0, 0.3 * thr + 1e-5, thr - rank) * keep;
+  #ifdef SWARD_ROOTS
+  if (natural < .03 || r2.x > natural * 1.08) fade *= detail;
+  #endif
   #endif
   // most candidates do not bloom at any one moment: skip the rest of the work for those
   if (fade <= 0.0){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -412,15 +448,26 @@ void main(){
   float species = textureLod(uSplatTex, (floor(juv * sres) + 0.5) / sres, 0.0).g;
   // a few strays from the next drift over
   species = clamp(species + (r2.y > 0.93 ? (r2.y - 0.965) * 9.0 : 0.0), 0.0, 1.0);
+  #ifdef SWARD_ROOTS
+  uSize *= mix(1.0, .76 + .28 * rnd.y, detail);
+  #endif
   #endif
 
   vec3 petal = flowerPetal(species, rnd.z);
+  #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
+  // Fade the gold and coral back to the distant field without changing the
+  // silhouette or switching petal count as the camera moves.
+  if (accent > 0.0) petal = mix(petal, flowerPetal(accent, rnd.z), .94 * detail);
+  #endif
   // species silhouettes
   vec4 shp = flowerShape(species);
   float count = shp.x, eye = shp.y;
   float eyeDark = (species >= SP4 && rnd.z < 0.66) ? 1.0 : 0.0;
   float headR = uSize * mix(0.052, 0.080, rnd.w) * shp.z;
   float stemH = mix(0.58, 1.04, rnd.x) * shp.w * (0.7 + 0.3 * splat.a);
+  #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
+  stemH += (.045 * detail + .098 * lift) * (.7 + .45 * rnd.w);
+  #endif
   #ifdef FLOWER_BED
   stemH *= mix(0.265, 0.365, smoothstep(0.62, 0.96, rnd.w));
   headR *= mix(1.50, 1.94, rnd.z);
@@ -477,6 +524,9 @@ void main(){
     // with distance a head stands in for a whole clump: it turns to face the eye, as a clump
     // seen from the side still shows its colour
     float facing = 0.16 + 0.50 * farK;
+    #if defined(SWARD_ROOTS) && !defined(FLOWER_BED)
+    facing += .13 * detail;
+    #endif
     #ifdef FLOWER_BED
     facing += mix(0.16, 0.27, rnd.y);
     #endif

@@ -123,7 +123,23 @@ async function main() {
       canGrow: () => true, random: () => 0.5, heightAt: () => 0,
     });
     assert.equal(samplerCount(actualEdge.material), count);
-    assert.ok(actualEdge.material.fragmentShader.includes('readLawn(vStationGround.xz)'));
+    const soil = actualEdge.material;
+    const levee = actualBlend.meshes.find(object => object.name === 'env-terrain-levee-island-blend').material;
+    assert.notEqual(soil, levee);
+    assert.notEqual(soil.uniforms.uStationObject, levee.uniforms.uStationObject);
+    assert.equal(soil.vertexShader, levee.vertexShader);
+    assert.equal(soil.fragmentShader, levee.fragmentShader);
+    assert.deepEqual(soil.defines, levee.defines);
+    assert.equal(soil.customProgramCacheKey(), levee.customProgramCacheKey());
+    assert.equal(soil.uniforms.uLawnEdge.value, true);
+    assert.equal(levee.uniforms.uLawnEdge.value, false);
+    assert.equal(levee.uniforms.uWbStationSwardField, soil.uniforms.uWbStationSwardField);
+    assert.equal(levee.depthFunc, THREE.EqualDepth);
+    assert.ok(levee.transparent && !levee.depthWrite);
+    assert.match(soil.fragmentShader, /uniform bool uLawnEdge;/);
+    assert.match(soil.fragmentShader, /if \(uLawnEdge\) edgeAlpha \*= 1\.0 - readLawn\(vStationGround\.xz\)\.x;\s*gl_FragColor = vec4\(col, edgeAlpha\);/);
+    assert.equal(levee.fragmentShader.match(/readLawn\(/g).length, 2, 'One declaration and one guarded call');
+    console.log('PASS identical edge shaders, separate transforms, soil-only lawn alpha and unchanged levee mask');
     const grassMap = material.uniforms.uWbStationSwardField.value;
     assert.equal(actualEdge.material.uniforms.uWbStationSwardField.value, grassMap);
     const { data, width, height } = grassMap.image;

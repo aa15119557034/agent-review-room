@@ -45,6 +45,38 @@ const trees = {
       [5, [-.74, 5.99, .41, .66, .35], [.28, 6.34, .34, .85, .82]]
     ],
     leader: [.89, 6.66, -.36, .942, .722]
+  },
+  c: {
+    // Low, broad, forked below the first bend. Leave a slot between the
+    // leaders. Fourth entry on a fork sets the bend shared by both LODs.
+    stem: [[0, 0, 0, .432], [.09, .51, -.04, .284], [-.18, 1.42, -.09, .239],
+      [.17, 2.22, -.15, .19], [.77, 2.82, .13, .159], [.96, 3.7, .49, .124],
+      [1.39, 4.59, .37, .076], [1.24, 5.46, .18, .028]],
+    forks: [
+      [2, [-1.89, 3.52, .57, .72, .36], [-1.58, 4.44, -.09, 1.04, .63], [-1.39, 2.91, .08]],
+      [3, [-.76, 3.32, -1.63, .86, .41], [.19, 3.57, -1.21, .71, .48], [-.65, 2.88, -.97]],
+      [4, [.27, 3.89, 1.65, .85, .43], [1.31, 4.31, 1.13, 1.04, .61]],
+      [4, [1.91, 3.77, -.43, .75, .33], [1.4, 4.94, -.94, .96, .55]],
+      [3, [-1.21, 4.63, -1.06, .83, .52], [-.98, 5.08, .59, .89, .59], [-.65, 3.75, .14]]
+    ],
+    leader: [1.24, 5.46, .18, 1.03, .587],
+    seed: 11746
+  },
+  d: {
+    // Forest edge tree. A high exposed stem, one broken tier of side
+    // branches and a narrow, off-centre tip over the open side (+X).
+    stem: [[0, 0, 0, .342], [-.03, .5, .05, .235], [-.2, 1.65, .11, .198],
+      [-.25, 3.1, -.23, .173], [.22, 4.19, -.38, .145], [.29, 5.21, -.05, .12],
+      [.99, 6.49, .28, .079], [1.26, 7.53, .46, .033]],
+    forks: [
+      [3, [-1.7, 4.34, .32, .72, .41], [-.75, 5.03, .92, 1.09, .68], [-.96, 3.83, .53]],
+      [4, [1.78, 4.65, -.65, .78, .51], [1.22, 5.32, -1.21, .91, .69], [1.14, 4.36, -.82]],
+      [4, [-1.11, 5.85, -.89, .89, .71], [-.43, 6.21, -1.18, .79, .51]],
+      [5, [.76, 5.92, 1.41, 1.0, .63], [1.74, 6.39, .87, .72, .41]],
+      [5, [1.21, 6.83, -.64, .91, .65], [.36, 7.04, .19, .79, .77], [.49, 6.39, -.32]]
+    ],
+    leader: [1.26, 7.53, .46, .92, .781],
+    seed: 26022
   }
 };
 
@@ -142,12 +174,13 @@ function wood(tree, far, bake) {
       limb([stem[1].clone().lerp(stem[2], .39), knee, base.setY(.135), toe], [.12, .142, .115, 0], 4, a);
     }
   }
-  tree.forks.forEach(([joint, a, b], i) => {
+  tree.forks.forEach(([joint, a, b, bendPoint], i) => {
     const origin = stem[joint], end = vec(...a), second = vec(...b);
     const fork = end.clone().lerp(second, .43).lerp(origin, i ? .42 : .29);
     const cross = end.clone().sub(origin).cross(up).normalize();
     fork.addScaledVector(cross, .22 * Math.cos(i * 2.4));
     fork.y -= i === 0 ? .17 : .28;
+    if (bendPoint) fork.set(...bendPoint);
     const radius = i === 0 ? .174 : .154 - joint * .012;
     if (far) {
       limb([origin, fork, end], [radius, .091, 0], 3, i);
@@ -174,7 +207,7 @@ function wood(tree, far, bake) {
 function foliage(tree, far, bake) {
   const mesh = part();
   function cluster([x, y, z, r, h], index) {
-    const rng = seed(index * 31281 + 4217);
+    const rng = seed(index * 31281 + (tree.seed ?? 4217));
     const phase = rng() * tau, centre = vec(x, y, z), warmth = rng();
     const tilt = circle(phase).multiplyScalar(.23 + .15 * rng());
     function vertex(p, n, u = 0, v = 0) {

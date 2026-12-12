@@ -18,7 +18,7 @@ import { createGroveFloor } from './grove-floor.js';
 //              (< `minH` m), above the tree line, slopes > `maxSlope`, where the grass cover of the splat map is < `coverMin` (towns, lots, station, facade rows were all
 //              cleared there before this runs), near the river, inside a town's box (x `townKeep`), `walkMargin` m from the walkable area, `bldMargin` m from any building /
 //              lot / slot / mesh box, inside a town's solid heightmap, on a road or its corridor, on an old Petalwake prop. Species: conifer on slopes, high ground and in
-//              far forests, cherry a few percent near the settlements (more near roads), otherwise broadleaf a / b.
+//              far forests, cherry a few percent near the settlements (more near roads), otherwise broadleaf.
 //   street     young trees along every street of the towns, alternate sides, every `street.spacing` m.
 //   bushes     one beside `bush.share` of the trees + free bushes along forest edges.
 //   hedges     a trimmed row outside the walkable rectangle, layered with lower shrubs where the border has room.
@@ -31,6 +31,9 @@ export const vegEnabled = () => new URLSearchParams(location.search).get('veg') 
 // Keep the complete F and H plantings in their own approved views.
 const MEADOW_DETAIL_DISTANCE = 110;
 const ISLAND_BATCH_CELL = 640;
+// Four broadleaf outlines share the same far draw budget the original two
+// used. Split the 6144 m island into six cells per axis for these meshes.
+const GROVE_BATCH_CELL = 1024;
 
 export const PARAMS = {
   seed: 2112,
@@ -230,8 +233,10 @@ ${SWARD_EXPOSURE}
     float cs = cloudShadow(P.xz, uTime);
     vec3 ground = mix(uBladeCool, uBladeWarm, warmth) * light * mix(0.92, 1.0, cs) * uBladeExposure;
     ground *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
-    vec3 tip = mix(vec3(1.09, 1.12, 1.18), vec3(1.24, 1.13, 1.04), sunlit * (1.0 - dappleShade));
-    return ground * mix(vec3(1.0), tip, t * (0.83 + 0.34 * gust));
+    float opening = sunlit * (1.0 - max(dappleShade, canopy));
+    vec3 tip = mix(vec3(.98, 1.10, 1.31), vec3(1.88, 1.47, .86), opening);
+    vec3 blade = ground * mix(vec3(1.0), tip, t * (0.83 + 0.34 * gust));
+    return blade + vec3(.082, .054, .008) * (opening * t * t * uBladeExposure);
 }`;
 
 function hillsideBladeMaterial(island) {
@@ -308,6 +313,48 @@ function shortSwardMaterial(gradientMap, aerial, time) {
   return material;
 }
 
+// All four broadleaf skeletons have the same clearance radius and the tallest
+// leader on +X. Give it more sky, keeping the seeded heading in open ground.
+// Use the terrain bake's daylight, so changing the clock never rotates trees.
+function orientCrowns(trees, species, [sunX, , sunZ]) {
+  const kinds = species.models.map(m => m.id);
+  const reach = 16, cells = new Map();
+  const key = t => Math.floor(t.x / reach) * 4096 + Math.floor(t.z / reach);
+  trees.forEach((t, i) => {
+    const k = key(t);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(i);
+  });
+  trees.forEach((t, i) => {
+    const start = kinds.indexOf(t.kind);
+    if (start < 0) return;
+    let x = .63 * Math.cos(t.yaw) + .5 * sunX;
+    let z = -.63 * Math.sin(t.yaw) + .5 * sunZ;
+    const k = key(t), occupied = new Set();
+    for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
+      const neighbours = cells.get(k + a * 4096 + b);
+      if (!neighbours) continue;
+      for (const j of neighbours) {
+        const n = trees[j], dx = t.x - n.x, dz = t.z - n.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= reach || d === 0) continue;
+        // Nearby, larger and uphill neighbours occlude more of the sky.
+        const shade = (1 - d / reach) * n.r / t.r * Math.max(0, 1 + (n.y - t.y) / 6);
+        x += shade * dx / d;
+        z += shade * dz / d;
+        if (j < i && d < 12) occupied.add(n.kind);
+      }
+    }
+    t.yaw = Math.atan2(-z, x);
+    // Resolve local repeats without consuming another draw from the scatter RNG.
+    if (!occupied.has(t.kind)) return;
+    for (let offset = 1; offset < kinds.length; ++offset) {
+      const alternative = kinds[(start + offset) % kinds.length];
+      if (!occupied.has(alternative)) { t.kind = alternative; break; }
+    }
+  });
+}
+
 export async function createVegetation({ scene, worldBase, island, station, flowerBeds = [], dryRun = false }) {
   const t0 = performance.now(), P = PARAMS, T = P.tree, rng = rngFrom(hash32(P.seed, 1));
   const ctx = await getContext({ worldBase, island, station, scene });
@@ -379,6 +426,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   // cap: uniform thinning keeps the pattern (street trees are never dropped)
   const treeCap = T.cap + streetTrees; let thinned = 0;
   const keptTrees = trees.length > treeCap ? trees.filter(t => { const keep = t.street || rng() < (T.cap / (trees.length - streetTrees)); if (!keep) thinned++; return keep; }) : trees;
+  orientCrowns(keptTrees, SP.broadleaf, island.terrain.meta.sun);
   for (const t of keptTrees) { push(t.kind, t); bases.push(t); }
 
   // ---- bushes -----------------------------------------------------------------------------------------------------------------------------------
@@ -682,7 +730,8 @@ export async function createVegetation({ scene, worldBase, island, station, flow
 function makeTreeLod({ far: farModel, near, list, params, materials, root, name }) {
   const cell = params.cell, key = r => Math.floor(r.x / cell) * 4096 + Math.floor(r.z / cell), nearMax = params.nearMax;
   const sorted = [...list].sort((a, b) => key(a) - key(b));
-  const groups = partitionOpaqueInstances(farModel, sorted, ISLAND_BATCH_CELL);
+  const batchCell = farModel.spec.toonCrown === 'grove' ? GROVE_BATCH_CELL : ISLAND_BATCH_CELL;
+  const groups = partitionOpaqueInstances(farModel, sorted, batchCell);
   const farSlots = new Map();
   const farMeshes = groups.flatMap((items, index) => {
     const groupName = groups.length > 1 ? `${name}-cell-${index}` : name;

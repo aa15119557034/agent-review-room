@@ -24,7 +24,9 @@ function impactFoam(island) {
     const edge = 1 - 0.45 * Math.abs(x / 10);
     if (i < 107) {
       // Each curling fan has a cluster of shorter folds where it hits the pool.
-      const radius = i < 50 ? 0.41 + random() * 0.95 * edge : 0.41 + random() * 0.62;
+      // Wider tongues at the two main jets, shallow curls between them.
+      const pressure = Math.exp(-(((x + 4.7) / 2.1) ** 2)) + Math.exp(-(((x - 2.5) / 3.0) ** 2));
+      const radius = i < 50 ? 0.55 + random() * 1.20 * edge + 0.44 * pressure : 0.41 + random() * 0.62;
       const ahead = i < 50 ? (random() - 0.42) * 3.3 : random() * 3.1 + 0.61;
       // Spray loses volume as it spreads downstream. A thinner fan edge
       // leaves open patches of blue between adjacent folds.
@@ -67,7 +69,7 @@ void main(){
     } else {
       lane += (v * (1.83 + 0.46 * pulse) - 0.53) * r * flight;
       lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.38 * v);
-      h = -0.29 + 4.0 * v * (1.0 - v) * r * (0.37 + 0.21 * pulse + 1.08 * fan);
+      h = -0.29 + 4.0 * v * (1.0 - v) * r * (0.46 + 0.25 * pulse + 1.19 * fan);
     }
   } else {
     float speed = 4.7 + seed * 6.0;
@@ -107,8 +109,8 @@ void main(){
       cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
       white = smoothstep(0.53, 0.69, cell + 0.13 * vWorld.y + 0.09 * web);
     } else {
-      cover = smoothstep(0.41, 0.57, cell + 0.18 * web + rim * 0.05 - fringe * 0.17);
-      white = smoothstep(0.55, 0.69, cell + 0.12 * web + rim * 0.085);
+      cover = smoothstep(0.35, 0.53, cell + 0.18 * web + rim * 0.08 - fringe * 0.17);
+      white = smoothstep(0.43, 0.55, cell + 0.09 * web + rim * 0.11);
     }
   }
   if (cover < 0.42) discard;

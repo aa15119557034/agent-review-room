@@ -120,18 +120,21 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
       diffuseColor.rgb = mix(diffuseColor.rgb, grass, 0.9*stationLawn.x);
     }`,
   );
-  const blend = station.groundBlend.meshes.find(mesh => mesh.name === 'env-terrain-ground-island-blend');
-  if (blend) {
-    // The blend inherits the painted terrain's sampler. A second declaration
-    // of the same texture would exceed the 16 fragment units on WebGL2.
-    const shared = blend.material.uniforms.uWbStationSwardField;
-    if (!shared) Object.assign(blend.material.uniforms, uniforms);
-    blend.material.fragmentShader = blend.material.fragmentShader.replace(
-      'void main(){', (shared ? readLawn : sample) + '\nvoid main(){',
+  // Share one edge program. Only the soil fades into the lawn, while the
+  // levee keeps its original vertex mask and never looks up lawn weight.
+  for (const { name, material } of station.groundBlend.meshes) {
+    const shared = material.uniforms.uWbStationSwardField;
+    // The painted terrain already uses this sampler. A second declaration
+    // would exceed the 16 fragment units on WebGL2.
+    if (!shared) Object.assign(material.uniforms, uniforms);
+    material.uniforms.uLawnEdge = { value: name === 'env-terrain-ground-island-blend' };
+    material.fragmentShader = material.fragmentShader.replace(
+      'void main(){', (shared ? readLawn : sample) + '\nuniform bool uLawnEdge;\nvoid main(){',
     ).replace(
-      'vec4(col, edgeAlpha)', 'vec4(col, edgeAlpha*(1.0-readLawn(vStationGround.xz).x))',
+      'gl_FragColor = vec4(col, edgeAlpha);',
+      'if (uLawnEdge) edgeAlpha *= 1.0 - readLawn(vStationGround.xz).x;\n      gl_FragColor = vec4(col, edgeAlpha);',
     );
-    blend.material.needsUpdate = true;
+    material.needsUpdate = true;
   }
 
   // Vary leaf width, height and curvature so a close view reads as a soft edge.
@@ -144,9 +147,9 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     { x: -0.022, z: -0.027, height: 0.115, halfWidth: 0.012, bend: 0.060, angle: 5.35 },
     { x: 0.006, z: 0.014, height: 0.064, halfWidth: 0.016, bend: 0.058, angle: 0.94 },
   ];
-  for (const { x: rootX, z: rootZ, height, halfWidth, bend, angle } of blades) {
-    // Spread the stems without stretching the leaves into flat wedges.
-    const x = rootX * 2.35, z = rootZ * 2.35;
+  for (const { x: rootX, z: rootZ, height, halfWidth: baseWidth, bend, angle } of blades) {
+    // Keep a close tuft at the foot and a fuller shoulder halfway up.
+    const x = rootX * 1.85, z = rootZ * 1.85, halfWidth = baseWidth * 1.27;
     const sx = Math.cos(angle), sz = Math.sin(angle), start = positions.length / 3;
     const mx = x - bend * 0.3 * sz, mz = z + bend * 0.3 * sx, midWidth = halfWidth * 0.65;
     positions.push(x - halfWidth*sx, 0, z - halfWidth*sz, x + halfWidth*sx, 0, z + halfWidth*sz,
@@ -165,7 +168,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
       'vLawnXZ=lawnRoot.xz;',
       'vec3 lawnWorld=(modelMatrix*lawnRoot).xyz;',
       'float lawnFade=1.0-smoothstep(10.0,25.0,distance(cameraPosition.xz,lawnWorld.xz));',
-    'vLawnTip=min(1.0,position.y/0.10)*lawnFade;',
+      'vLawnTip=min(1.0,position.y/0.10)*lawnFade;',
       'transformed.xyz*=lawnFade;',
     ].join('\n'),
     'varying float vLawnTip;\n',
@@ -223,7 +226,14 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   cells.forEach(([x, z, y, turn, height, width = 0.8 + turn * 0.6]) => {
     const bx = Math.floor(x / size), bz = Math.floor(z / size), key = bx + ':' + bz;
     if (!blocks.has(key)) blocks.set(key, { x: (bx + 0.5)*size, z: (bz + 0.5)*size, matrices: [] });
-    rotation.makeRotationY(turn * 2 * Math.PI).scale(scale.set(width, height, width));
+    // Combed swathes in the longer patches open onto the short lawn. Shear
+    // above the root, leaving each foot where the path and height tests put it.
+    const across = z - .55 * x + 1.35 * Math.sin(.32 * x + .24 * z);
+    const crest = smoothstep(.33, .66, shadeAt(.56 * x, 2.9 * across));
+    const rise = height * (1.05 + .95 * crest);
+    rotation.makeRotationY(turn * 2 * Math.PI).scale(scale.set(width, rise, width));
+    rotation.elements[4] += rise * (.15 + .39 * crest);
+    rotation.elements[6] += rise * (.12 + .28 * crest);
     blocks.get(key).matrices.push(...rotation.setPosition(x, y - 0.01, z).elements);
   });
   const instances = mesh.instanceMatrix;

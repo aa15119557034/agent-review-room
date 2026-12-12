@@ -14,10 +14,40 @@ float swardTreeShade(vec3 p, float dist) {
   // Linear filtering interpolates coverage and premultiplied depth together.
   float depth = occluder.r / occluder.g;
   float shade = smoothstep(q.z + 0.001, q.z + 0.009, depth) * occluder.g;
-  float leaf = vnoise(q.xy * 610.0);
-  return shade * (0.36 + 0.64 * smoothstep(0.20, 0.59, leaf))
-    * uSwardShade * (1.0 - smoothstep(33.0, 55.0, dist));
+  // The depth window snaps as we travel. Leaf gaps must stay on the ground.
+  float leaf = vnoise(p.xz * vec2(2.7, 3.4));
+  return shade * (0.50 + 0.50 * smoothstep(0.18, 0.52, leaf))
+    * uSwardShade * (1.0 - smoothstep(36.0, 55.0, dist));
 }`;
+
+// Each closed leaf mass in build-canopy.cjs's far mesh is a separate
+// connected component. Recover its bounds once, before instancing, so the
+// gaps between major limbs track the individual tree plan at either LOD.
+function crownVolumes(geometry) {
+  const { position, stationCrown } = geometry.attributes;
+  const parent = Uint16Array.from({ length: position.count }, (_, i) => i);
+  function root(i) {
+    while (parent[i] !== i) i = parent[i];
+    return i;
+  }
+  const ids = geometry.index.array;
+  for (let i = 0; i < ids.length; i += 3) {
+    const first = root(ids[i]);
+    parent[root(ids[i + 1])] = first;
+    parent[root(ids[i + 2])] = first;
+  }
+  const boxes = new Map(), p = new THREE.Vector3();
+  for (let i = 0; i < position.count; ++i) {
+    if (!stationCrown.getX(i)) continue;
+    const id = root(i);
+    if (!boxes.has(id)) boxes.set(id, new THREE.Box3());
+    boxes.get(id).expandByPoint(p.fromBufferAttribute(position, i));
+  }
+  return Array.from(boxes.values(), box => {
+    const size = box.getSize(p);
+    return { centre: box.getCenter(new THREE.Vector3()), radius: .31 * (size.x + size.z), height: .54 * size.y };
+  });
+}
 
 export function createSwardShadows(island, trees, models) {
   const n = 512, span = 128, scale = n / span;
@@ -34,10 +64,13 @@ export function createSwardShadows(island, trees, models) {
   const sun = island.U.uSunDir.value;
   const right = new THREE.Vector3(-sun.z, 0, sun.x).normalize();
   const up = right.clone().cross(sun);
+  const volumes = new Map();
   const casters = trees.map(t => {
     const p = new THREE.Vector3(t.x, t.y, t.z);
+    const model = models[t.kind];
+    if (model.spec.toonCrown === 'grove' && !volumes.has(model)) volumes.set(model, crownVolumes(model.geometry));
     return { u: p.dot(right), v: p.dot(up), z: p.dot(sun), h: models[t.kind].size[1] * t.sy,
-      r: t.r, yaw: t.yaw, cedar: t.kind === 'conifer' };
+      r: t.r, yaw: t.yaw, cedar: t.kind === 'conifer', lobes: volumes.get(model), sx: t.sx, sy: t.sy };
   });
 
   // A trunk and overlapping crown lobes keep the silhouette stable through LOD
@@ -75,6 +108,18 @@ export function createSwardShadows(island, trees, models) {
       const x = (t.u - u) * scale + n / 2 - 0.5, y = (t.v - v) * scale + n / 2 - 0.5;
       const h = t.h * up.y * scale, r = t.r * scale, d = t.z - z;
       stamp(x, y + 0.32 * h, d + t.h * sun.y * 0.32, Math.max(1, r * 0.086), 0.34 * h);
+      if (t.lobes) {
+        const c = Math.cos(t.yaw) * t.sx, s = Math.sin(t.yaw) * t.sx;
+        for (const { centre: p, radius, height } of t.lobes) {
+          const px = c * p.x + s * p.z, py = t.sy * p.y, pz = c * p.z - s * p.x;
+          const u = right.x * px + right.z * pz, v = up.x * px + up.y * py + up.z * pz;
+          const depth = sun.x * px + sun.y * py + sun.z * pz;
+          const width = radius * t.sx;
+          stamp(x + u * scale, y + v * scale, d + depth + width, width * scale,
+            Math.hypot(up.y * height * t.sy, sun.y * width) * scale);
+        }
+        continue;
+      }
       for (let i = 0; i < 5; i++) {
         const a = t.yaw + i * 2.4;
         const f = t.cedar ? 0.38 + 0.13 * i : 0.73 + 0.10 * Math.sin(a);

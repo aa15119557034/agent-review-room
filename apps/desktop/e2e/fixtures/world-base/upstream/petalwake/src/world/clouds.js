@@ -1,6 +1,5 @@
-// Volumetric cumulus + cirrus, ray-marched once into a lat-long texture (premultiplied RGB + opacity).
-// The bake is sliced into strips over several frames so loading never stalls, and accumulated over
-// a few jittered passes to hide the march's banding.
+// Shade the precomputed cumulus field once into the sky and reflection map.
+// The original sky option retains its three jittered ray-marched passes.
 import * as THREE from 'three';
 import { U, shared } from '../core/ctx.js';
 import { ATMOSPHERE } from '../shaders/common.js';
@@ -16,7 +15,8 @@ export class CloudBaker {
   constructor(renderer, W = 4096, H = 1024) {
     this.renderer = renderer;
     this.W = W; this.H = H;
-    this.passes = 3;
+    this.useField = U.uFog.value.z > 0.5;
+    this.passes = this.useField ? 1 : 3;
     this.strips = 16;
     const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.acc = new THREE.WebGLRenderTarget(W, H, opt);
@@ -31,6 +31,7 @@ export class CloudBaker {
         uWeight: { value: 1 },
         uSeed: { value: new THREE.Vector3(13.7, 4.1, 91.3) },
         uCoverage: { value: 0.44 },
+        uCloudLight: { value: null },
       },
       vertexShader: /* glsl */`varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: CLOUD_FRAG,
@@ -52,6 +53,17 @@ export class CloudBaker {
     this.cursor = 0;
     this.total = this.passes * this.strips;
     this.done = false;
+    if (this.useField) {
+      const url = new URL('./cumulus-light.png', import.meta.url);
+      new THREE.TextureLoader().load(url.href, field => {
+        // Raw lighting channels, not sRGB. Row zero is the horizon.
+        field.flipY = false;
+        field.generateMipmaps = false;
+        field.minFilter = THREE.LinearFilter;
+        field.wrapS = THREE.RepeatWrapping;
+        this.mat.uniforms.uCloudLight.value = field;
+      }, undefined, () => { this.fieldError = new Error('Could not load ' + url.href); });
+    }
   }
 
   get texture() { return this.final.texture; }
@@ -70,6 +82,8 @@ export class CloudBaker {
   /** Render a few strips; returns progress 0..1. */
   step(n = 2) {
     if (this.done) return 1;
+    if (this.fieldError) throw this.fieldError;
+    if (this.useField && !this.mat.uniforms.uCloudLight.value) return 0;
     const r = this.renderer;
     const prevAuto = r.autoClear;
     r.autoClear = false;
@@ -91,6 +105,9 @@ export class CloudBaker {
       r.setRenderTarget(this.final);
       r.render(this.scene, this.cam);
       this.done = true;
+      // Release only the GL allocation. Retain the decoded source for repeat
+      // bakes on this instance; Three uploads it on the next use.
+      this.mat.uniforms.uCloudLight.value?.dispose();
       this.acc.dispose();          // the accumulation buffer has done its job
     }
     r.setRenderTarget(null);
@@ -98,8 +115,16 @@ export class CloudBaker {
     return this.cursor / this.total;
   }
 
-  /** Bake everything now (blocking). */
-  bakeAll() { this.begin(); while (!this.done) this.step(4); }
+  /** Bake synchronously when the source has been decoded. The normal island
+   *  loader yields between step() calls, so it can start before that point. */
+  bakeAll() {
+    if (this.fieldError) throw this.fieldError;
+    if (this.useField && !this.mat.uniforms.uCloudLight.value) {
+      throw new Error('Cumulus light field is still loading. Use begin() and step() across frames.');
+    }
+    this.begin();
+    while (!this.done) this.step(4);
+  }
 }
 
 const CLOUD_FRAG = /* glsl */`
@@ -109,6 +134,7 @@ uniform float uJitter;
 uniform float uWeight;
 uniform vec3 uSeed;
 uniform float uCoverage;
+uniform sampler2D uCloudLight;
 ${ATMOSPHERE}
 
 const float RP = 520000.0;                 // a small planet pulls the cloud deck down to the horizon
@@ -203,7 +229,29 @@ void main(){
   // ---- cumulus
   float t0 = shell(ro - C, rd, RP + H0).y;
   float t1 = shell(ro - C, rd, RP + H1).y;
-  if (t0 > 0.0 && t1 > t0){
+  if (NEWSKY) {
+    // R/G encode low and high sun visibility, B is the diffuse sky integral.
+    // Restore angular elevation from the map's quadratic horizon projection.
+    vec4 f = texture(uCloudLight, vec2(vUv.x, vUv.y * vUv.y * (4.0 / 3.0)));
+    float day = smoothstep(0.26, 0.51, uSunDir.y);
+    float dusk = (1.0 - day) * smoothstep(0.25, 1.2, uSunColor.r);
+    float light = mix(f.r, f.g, day);
+    float air = 1.0 - smoothstep(0.015, 0.28, rd.y);
+    float coverage = clamp(f.a * (0.93 + 0.045 * uCloudP3.z + 0.5 * (uCoverage - 0.50)), 0.0, 1.0);
+    vec3 shade = mix(uCloudP1.rgb, uCloudP2.rgb, f.b) * uCloudP1.w;
+    // Keep the cool recesses between lobes. The thinner edges scatter more
+    // warm light, especially in the forward direction around the evening sun.
+    float rim = pow(light, uCloudP3.y) * uCloudP3.x;
+    float lining = 0.14 + 0.32 * pow(max(0.0, mu), 4.0);
+    vec3 beam = uSunColor * uCloudP0.rgb * (light * uCloudP0.w + rim * lining);
+    vec3 amber = mix(vec3(0.86, 0.53, 0.38), vec3(1.04, 1.06, 0.91), smoothstep(0.14, 0.91, light));
+    beam *= mix(vec3(1.0), amber, dusk);
+    vec3 S = shade + beam;
+    S += dusk * vec3(0.125, 0.041, 0.032) * air * (0.38 + f.b);
+    S = mix(S, skyBase(rd), 0.46 * air);
+    col = S * coverage;
+    T = 1.0 - coverage;
+  } else if (t0 > 0.0 && t1 > t0){
     t1 = min(t1, t0 + 46000.0);
     const int STEPS = 84;
     float dt = (t1 - t0) / float(STEPS);

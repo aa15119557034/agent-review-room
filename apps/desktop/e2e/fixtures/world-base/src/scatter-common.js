@@ -134,7 +134,7 @@ export function makeMaterial({ gradientMap, aerial, name, map = null, alphaTest 
       'vec4 bkP = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nbkP = instanceMatrix * bkP;\n#endif\nvBkPos = ( modelMatrix * bkP ).xyz;');
   };
   m.customProgramCacheKey = () => 'scatter-aerial-lit' + (vegetation ? '-vegetation' : '') + (map ? '-card' : '') +
-    (tint ? '-tint' : '') + (toonCrown ? '-' + toonCrown : '') + (grove ? '-grove' : '');
+    (tint ? '-tint' : '') + (toonCrown ? '-crown' : '') + (grove ? '-grove' : '');
   return m;
 }
 

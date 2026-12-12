@@ -451,7 +451,7 @@ void main(){`, 'cascade rock toes');
     vec3 shallows = mix(vec3(0.092, 0.432, 0.31), vec3(0.031, 0.306, 0.317), smoothstep(1.6, 12.0, depth));
     vec3 shelfCol = mix(shelfRock, shallows, shelf);
     shelfCol *= 0.74 + 0.32 * stone + caust * 0.24;
-    vec3 channelCol = mix(vec3(0.012, 0.082, 0.195), vec3(0.037, 0.176, 0.25), smoothstep(0.37, 0.63, basinCloud));
+    vec3 channelCol = mix(vec3(0.012, 0.082, 0.201), vec3(0.037, 0.204, 0.30), smoothstep(0.426, 0.56, basinCloud));
     body = mix(body, mix(shelfCol, channelCol, channel) * cascadeLight, cascade);
   }`, 'cascade shelves and channel');
     water.fragmentShader = insert(water.fragmentShader,
@@ -482,10 +482,10 @@ void main(){`, 'cascade rock toes');
     float washMask = 1.0 - smoothstep(4.3, 10.5, surgeDist);
     // Two advecting noise channels create a web of foam around clear pools.
     vec2 cellNoise = ntex(uv * 29.0 + vec2(0.0, -uTime * 22.0) + downstream * 3.0).ra;
-    float lace = 1.0 - smoothstep(0.012, 0.061 + core * 0.077, abs(cellNoise.x - cellNoise.y));
+    float lace = 1.0 - smoothstep(0.013 + core * 0.07, 0.062 + core * 0.125, abs(cellNoise.x - cellNoise.y));
     float crest = smoothstep(0.90, 0.99, surge) * smoothstep(0.39, 0.64, bubbles);
     float rim = max(crest, lace * washMask) * (1.0 - smoothstep(8.5, 14.0, surgeDist));
-    float splash = max(core * (0.18 + 0.60 * lace + plume * 0.12), rim);
+    float splash = max(core * (0.26 + 0.67 * lace + plume * 0.12), rim);
     foam = max(foam, splash * uCascadeLod);
     col = mix(col, vec3(0.028, 0.232, 0.30) * (uSunColor * 0.18 + uAmbSky * 0.61) * ${night ? '3.2' : '1.0'}, washMask * 0.87 * uCascadeLod);`, 'cascade impact lace');
     water.fragmentShader = insert(water.fragmentShader, 'col = mix(col, foamCol, foam);',

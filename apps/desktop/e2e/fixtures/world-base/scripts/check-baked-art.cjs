@@ -15,7 +15,7 @@ async function checkModels(T) {
   const { GLTFLoader } = await import(url(vendor + 'examples/jsm/loaders/GLTFLoader.js'));
   const loader = new GLTFLoader();
   const files = ['harbour-cart/citrus.glb', 'cascade-rocks/cascade-gorge.glb'];
-  for (const tree of ['a', 'b']) for (const lod of ['', '-far']) files.push(`canopy-grove/canopy-${tree}${lod}.glb`);
+  for (const tree of ['a', 'b', 'c', 'd']) for (const lod of ['', '-far']) files.push(`canopy-grove/canopy-${tree}${lod}.glb`);
   const a = new T.Vector3(), b = a.clone(), c = a.clone();
   for (const file of files) {
     const data = fs.readFileSync(path.join(root, 'assets/station-foliage-2026-11-27', file));
@@ -87,6 +87,45 @@ async function checkDecals(T) {
   }
 }
 
+async function checkCascade(T) {
+  const { River } = await import(url('upstream/petalwake/src/world/river.js'));
+  const terrain = { heightAt: (_x, z) => z <= 40 ? 112.57 : -3 };
+  const river = new River(terrain, { river: [[0, 0, 4.6], [0, 50, 4.6]] }, { cloudTex: new T.Texture() });
+  const { attributes, index } = river.fallMesh.geometry;
+  const { position, aFall, aFilament } = attributes;
+  for (const attr of Object.values(attributes)) {
+    assert.equal(attr.count, position.count);
+    assert.ok(attr.array.every(Number.isFinite));
+  }
+  assert.ok(index.array.every(n => n < position.count));
+  const seams = new Map(), foot = [];
+  for (let i = 0; i < position.count; ++i) {
+    if (aFall.getZ(i) === 1) {
+      assert.ok(position.getY(i) < 0, 'jet ends below the water surface');
+      foot.push(position.getZ(i));
+    }
+    if (Math.abs(aFilament.getX(i)) !== 1) continue;
+    const key = [aFall.getW(i), aFall.getX(i), aFall.getZ(i)].join('/');
+    if (!seams.has(key)) seams.set(key, []);
+    seams.get(key).push(i);
+  }
+  const at = i => new T.Vector3().fromBufferAttribute(position, i);
+  let joined = 0, split = 0;
+  for (const pair of seams.values()) {
+    if (pair.length < 2) continue;
+    const [a, b] = pair;
+    if (aFall.getZ(a) <= 0.70) {
+      assert.equal(aFilament.getY(a) + aFilament.getY(b), 0);
+      assert.ok(at(a).distanceTo(at(b)) < 1e-5, 'no daylight between lobes above separation');
+      joined++;
+    }
+    if (aFall.getZ(a) === 1 && at(a).distanceTo(at(b)) > 0.06) split++;
+  }
+  assert.ok(joined > 0 && split >= 5);
+  assert.ok(Math.max(...foot) - Math.min(...foot) > 2, 'stagger the landing depths');
+  console.log('PASS cascade, joined seam samples', joined, 'split tips', split, 'triangles', index.count / 3);
+}
+
 async function main() {
   const hook = registerHooks({ resolve(specifier, ctx, next) {
     return specifier === 'three' ? { url: three, shortCircuit: true } : next(specifier, ctx);
@@ -94,6 +133,7 @@ async function main() {
   try {
     const T = await import(three);
     await checkModels(T);
+    await checkCascade(T);
     await checkHarbourLod(T);
     await checkDecals(T);
   } finally { hook.deregister(); }

@@ -1,6 +1,6 @@
 // 2-storey wooden apartment (アパート「コーポ桜ヶ丘」): 4 units per floor, rear external corridor with
 // steel stairs (walkable), front balconies with partitions + laundry, bike shelter, mailbox bank.
-import { WALLS, buildWindow } from './house.js';
+import { WALLS, buildWallFace, buildWindow } from './house.js';
 
 /** F: lot frame at the frontage centre (+z toward the lane). Lot local x in [-w/2, w/2], z in [-depth, 0]. */
 export function buildApartment(H, F, w, depth, r) {
@@ -20,7 +20,9 @@ export function buildApartment(H, F, w, depth, r) {
   const S = { rng: r, floorY: fy, fh: FH, groundMin: gmin, lod: 2, frameColor: '#8e949b', sillColor: '#8e949b', grilleColor: '#8e949b', shutterColor: '#b9bcbf', shutterStyle: 'none', trim, interiors: null, roof: { mat: 'metal', color: '#6d7680' }, wall: { kind: 'siding', color: wallC } };
   // foundation + walls
   F.boxB(M.concrete, '#bdbcb5', bw - 0.04, fy - gmin + 0.14, bd - 0.04, bcx, gmin - 0.14, bcz, { uv: { world: 2 } });
-  F.boxB(M.siding, wallC, bw, 2 * FH + 0.02, bd, bcx, fy - 0.02, bcz, { uv: { world: 1.2 } });
+  const detailed = !!H.ctx.services.homeFittings;
+  F.boxB(M.siding, wallC, bw, 2 * FH + 0.02, bd, bcx, fy - 0.02, bcz,
+    { uv: { world: 1.2 }, skip: detailed ? 'f' : '' });
   F.boxB(M.plain, trim, bw + 0.05, 0.16, bd + 0.05, bcx, fy + FH - 0.08, bcz);
   H.col(F, bcx, bcz, bw + 0.05, bd + 0.05, 0, gmin - 1, top + 2);
   // low-pitch metal gable roof (ridge along x)
@@ -54,6 +56,7 @@ export function buildApartment(H, F, w, depth, r) {
   // units
   const n = 4, uw = bw / n;
   const FR = F.sub(bcx, 0, bz1, 0);          // front face frame (+z to the lane)
+  if (detailed) FR.apertures = [];
   const BK = F.sub(bcx, 0, bz0, Math.PI);    // back face frame (+z to the corridor / north)
   for (let fl = 0; fl < 2; fl++) {
     const y0 = fy + fl * FH;
@@ -99,6 +102,7 @@ export function buildApartment(H, F, w, depth, r) {
       }
     }
   }
+  if (detailed) buildWallFace(FR, M.siding, wallC, 1.2, bw, fy - 0.02, 2 * FH + 0.02);
   // 1F front fence line
   H.slopedWall(F, bx0, bx1, bz1 + 1.3, 0.75, 0.05, M.plain, '#8e949b', 0, 0, 0.1);
   // ---------------------------------------------------------------- corridor + stairs (rear)
