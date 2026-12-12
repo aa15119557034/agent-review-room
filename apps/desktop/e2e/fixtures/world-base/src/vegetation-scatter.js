@@ -639,7 +639,11 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   const grassBands = plantGrassBands(ctx, habitats, P.seed);
   const meadowSward = plantShortSward(ctx, habitats, P.seed);
   const carpetMaterial = paintedSward ? hillsideBladeMaterial(island) : null;
-  const shade = paintedSward && !dryRun ? createSwardShadows(island, keptTrees, model) : null;
+  const grove = createGroveFloor({
+    ctx, trees: keptTrees, bushes: keptBushes, params: T, seed: P.seed, root,
+    gradientMap: station.ctx.mat.gradientMap, aerial,
+  });
+  const shade = paintedSward && !dryRun ? createSwardShadows(island, keptTrees, model, grove.shadeVolumes) : null;
   if (shade) {
     Object.assign(carpetMaterial.uniforms, shade.uniforms);
     island.meadow.setSward({
@@ -652,10 +656,6 @@ export async function createVegetation({ scene, worldBase, island, station, flow
 
   // ---- batches --------------------------------------------------------------------------------------------------------------------------------------
   let drawCalls = 0, triangles = 0; const counts = {}, lods = [], LP = table.vegetation.lod;
-  const grove = createGroveFloor({
-    ctx, trees: keptTrees, bushes: keptBushes, params: T, seed: P.seed, root,
-    gradientMap: station.ctx.mat.gradientMap, aerial,
-  });
   drawCalls += grove.drawCalls;
   triangles += grove.triangles;
   const grassModels = new Set(SP.grass.models.map(({ id }) => id));

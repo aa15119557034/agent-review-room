@@ -49,7 +49,7 @@ function crownVolumes(geometry) {
   });
 }
 
-export function createSwardShadows(island, trees, models) {
+export function createSwardShadows(island, trees, models, shadeVolumes) {
   const n = 512, span = 128, scale = n / span;
   const pixels = new Uint8Array(n * n * 2);
   const depth = new THREE.DataTexture(pixels, n, n, THREE.RGFormat);
@@ -71,6 +71,15 @@ export function createSwardShadows(island, trees, models) {
     if (model.spec.toonCrown === 'grove' && !volumes.has(model)) volumes.set(model, crownVolumes(model.geometry));
     return { u: p.dot(right), v: p.dot(up), z: p.dot(sun), h: models[t.kind].size[1] * t.sy,
       r: t.r, yaw: t.yaw, cedar: t.kind === 'conifer', lobes: volumes.get(model), sx: t.sx, sy: t.sy };
+  });
+
+  // Project the low boughs and shrubs into the same atlas as the canopy.
+  // Their ellipsoids come from the planted clusters, independent of the
+  // distance at which the close leaves take over.
+  const understorey = shadeVolumes.map(({ x, y, z, r, h }) => {
+    const p = new THREE.Vector3(x, y, z);
+    return { u: p.dot(right), v: p.dot(up), z: p.dot(sun) + Math.hypot(up.y * r, sun.y * h),
+      rx: r, ry: Math.hypot(sun.y * r, up.y * h) };
   });
 
   // A trunk and overlapping crown lobes keep the silhouette stable through LOD
@@ -127,6 +136,11 @@ export function createSwardShadows(island, trees, models) {
         stamp(x + Math.cos(a) * r * (t.cedar ? 0.08 : 0.47), y + h * f,
           d + t.h * sun.y * f + t.r * w, r * w, h * (t.cedar ? 0.16 : 0.15));
       }
+    }
+    for (const b of understorey) {
+      const dx = b.u - u, dy = b.v - v;
+      if (Math.abs(dx) > span / 2 + b.rx || Math.abs(dy) > span / 2 + b.ry || Math.abs(b.z - z) > 118) continue;
+      stamp(dx * scale + n / 2 - .5, dy * scale + n / 2 - .5, b.z - z, b.rx * scale, b.ry * scale);
     }
     depth.needsUpdate = true;
   }

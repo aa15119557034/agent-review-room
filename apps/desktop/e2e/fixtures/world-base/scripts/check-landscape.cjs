@@ -309,4 +309,5 @@ async function run() {
     server.close();
   }
 }
-run().then(() => app.exit(0), err => { console.error(err); app.exit(1); });
+// Let Chromium close its offscreen GPU channel after the final window.
+run().then(() => app.quit(), err => { console.error(err); app.exit(1); });

@@ -82,6 +82,41 @@ async function loadShrubs() {
   });
 }
 
+// Static shelves are laid out in contiguous rock faces. Cull whole runs
+// in world XZ, leaving the exact hit, side and face index to Three.
+function shelfRaycast(shelf) {
+  const g = shelf.geometry, { start, count } = g.drawRange;
+  const end = Math.min(start + count, g.index?.count ?? g.attributes.position.count);
+  const step = 64 * 3;
+  // Grouped materials have their own traversal order for tied hits.
+  if (end - start <= step || Array.isArray(shelf.material)) return ray => ray.intersectObject(shelf, false);
+  const runs = [], point = new THREE.Vector3();
+  for (let first = start; first < end; first += step) {
+    const stop = Math.min(first + step, end), box = new THREE.Box3();
+    for (let i = first; i < stop; i++) {
+      shelf.getVertexPosition(g.index ? g.index.getX(i) : i, point);
+      box.expandByPoint(point.applyMatrix4(shelf.matrixWorld));
+    }
+    // Allow for roundoff when Three transforms the world ray back to local space.
+    box.expandByScalar(1e-5);
+    runs.push({ first, count: stop - first, box });
+  }
+  return ray => {
+    const { x, z } = ray.ray.origin, hits = [];
+    try {
+      for (const run of runs) {
+        const { min, max } = run.box;
+        if (x < min.x || x > max.x || z < min.z || z > max.z) continue;
+        g.setDrawRange(run.first, run.count);
+        ray.intersectObject(shelf, false, hits);
+      }
+    } finally {
+      g.setDrawRange(start, count);
+    }
+    return hits;
+  };
+}
+
 function rootHeight(surface, x, z, radius) {
   const probes = [surface(x, z), surface(x - radius, z), surface(x + radius, z),
     surface(x, z - radius), surface(x, z + radius)];
@@ -131,16 +166,19 @@ export async function addCascadeFoliage(island, { gradientMap = null, shelves = 
   const normalMatrix = new THREE.Matrix3();
   const normal = new THREE.Vector3();
   shelves?.updateWorldMatrix(true, true);
+  const casts = new Map();
   const placements = [];
   const skipped = [];
   for (const [pocket, shelfName, rows] of POCKETS) {
     const shelf = shelfName ? shelves?.getObjectByName(shelfName) : null;
+    if (shelf && !casts.has(shelf)) casts.set(shelf, shelfRaycast(shelf));
+    const cast = casts.get(shelf);
     const surface = shelfName ? (x, z) => {
       if (!shelf) return NaN;
       // The highest rock spur rises above the lip. Start clear of its cap.
       ray.ray.origin.set(x, Math.max(island.river.fall.top.y, shelf.geometry.boundingBox.max.y) + 1, z);
       normalMatrix.getNormalMatrix(shelf.matrixWorld);
-      const top = ray.intersectObject(shelf, false).find(hit => normal.copy(hit.face.normal).applyNormalMatrix(normalMatrix).y > 0.42);
+      const top = cast(ray).find(hit => normal.copy(hit.face.normal).applyNormalMatrix(normalMatrix).y > 0.42);
       return top?.point.y ?? NaN;
     } : island.heightAt;
     rows.forEach(([id, x, z, yaw, sx, sy], i) => {

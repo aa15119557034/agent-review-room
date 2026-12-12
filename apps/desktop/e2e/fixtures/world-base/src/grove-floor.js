@@ -299,6 +299,103 @@ function hangingBough() {
   return mesh.geometry();
 }
 
+// A lateral branch has its own light-seeking upper sprays and a pair of
+// lower, hanging ones. The same centres drive the ground-shadow volumes.
+const lateral = [
+  [1.39, .27, -.64, .87, .42], [2.06, .65, .55, 1.07, .62],
+  [2.86, .14, -.24, .93, .50], [2.48, -.27, .83, .67, .40],
+];
+const underwood = [
+  [-.54, .93, .19, .78, .53], [.24, 1.64, -.23, .88, .58], [.63, .88, .36, .61, .46],
+];
+
+// Layered sun leaves on a low, uneven cap. Interior foliage folds down
+// and out around the shaded edge, leaving holes between successive sprays.
+function spray(mesh, [x, y, z, r, h], rng, detail) {
+  const centre = vec(x, y, z);
+  const shadow = [.039, .113, .089], mid = [.081, .236, .104];
+  const light = mix([.176, .421, .134], [.357, .544, .124], rng());
+  const top = [centre.clone().add(vec(.08, h * .76, -.08)), mix(mid, light, .81)];
+  const base = [centre.clone().add(vec(0, -.43 * h, 0)), mix(shadow, mid, .29)];
+  const edge = [];
+  for (let i = 0; i < 9; ++i) {
+    const a = (i + .4 * rng()) * TAU / 9;
+    const p = ring(a).multiplyScalar(r * (.52 + .28 * rng())).setY((rng() - .45) * h * .67);
+    edge.push([p.add(centre), mix(shadow, mid, .35 + .65 * rng())]);
+  }
+  edge.forEach((p, i) => {
+    const q = edge[(i + 1) % edge.length];
+    if (!detail) {
+      mesh.triangle(base, p, q);
+      mesh.triangle(top, q, p);
+    }
+    for (const upper of [false, true]) {
+      const bud = p[0].clone().lerp(upper ? top[0] : centre, upper ? .48 : .13);
+      const axis = p[0].clone().sub(centre).setY(0).normalize();
+      const across = vec(-axis.z, 0, axis.x);
+      const offset = axis.multiplyScalar((.38 + .19 * rng()) * r)
+        .addScaledVector(across, (rng() - .5) * r * .41);
+      offset.y = h * (upper ? .18 - .46 * rng() : -.18 - .68 * rng());
+      const colour = upper ? mix(mid, light, .41 + .53 * rng()) : mix(shadow, mid, .36 + .62 * rng());
+      const end = [bud.clone().add(offset), colour];
+      const bend = bud.clone().addScaledVector(offset, .49);
+      bend.y += h * .22;
+      const start = [bud, mix(shadow, colour, .26)], rib = [bend, colour];
+      if (detail) {
+        twig(mesh, centre, bud, .039, .018);
+        twig(mesh, bud, bend, .018, .011);
+        twig(mesh, bend, end[0], .011, .004);
+        // The inner leaves overlap but still admit sky between the shoots.
+        const heart = bud.clone().sub(centre).multiplyScalar(.72);
+        heart.y += h * (upper ? .17 : -.54);
+        foldedLeaf(mesh, centre, heart, .117 * r, mix(colour, mid, .58));
+        const inner = centre.clone().lerp(bud, .54);
+        foldedLeaf(mesh, inner, heart.clone().multiplyScalar(.61).addScaledVector(across, .17 * r),
+          .091 * r, mix(colour, light, upper ? .51 : .19));
+        foldedLeaf(mesh, bend, offset.clone().multiplyScalar(.53), .072 * r, mix(colour, light, .22));
+      }
+      for (const sign of [-1, 1]) {
+        const corner = bend.clone().addScaledVector(across, sign * r * (.11 + .069 * rng()));
+        corner.y -= h * (.12 + .15 * rng());
+        const side = [corner, mix(shadow, colour, .61 + .23 * rng())];
+        if (!detail) {
+          mesh.triangle(start, side, rib);
+          mesh.triangle(rib, side, end);
+          continue;
+        }
+        for (let j = 0; j < 3; ++j) {
+          const foot = j === 0 ? bud : bend.clone().lerp(end[0], (j - 1) * .52);
+          const shoot = corner.clone().sub(bend).multiplyScalar(1.27 - .24 * j)
+            .addScaledVector(offset, .34 - .079 * j);
+          shoot.y += h * (.15 - .043 * j);
+          const tint = mix(side[1], light, upper ? .28 + .17 * j : .06 + .08 * j);
+          foldedLeaf(mesh, foot, shoot, (.087 - .012 * j) * r, tint);
+        }
+      }
+    }
+  });
+}
+
+function secondaryCrown(sapling, detail = false) {
+  const mesh = surface(), rng = rngFrom(sapling ? 2359 : 685);
+  const path = sapling
+    ? [vec(0, -.15, 0), vec(-.07, .44, .03), vec(.13, .95, -.11)]
+    : [vec(), vec(.55, .15, .04), vec(.97, .37, -.12), vec(1.77, .32, .15)];
+  for (let i = 1; i < path.length; ++i)
+    twig(mesh, path[i - 1], path[i], .161 - .032 * i, .129 - .032 * i);
+  const sprays = sapling ? underwood : lateral;
+  sprays.forEach((lobe, i) => {
+    const from = path[(sapling ? [1, 2, 1] : [2, 3, 3, 3])[i]];
+    const tip = vec(lobe[0], lobe[1], lobe[2]);
+    const joint = from.clone().lerp(tip, .52);
+    joint.y += i === 1 ? -.08 : .17;
+    twig(mesh, from, joint, .061, .037);
+    twig(mesh, joint, tip, .037, .013);
+    spray(mesh, lobe, rng, detail);
+  });
+  return mesh.geometry();
+}
+
 const joints = {
   broadleafA: [.38, 2.97, -.16],
   broadleafB: [-.56, 2.78, .21],
@@ -336,7 +433,93 @@ function settle(ctx, x, z, yaw, width, height, depth) {
     .scale(vec(width, height, depth)).setPosition(x, ctx.groundY(x, z), z);
 }
 
-function pockets(ctx, trees, bushes, params, seed) {
+// Select low crotches on tall trees. The joint centres are shared with
+// build-canopy.cjs; the collar overlaps the trunk through its shader bend.
+const lowerJoints = {
+  broadleafA: [.36, 1.97, .04], broadleafB: [-.41, 1.73, -.03],
+  broadleafC: [-.18, 1.42, -.09], broadleafD: [-.2, 1.65, .11],
+};
+
+function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes) {
+  const candidates = new Map();
+  const clear = (x, z, r) => !ctx.inStation(x, z) && !ctx.isWater(x, z, r + 1)
+    && !ctx.island.town.nameAt(x, z) && ctx.cover(x, z) > .55 && ctx.slope(x, z) < .36
+    && !ctx.obstacle(x, z, r, blockers, { walk: 3, corr: 2, bld: 2 })
+    && !(ctx.roadDist(x, z, 30)?.over < r + 2);
+  for (const t of trees) {
+    if (t.street || !joints[t.kind] || t.y > params.treeline[0] || ctx.inStation(t.x, t.z)) continue;
+    const k = cell(t.x, t.z), neighbours = [];
+    let dx = 0, dz = 0, density = 0;
+    // Extend toward nearby tree cover, away from the empty side of a grove.
+    for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
+      const items = grid.get(k + 1024 * a + b);
+      if (!items) continue;
+      for (const n of items) {
+        const x = n.x - t.x, z = n.z - t.z, d = Math.hypot(x, z);
+        if (d < 10) neighbours.push(n);
+        if (!n.wooded || d < 1 || d >= 21) continue;
+        const weight = 1 - d / 21;
+        dx += x * weight / d;
+        dz += z * weight / d;
+        density += weight;
+      }
+    }
+    if (density < .67 || fbm(t.x, t.z, params.forestScale, seed) < params.forestLo) continue;
+    const rng = rngFrom(hash32(seed + 193, 61 * t.x, 61 * t.z));
+    const angle = Math.atan2(dz + .38 * Math.sin(t.yaw), dx - .38 * Math.cos(t.yaw)) + .82 * (rng() - .5);
+    const joint = t.sy * lowerJoints[t.kind][1] > 2.74 ? lowerJoints[t.kind] : joints[t.kind];
+    const c = Math.cos(t.yaw), s = Math.sin(t.yaw);
+    const anchor = vec(t.x + .91 * t.sx * (c * joint[0] + s * joint[2]), t.y + t.sy * joint[1],
+      t.z + .91 * t.sx * (c * joint[2] - s * joint[0]));
+    const axis = ring(angle), scale = 1.09 + .39 * rng();
+    const centre = anchor.clone().addScaledVector(axis, 2.17 * scale);
+    if (anchor.y - ctx.groundY(centre.x, centre.z) < 2.07 || !clear(centre.x, centre.z, 3.8)) continue;
+    if (!candidates.has(k)) candidates.set(k, []);
+    candidates.get(k).push({ t, anchor, angle, axis, scale, rng, neighbours, rank: density + 1.55 * rng() });
+  }
+
+  function add(batch, matrix, lobes, sx, sy, tint) {
+    batch.push({ matrix, tint });
+    for (const [a, b, c, radius, height] of lobes) {
+      const { x, y, z } = vec(a, b, c).applyMatrix4(matrix);
+      shadeVolumes.push({ x, y, z, r: radius * sx, h: height * sy });
+    }
+  }
+  // Four protected groups per 24 m cell, each culled as one unit. This also
+  // leaves an open side even where several close trees share the same cell.
+  const planted = new Map();
+  for (const list of candidates.values()) {
+    list.sort((a, b) => b.rank - a.rank);
+    for (const { t, anchor, angle, axis, scale, rng, neighbours } of list.slice(0, 4)) {
+      const p = { x: t.x, z: t.z, side: [], sapling: [] };
+      const height = 1.1 + .62 * rng();
+      const arm = new THREE.Matrix4().makeRotationY(-angle).scale(vec(scale, height, scale)).setPosition(anchor);
+      add(p.side, arm, lateral, scale, height, .83 + .29 * rng());
+      const side = ring(angle + Math.PI / 2);
+      for (const sign of [-1, 1]) {
+        const foot = anchor.clone().addScaledVector(axis, 2.27 + 1.8 * rng())
+          .addScaledVector(side, sign * (1.1 + .83 * rng()));
+        const { x, z } = foot, width = .97 + .42 * rng(), rise = .92 + .57 * rng();
+        if (!clear(x, z, 2.25) || neighbours.some(n => (n.x - x) ** 2 + (n.z - z) ** 2 <
+            ((n.rock ? n.r * .56 : n.r) + width) ** 2)) continue;
+        const k = cell(x, z);
+        let overlap = false;
+        for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
+          const row = planted.get(k + 1024 * a + b);
+          if (row?.some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < (.88 * (q.width + width)) ** 2)) overlap = true;
+        }
+        if (overlap) continue;
+        if (!planted.has(k)) planted.set(k, []);
+        planted.get(k).push({ x, z, width });
+        const stems = settle(ctx, x, z, angle + sign * (1.1 + rng()), width, rise, width);
+        add(p.sapling, stems, underwood, width, rise, .71 + .36 * rng());
+      }
+      patches.push(p);
+    }
+  }
+}
+
+function pockets(ctx, trees, bushes, params, seed, shadeVolumes = []) {
   const grid = new Map(), patches = [];
   const put = item => {
     const key = cell(item.x, item.z);
@@ -450,13 +633,15 @@ function pockets(ctx, trees, bushes, params, seed) {
     }
     if (patch.shrub.length >= 2) patches.push(patch);
   }
+  sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes);
   return patches;
 }
 
-// Six island draws and four near refinements. Keep coherent patches together when
+// Eight island draws and six near refinements. Keep coherent patches together when
 // compacting the nearby records, with no per-frame mesh creation or sorting.
 export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradientMap, aerial }) {
-  const patches = pockets(ctx, trees, bushes, params, seed);
+  const shadeVolumes = [];
+  const patches = pockets(ctx, trees, bushes, params, seed, shadeVolumes);
   const material = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-floor' });
   const fronds = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-fern' });
   fronds.side = THREE.DoubleSide;
@@ -467,14 +652,16 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
     ['rock', outcrop(false), material, weatheredStone(false)], ['chip', outcrop(true), material, weatheredStone(true)],
     ['fern', bracken(), fronds, bracken(true)], ['contact', contactPatch(), shade],
     ['shrub', undergrowth(), fronds, undergrowth(true)], ['limb', hangingBough(), fronds],
+    ['side', secondaryCrown(false), fronds, secondaryCrown(false, true)],
+    ['sapling', secondaryCrown(true), fronds, secondaryCrown(true, true)],
   ]) {
-    const items = patches.flatMap(p => p[key]);
+    const items = patches.flatMap(p => p[key] ?? []);
     if (!items.length) continue;
     const mesh = makeBatch({ name: 'vegetation-grove-' + key, model: { geometry }, material: mat, items });
     triangles += items.length * (geometry.index ?? geometry.attributes.position).count / 3;
     const colours = mesh.instanceColor.array.slice(), matrices = mesh.instanceMatrix.array.slice();
     mesh.count = 0;
-    for (const p of patches) p[key] = p[key].length;
+    for (const p of patches) p[key] = p[key]?.length ?? 0;
     batches.push({ mesh, key, colours, matrices, detail: false, split: !!refined });
     root.add(mesh);
     if (refined) {
@@ -518,5 +705,5 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
       }
     }
   }
-  return { update, patches: patches.length, triangles, drawCalls: batches.length };
+  return { update, patches: patches.length, triangles, drawCalls: batches.length, shadeVolumes };
 }
