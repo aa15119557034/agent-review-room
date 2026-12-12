@@ -205,6 +205,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
       await module.build(ctx, { konbiniFixtures: fixtures });
       shadeKonbiniFloor(ctx.staticRoot.getObjectByName('shopsA-goods-tile-W1'), fixtures);
     } else if (name === 'houses') {
+      ctx.services.homeAtlas = await new THREE.ImageLoader().loadAsync(new URL('./home-atlas.png', import.meta.url).href);
       // All upstream horizon lots start outside WORLD.play. Clipping them
       // left a sliver of roof at the SE corner. The island has its own skyline.
       await module.build(ctx, { farLots: [] });

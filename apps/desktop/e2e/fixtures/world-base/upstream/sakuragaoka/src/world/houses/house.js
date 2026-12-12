@@ -120,6 +120,9 @@ export function buildHouse(H, F, S) {
   }
   // ------------------------------------------------------------ utilities
   buildUtilities(H, faces, S, r, free, reserve, lod, out);
+  if (S.floors > 1 && S.shutterStyle !== 'tobukuro') {
+    H.ctx.services.homeFittings?.walls.push({ face: faceOf('main', 'back'), floor: fy + FH });
+  }
   // ------------------------------------------------------------ antenna / solar
   if (S.antenna && lod >= 1) buildAntenna(H, F, mainV, S, out);
   return out;
@@ -187,7 +190,12 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
   const louver = frost && (kind === 'small' || kind === 'mid') && r() < 0.4;
   const inter = louver ? 'int_louver' : frost ? 'int_frost' : (S.traditional && r() < 0.5 ? 'int_shoji' : (r() < 0.04 ? 'int_warm' : pickInt(r, S)));
   const shut = !frost && (kind === 'std' || kind === 'big' || kind === 'mid') && r() < (S.shutterClosed ?? 0.08);
-  if (!shut) FF.box(M.atlas, '#ffffff', w - 0.04, h - 0.04, 0.01, cu, cy, 0.02, { uv: { rect: A.rects[inter], white: A.white }, skip: 'rltdb' });
+  if (!shut) {
+    const privacy = frost && H.ctx.services.homeFittings;
+    const panel = privacy && !louver && (kind === 'slit' || cu > 0) ? 'int_film' : inter;
+    const tint = privacy ? (kind === 'high' ? '#a0b0b7' : '#9cb5c7') : '#ffffff';
+    FF.box(M.atlas, tint, w - 0.04, h - 0.04, 0.01, cu, cy, 0.02, { uv: { rect: A.rects[panel], white: A.white }, skip: 'rltdb' });
+  }
   // frame
   const fw = 0.055;
   FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + h - fw / 2 + 0.01, deep / 2, { skip: 'btrl' });
@@ -203,6 +211,10 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
   // shutter box (戸袋) or roll-shutter box
   const bigish = kind === 'std' || kind === 'big' || kind === 'mid';
   const sb = S.shutterStyle;
+  if (lod && !shut) H.ctx.services.homeFittings?.windows.push({
+    FF, cu, yb, w, h, kind, role, fl: S.apartmentFloor ?? fl, frost, shutter: sb, hood: bigish && S.hoods,
+    style: S.wall.kind, traditional: S.traditional, apartment: S.apartmentFloor !== undefined,
+  });
   if (bigish && sb === 'tobukuro' && lod >= 1) {
     const side = (cu > 0 ? 1 : -1) * (r() < 0.8 ? 1 : -1);
     const tw = w / 2 + 0.04;
@@ -321,6 +333,9 @@ function buildBalcony(H, face, b, S, out) {
   // railing
   const rh = 1.05;
   if (b.rail === 'panel') {
+    H.ctx.services.homeFittings?.balconies.push({
+      FF, u: b.u, y: yF, w: bw, d: bd, h: rh, futon: b.futon, dish: b.dish, wood: S.traditional,
+    });
     const wm = S.wall2 || S.wall;
     FF.boxB(M.plain, S.balconyPanel || wm.color, bw, rh, 0.08, b.u, yF + 0.03, bd - 0.04);
     for (const s of [-1, 1]) FF.boxB(M.plain, S.balconyPanel || wm.color, 0.08, rh, bd - 0.08, b.u + s * (bw / 2 - 0.04), yF + 0.03, (bd - 0.08) / 2);

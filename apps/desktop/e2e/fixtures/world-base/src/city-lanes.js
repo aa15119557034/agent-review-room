@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GB, Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
 import { dotRaw } from '../upstream/sakuragaoka/src/world/houses/props.js';
+import { addHomeFittings } from './home-fittings.js';
 
 function counterPrints(ctx) {
   const sheets = [
@@ -246,7 +247,8 @@ export function addLaneDetails(ctx, root) {
     H.col(R, 0, 0.34, width, 0.64, 0, -0.05, 1.86);
     contact(B, center, 0.32, width + 0.18, 0.94, 0.02);
   }
+  const homes = addHomeFittings(ctx, gb, shadow, shadowColours);
   const meshes = gb.flush(group, 'lane-fittings');
   meshes.find(m => m.material === shadow).geometry.setAttribute('color', new THREE.Float32BufferAttribute(shadowColours, 4));
-  return { gardens: drives.length, doors: ctx.services.deliveryDoors.length, triangles: gb.tris, meshes: meshes.length };
+  return { gardens: drives.length, doors: ctx.services.deliveryDoors.length, homes, triangles: gb.tris, meshes: meshes.length };
 }

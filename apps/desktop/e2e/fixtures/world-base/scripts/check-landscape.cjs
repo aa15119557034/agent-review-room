@@ -17,8 +17,8 @@ const presets = ['art-a-street', 'art-b-konbini', 'art-c-alley', 'art-d-laundry'
   'sample-f-hillside', 'sample-g-rail', 'sample-h-north', 'shop-interior', 'cascade-overview', 'cascade-bank'];
 const filters = {
   evening: /./,
-  afternoon: /art-a|meadow|forest|edge|hill|cascade|rail|harbour|lawn|north|river|lip|basin/,
-  night: /art-|shop|spawn-1|forest|ground-|cascade-bank/,
+  afternoon: /art-a|meadow|forest|edge|hill|cascade|rail|harbour|lawn|north|river|lip|basin|cart-/,
+  night: /^art-|^cart-|shop|spawn-1|forest|ground-|cascade-bank/,
 };
 app.setPath('userData', path.join(out, 'profile'));
 for (const flag of ['disable-gpu-vsync', 'disable-frame-rate-limit']) app.commandLine.appendSwitch(flag);
@@ -58,7 +58,9 @@ function prepare() {
       target: station.toWorld(b).toArray(), fov: 58 });
   }
   if (fresh.length !== 5) throw Error('Could not sample five clear standing positions');
-  return { gpu, fresh, decals: weatheringDecals?.stats?.source, warnings: scatter.veg.summary.sizeWarnings };
+  const { grovePatches, sizeWarnings } = scatter.veg.summary;
+  if (grovePatches === 0) throw Error('No forest floor clusters placed');
+  return { gpu, fresh, decals: weatheringDecals?.stats?.source, warnings: sizeWarnings, grovePatches };
 }
 
 async function capture(view) {

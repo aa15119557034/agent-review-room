@@ -12,74 +12,86 @@ const PLUMES = [
   [2.4, 1.4, 4.5, 3.0, 3.8, 8.4],
 ];
 
-// Rounded, overlapping rollers and spray share one instanced geometry.
-// They intersect the surface and the falling jets even in a grazing view.
+// Fans rise from each impact, curl over and re-enter the plunge pool.
+// The small spray droplets use the same grid and a ballistic trajectory.
 function impactFoam(island) {
   const { impact, dir } = island.river.fall;
-  const count = 330;
-  const geometry = new THREE.IcosahedronGeometry(1, 1);
+  const count = 235;
+  const geometry = new THREE.PlaneGeometry(2, 2, 7, 8);
   const seeds = [];
   let seed = 6741;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   for (let i = 0; i < count; ++i) {
     const x = (random() - 0.5) * 20;
     const edge = 1 - 0.45 * Math.abs(x / 10);
-    const r = i < 105 ? (0.32 + random() * 0.95) * edge : 0.019 + random() ** 3 * 0.071;
+    const r = i < 61 ? 0.36 + (0.34 + random() * 1.16) * edge : 0.022 + random() ** 3 * 0.068;
     seeds.push(x, (random() - 0.47) * 3.4, r, random());
   }
   geometry.setAttribute('aJet', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
   const material = new THREE.ShaderMaterial({
-    uniforms,
+    uniforms, side: THREE.DoubleSide,
     vertexShader: `
 attribute vec4 aJet;
 uniform vec2 uFlow;
 uniform float uTime;
 varying vec3 vWorld;
-varying float vLight;
+varying vec2 vSheet;
+varying float vSeed;
 void main(){
   vec2 lane = aJet.xy;
   float r = aJet.z, seed = aJet.w;
   float phase = 6.283 * seed;
   float h;
+  float u = position.x, v = uv.y;
+  vSeed = seed;
+  vSheet = vec2(u, v);
   if (r > 0.2) {
-    float pulse = sin(phase + uTime * (2.5 + seed));
-    r *= 0.99 + 0.22 * pulse;
-    h = r * (0.17 + 0.39 * pulse);
-    lane.y += 0.44 * cos(phase - uTime * 3.6);
+    float pulse = sin(phase + uTime * (3.4 + seed));
+    float fan = (1.0 - u*u) * (0.67 + 0.30 * sin(u * 8.3 + phase - 3.5 * uTime));
+    float yaw = 1.19 * sin(phase * 3.0);
+    vec2 flight = vec2(sin(yaw), cos(yaw));
+    lane += (v * (2.24 + 0.40 * pulse) - 0.53) * r * flight;
+    lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.68 * v);
+    h = -0.36 + 4.0 * v * (1.0 - v) * r * (0.57 + 0.38 * pulse + 0.69 * fan);
   } else {
-    float speed = 5.4 + seed * 5.0;
+    float speed = 4.0 + seed * 5.4;
     float age = fract(uTime * (4.9 / speed) + seed * 19.0);
     float t = age * speed / 4.9;
     h = 0.32 + t * (speed - 4.9 * t);
     lane += vec2(sin(phase * 3.0) * 2.8, 1.8 + cos(phase) * 2.6) * t;
     r *= 1.0 - smoothstep(0.81, 1.0, age);
+    vSeed = -1.0;
   }
   vec2 offset = vec2(-uFlow.y, uFlow.x) * lane.x + uFlow * lane.y;
-  vec3 brush = position * vec3(1.37, 0.85, 1.11);
-  brush.x += 0.38 * position.y * sin(phase);
-  brush.z += 0.23 * position.y;
-  float scallop = sin(dot(position, vec3(4.0, 7.0, 5.0)) + phase - uTime * 4.6);
-  vec3 p = vec3(offset.x, h, offset.y) + brush * r * (1.0 + scallop * 0.24);
-  vWorld = (modelMatrix * vec4(p, 1.0)).xyz;
-  vLight = normal.y * 0.72 + seed * 0.23;
-  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+  vWorld = (modelMatrix * vec4(offset.x, h, offset.y, 1.0)).xyz;
+  vec4 view = viewMatrix * vec4(vWorld, 1.0);
+  if (r <= 0.2) view.xy += position.xy * vec2(0.81, 1.43) * r;
+  gl_Position = projectionMatrix * view;
 }`,
     fragmentShader: `
 varying vec3 vWorld;
-varying float vLight;
+varying vec2 vSheet;
+varying float vSeed;
 uniform float uTime;
 ${NOISE_TEX}
 ${ATMOSPHERE}
 void main(){
-  float height = smoothstep(0.08, 0.83, vWorld.y);
-  vec2 frothUV = vWorld.xz + vec2(0.58, 0.86) * (vWorld.y - uTime);
-  float froth = ntex(frothUV * 53.0).r;
-  float edge = smoothstep(0.18, 0.64, vLight * 0.46 + height * 0.31 + froth * 0.67);
-  vec3 shell = mix(vec3(0.12, 0.26, 0.29), vec3(0.59, 0.70, 0.72), edge);
-  vec3 light = (uSunColor * 0.137 + uAmbSky * 0.66) * ${island.timeOfDay === 'afternoon' ? '0.66' : '1.0'};
-  gl_FragColor = vec4(applyAtmosphere(shell * light, vWorld), 0.0);
+  float cover, white;
+  if (vSeed < 0.0) {
+    cover = 1.0 - smoothstep(0.58, 0.98, length(vSheet * vec2(1.0, 2.0) - vec2(0.0, 1.0)));
+    white = 0.98;
+  } else {
+    vec2 uv = vSheet * vec2(46.0, 65.0) + vec2(vSeed * 118.0, -uTime * 59.0);
+    float cell = ntex(uv).r * 0.68 + ntex(uv * 2.71).a * 0.32;
+    cover = smoothstep(0.36, 0.60, cell + 0.12 * (1.0 - vSheet.y) - 0.24 * abs(vSheet.x));
+    white = smoothstep(0.31, 0.61, cell + vWorld.y * 0.19);
+  }
+  if (cover < 0.42) discard;
+  vec3 silk = mix(vec3(0.087, 0.31, 0.32), vec3(0.72, 0.85, 0.91), white);
+  vec3 light = (uSunColor * 0.16 + uAmbSky * 0.68) * ${island.timeOfDay === 'afternoon' ? '0.73' : '1.0'};
+  gl_FragColor = vec4(applyAtmosphere(silk * light, vWorld), 0.0);
 }`,
   });
   const foam = new THREE.InstancedMesh(geometry, material, count);

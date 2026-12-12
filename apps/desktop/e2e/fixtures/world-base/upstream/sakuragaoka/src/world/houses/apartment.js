@@ -57,7 +57,7 @@ export function buildApartment(H, F, w, depth, r) {
       const uc = -bw / 2 + uw * (i + 0.5);
       const room = String((fl + 1) * 100 + i + 1);
       // front: balcony door (big window) + small window
-      buildWindow(H, FR, uc - 0.35, y0 + 0.08, 1.69, 1.9, 'big', { ...S, shutterStyle: 'none' }, r, 2, 'balc', 0);
+      buildWindow(H, FR, uc - 0.35, y0 + 0.08, 1.69, 1.9, 'big', { ...S, shutterStyle: 'none', apartmentFloor: fl }, r, 2, 'balc', 0);
       // back (corridor side, u mirrored): steel door, frosted kitchen window with grille, meter box, lamp
       const ub = -uc;
       BK.box(M.plain, '#8e949b', 0.98, 2.06, 0.06, ub + 0.55, y0 + 1.03, 0.03);
@@ -80,8 +80,13 @@ export function buildApartment(H, F, w, depth, r) {
         for (const s of [-1, 1]) BF.box(M.plain, '#c9ccd1', 0.03, 0.03, 0.6, uc + s * (uw / 2 - 0.25), py + 0.02, 0.3);
         if (r() < 0.75) H.laundry.line(BF, uc - uw / 2 + 0.3, uc + uw / 2 - 0.3, py, 0.55, r, 'apartment');
         if (r() < 0.8) P.acUnit(BF, uc + uw / 2 - 0.55, y0 + 0.03, 0.3, 0);
-        if (r() < 0.3) P.futon(BF, uc - 0.3, y0 + 1.08, 0.915, r);
-        if (r() < 0.4) P.dish(BF, uc - uw / 2 + 0.3, y0 + 0.85, 1.0, 0);
+        const futon = r() < 0.3;
+        if (futon) P.futon(BF, uc - 0.3, y0 + 1.08, 0.915, r);
+        const dish = r() < 0.4;
+        if (dish) P.dish(BF, uc - uw / 2 + 0.3, y0 + 0.85, 1.0, 0);
+        H.ctx.services.homeFittings?.balconies.push({
+          FF: BF, u: uc, y: y0, w: uw, d: 0.95, h: 1, futon, dish, apartment: true, bay: i,
+        });
       } else {
         // 1F garden fence + AC on the ground
         FR.boxB(M.plain, '#8e949b', 0.04, 0.8, 0.04, uc + uw / 2 - 0.05, gy(bcx + uc + uw / 2, bz1 + 1.2), 1.2);

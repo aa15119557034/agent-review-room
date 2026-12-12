@@ -5,6 +5,7 @@ import { SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, 
 import { ATMOSPHERE, CLOUD_SHADOW, NOISE, TERRAIN_LOOKUP, VALUE_NOISE_2D } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
 import { SWARD_SHADOW, createSwardShadows } from './sward-shadows.js';
+import { createGroveFloor } from './grove-floor.js';
 
 // X-51 vegetation (2026-11-21): island-wide trees, bushes, hedges and grass tufts as InstancedMesh batches (one draw call per GLB, materials baked into
 // vertex colours, toon ramp + camera-distance fog from scatter-common.js). Models, sizes, origin offsets, radii, species weights and scale ranges live in
@@ -600,6 +601,12 @@ export async function createVegetation({ scene, worldBase, island, station, flow
 
   // ---- batches --------------------------------------------------------------------------------------------------------------------------------------
   let drawCalls = 0, triangles = 0; const counts = {}, lods = [], LP = table.vegetation.lod;
+  const grove = createGroveFloor({
+    ctx, trees: keptTrees, bushes: keptBushes, params: T, seed: P.seed, root,
+    gradientMap: station.ctx.mat.gradientMap, aerial,
+  });
+  drawCalls += grove.drawCalls;
+  triangles += grove.triangles;
   const grassModels = new Set(SP.grass.models.map(({ id }) => id));
   for (const [kind, list] of Object.entries(items)) {
     const near = LP && model[kind].spec.near ? model[model[kind].spec.near] : null;
@@ -646,11 +653,13 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   const update = camera => {
     camera.getWorldPosition(_cam);
     shade?.update(_cam);
+    grove.update(_cam);
     const r = { near: 0, far: 0 }; for (const l of lods) { const c = l.update(_cam); r.near += c.near; r.far += c.far; }
     return r;
   };
   if (!dryRun) scene.add(root);
   const summary = { sizeWarnings: model.warnings, trees: keptTrees.length, streetTrees, bushes: keptBushes.length + hedgeBushes.length, hedges: hedgeCount, hedgeBushes: hedgeBushes.length, grass: keptTufts.length, rootGrass, openGrass: open, edgeGrass: edge, wallGrass, flowers: keptTufts.filter(g => flowerKinds.has(g.kind)).length, thinned, stationLawn,
+    grovePatches: grove.patches,
     flowerBeds: beds.map(({ name, grass, counts }) => ({ name, flowersPerCluster: counts, grass: grass.length })),
     grassBands: grassBands.map(({ name, counts }) => ({ name, tuftsPerBand: counts })),
     meadowSward: meadowSward.map(({ name, cells }) => ({ name, cells: cells.size, tiles: [...cells.values()].reduce((n, c) => n + c.items.length, 0) })) };

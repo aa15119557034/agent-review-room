@@ -71,7 +71,23 @@ export const SWARD_EXPOSURE = /* glsl */ `    tone *= mix(0.53, 1.0, sunlit);
 // ?ground=off installs nothing.
 export const groundEnabled = () => new URLSearchParams(location.search).get('ground') !== 'off';
 
-export async function loadGround() {
+export async function loadGround(tint) {
+  // The flower map has no alpha. Pack the scalar ridge bake beside its unmodified
+  // RGB so ground, transition and waterfall still fit in 16 fragment samplers.
+  const response = await fetch(new URL('./ridge-exposure.png', import.meta.url));
+  if (!response.ok) throw Error('Missing ridge exposure bake, run scripts/bake-ridges.py');
+  const exposure = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
+  const { width, height } = tint.image;
+  if (width !== exposure.width || height !== exposure.height) throw Error('Ridge and flower map sizes differ');
+  const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(exposure, 0, 0);
+  exposure.close();
+  const ridge = ctx.getImageData(0, 0, width, height).data;
+  ctx.drawImage(tint.image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, width, height);
+  for (let i = 0; i < ridge.length; i += 4) pixels.data[i + 3] = ridge[i];
+  tint.image = pixels;
+  tint.needsUpdate = true;
   return (await fetch(new URL('./island-ground.json', import.meta.url))).json();
 }
 
@@ -377,7 +393,8 @@ ${SWARD_EXPOSURE}
   }
   // far flower wash: same pastel pull as the petals
   s = insert(s, 'vec3 fcol = texture(uTintTex, uv).rgb;',
-    `vec3 fcol = texture(uTintTex, uv).rgb;
+    `vec4 wbTint = texture(uTintTex, uv);
+  vec3 fcol = wbTint.rgb;
   fcol = mix(fcol, mix(vec3(dot(fcol, vec3(0.299, 0.587, 0.114))), fcol, ${f(p.petalSat)}) * ${f(p.petalGain)} + ${f(p.petalLift)}, uWbGround);`, label + ' flower wash');
   // rock: three flat values on a painted palette, little photographic texture
   s = insert(s, 'vec3 rc = mix(topC, wallC, side);',
@@ -402,7 +419,7 @@ ${SWARD_EXPOSURE}
   s = insert(s, lightStart, `
   // Far mountain values follow terrain relief at a broad scale, replacing triplanar photo relief.
   float mountain = smoothstep(130.0, 300.0, dist) * smoothstep(75.0, 155.0, P.y)
-                 * smoothstep(0.17, 0.64, rockAmt) * uWbGround;
+                 * max(smoothstep(0.17, 0.64, rockAmt), smoothstep(238.0, 344.0, P.y)) * uWbGround;
   if (mountain > 0.0) {
     vec3 macroN = terrainN(P.xz, max(lodN, mix(2.7, 3.5, smoothstep(170.0, 620.0, dist))));
     vec3 ridgeN = normalize(mix(macroN, N, 0.27));
@@ -410,7 +427,12 @@ ${SWARD_EXPOSURE}
     float tone = wbGStep3((relief - 0.06) / 0.62, 0.075);
     vec3 granite = tone < 0.5 ? mix(vec3(0.112, 0.129, 0.156), vec3(0.185, 0.199, 0.218), tone*2.0)
                               : mix(vec3(0.185, 0.199, 0.218), vec3(0.278, 0.287, 0.298), tone*2.0 - 1.0);
-    granite *= 1.0 - 0.17*wbMountainStroke(P, max(length(dPx), length(dPy)));
+    float exposure = wbTint.a;
+    float shelf = smoothstep(0.38, 0.47, exposure);
+    float crest = smoothstep(0.74, 0.84, exposure);
+    granite *= mix(vec3(0.38, 0.47, 0.63), vec3(0.89, 0.95, 1.02), shelf);
+    granite += vec3(0.22, 0.19, 0.15) * crest * smoothstep(0.34, 0.91, ridgeN.y);
+    granite *= 1.0 - 0.13*wbMountainStroke(P, max(length(dPx), length(dPy)));
     m.c = mix(m.c, granite, mountain);
     Nw = normalize(mix(Nw, ridgeN, mountain));
     m.r = mix(m.r, 0.94, mountain);
@@ -426,14 +448,17 @@ ${SWARD_EXPOSURE}
   // loses saturation, so far hills read as a soft layer behind the town instead of a grey-green wall.
   if (p.hazeAmt > 0) s = insert(s, 'col = applyAtmosphere(col, P);',
     `{
-    float wbFar = smoothstep(${f(p.hazeNear)}, ${f(p.hazeFar)}, dist) * uWbGround;
+    float wbFar = smoothstep(${f(p.hazeNear)}, ${f(p.hazeFar)}, dist) * uWbGround
+                * (1.0 - 0.69 * mountain * (1.0 - smoothstep(900.0, 1700.0, dist)));
     vec3 wbD = -V;
     vec3 wbSky = skyBase(normalize(vec3(wbD.x, max(wbD.y, 0.0) * 0.5 + 0.06, wbD.z)));
     float wbL = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(col, vec3(wbL), wbFar * ${f(p.hazeDesat)});
     col = mix(col, wbSky * ${f(p.hazeGain)}, wbFar * ${f(p.hazeAmt)});
   }
-  col = applyAtmosphere(col, P);`, label + ' aerial haze');
+  vec3 ridgeLight = col;
+  col = applyAtmosphere(col, P);
+  col = mix(col, ridgeLight, 0.28 * mountain * (1.0 - smoothstep(740.0, 1620.0, dist)));`, label + ' aerial haze');
   material.fragmentShader = s;
   material.needsUpdate = true;
 }

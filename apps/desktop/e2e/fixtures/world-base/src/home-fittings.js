@@ -1,0 +1,150 @@
+import { Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
+import { dotRaw } from '../upstream/sakuragaoka/src/world/houses/props.js';
+
+// Local +Z points away from the wall. The dimensions come from the placed
+// windows and parapets, including the generated apartment's individual bays.
+export function addHomeFittings(ctx, gb, shadow, shadowColours) {
+  const { windows, balconies, walls } = ctx.services.homeFittings;
+  const { M, A, P, gy } = ctx.services.houses.buildContext;
+  const stats = { windows: windows.length, balconies: balconies.length, awnings: 0, planters: 0, blinds: 0, condensers: 0 };
+  const panel = (F, i, col, w, h, x, y, z, rx = 0) => F.box(M.atlas, col, w, h, 0.006, x, y, z,
+    { rx, skip: 'rltbd', uv: { rect: A.rects['finish' + i], white: A.white } });
+  const anchor = (frame, x, y, z = 0) => new Frame(gb, frame.m, frame.ry).sub(x, y, z);
+  const metal = '#485261', copper = '#b88d68';
+  const leaf = dotRaw();
+
+  // Bake visibility at the wall below each projecting lip. A horizontal
+  // half-plane covers 0.5 * (1 - h / hypot(h, depth)) of the cosine hemisphere.
+  // Fade the two ends and discard the negligible tail of the penumbra.
+  function underside(F, y, w, depth, z = 0.008) {
+    const p = [], n = [], uv = [], idx = [];
+    for (const [i, d] of [depth * 1.5, depth * 0.41, 0].entries()) {
+      const blocked = d >= depth ? 0 : (1 - d / Math.hypot(d, depth)) * 0.48;
+      for (const [j, x] of [-w / 2 - 0.035, -w / 2 + 0.09, w / 2 - 0.09, w / 2 + 0.035].entries()) {
+        p.push(x, y - d, z); n.push(0, 0, 1); uv.push(0, 0);
+        shadowColours.push(1, 1, 1, j === 1 || j === 2 ? blocked : 0);
+        if (i && j) {
+          const k = i * 4 + j;
+          idx.push(k - 5, k - 4, k, k - 5, k, k - 1);
+        }
+      }
+    }
+    gb.raw(shadow, null, p, n, uv, idx, F.m, null, { shadow: false, receive: false, noOutline: true });
+  }
+
+  function canopy(F, w, h, col) {
+    const span = w + 0.2, y = h + 0.18;
+    F.box(M.plain, col, span, 0.048, 0.57, 0, y - 0.087, 0.253, { rx: 0.32, skip: 'b' });
+    panel(F, 0, col, span - 0.017, 0.56, 0, y - 0.061, 0.265, 0.32 - Math.PI / 2);
+    F.box(M.plain, col, span, 0.123, 0.046, 0, y - 0.22, 0.516, { skip: 't' });
+    F.box(M.plain, '#efcca1', span, 0.02, 0.052, 0, y - 0.264, 0.516, { skip: 'tb' });
+    for (const s of [-1, 1]) {
+      const x = s * (w / 2 + 0.052);
+      F.beam(M.plain, metal, [x, y - 0.423, 0.012], [x, y - 0.159, 0.429], 0.035, 0.038, { skip: 'fb' });
+    }
+    underside(F, y - 0.032, span, 0.475);
+    stats.awnings++;
+  }
+
+  function reedShade(F, w, h, length) {
+    const start = h - 0.027;
+    panel(F, 2, '#eac994', w - 0.046, length, 0, start - length / 2, 0.156);
+    for (const y of [start, start - length]) F.box(M.plain, '#84563d', w, 0.043, 0.048, 0, y, 0.151);
+    for (const s of [-1, 1]) F.box(M.plain, metal, 0.04, 0.044, 0.153, s * (w / 2 - 0.055), start, 0.079);
+    stats.blinds++;
+  }
+
+  function windowBox(F, w, col, r) {
+    const span = Math.min(1.29, w - 0.07);
+    F.box(M.plain, col, span, 0.186, 0.19, 0, -0.114, 0.12, { skip: 'b' });
+    F.box(M.plain, '#ca9464', span + 0.025, 0.046, 0.214, 0, -0.031, 0.12);
+    for (const s of [-1, 1]) F.box(M.plain, metal, 0.04, 0.205, 0.234, s * span * 0.405, -0.132, 0.115, { skip: 'btd' });
+    const flower = r.pick(['#ffa080', '#fac6b7', '#ffdc75']);
+    for (let k = 0; k < 5; ++k) {
+      const x = (k - 2) * span / 5, h = 0.061 + r() * 0.09;
+      F.raw(M.plain, k % 2 ? '#6b994e' : '#43816b', leaf, x, h * 0.61, 0.125,
+        { sx: 0.27, sy: h * 2.33, sz: 0.185, rz: r() - 0.5 });
+      if (k % 3 !== 0) F.raw(M.plain, flower, leaf, x + 0.007, h * 1.56, 0.159,
+        { sx: 0.092, sy: 0.081, sz: 0.09 });
+    }
+    underside(F, -0.204, span, 0.177);
+    stats.planters++;
+  }
+
+  for (const { FF, cu, yb, w, h, fl, role, kind, frost, shutter, hood, style, traditional, apartment } of windows) {
+    const F = anchor(FF, cu, yb);
+    const p = F.origin;
+    const r = ctx.rng('sash-' + [p.x, p.y, p.z].map(n => n.toFixed(2)).join('/'));
+    const timber = traditional || style === 'wood';
+    const tint = timber ? '#955d42' : r.pick(['#497e79', '#b26354', '#53718d', '#51776a', '#a88454']);
+    if (apartment && role === 'balc' && fl === 0) {
+      canopy(F, w, h, tint);
+      continue;
+    }
+    if (role === 'balc') continue;
+    // Keep projecting equipment above head height or inside the upper-storey bay.
+    if (w >= 1.1 && (!frost || kind === 'std') && !hood && shutter === 'none' && r() < 0.62) {
+      canopy(F, w, h, tint);
+    } else if (w >= 1.1 && !frost && (timber || r() < 0.21)) {
+      reedShade(F, w, h, Math.min(h * 0.69, 0.31 + r() * 0.55));
+    }
+    if (fl > 0 && w >= 1.1 && r() < (role === 'side' ? 0.21 : 0.52)) {
+      windowBox(F, w, timber ? copper : '#a7583f', r);
+    } else if (kind === 'std' || kind === 'mid') {
+      underside(F, -0.034, w + 0.105, 0.125);
+    }
+  }
+
+  for (const { FF, u, y, w, d, h, futon, dish, wood, apartment, bay } of balconies) {
+    const F = anchor(FF, u, y, d);
+    const left = -w / 2 + (apartment && dish ? 0.55 : 0.084);
+    const right = w / 2 - (!apartment && dish ? 0.56 : 0.084);
+    const r = ctx.rng('veranda-' + F.origin.toArray().map(v => v.toFixed(2)).join('/'));
+    const slats = wood || r() < 0.46;
+    const accent = slats ? '#ae8666' : r.pick(['#86b5b2', '#89a7bf', '#d3bc9f', '#afbdaf']);
+    const bays = apartment ? 3 : 2;
+    const pitch = (right - left) / bays;
+    if (!futon) {
+      for (let j = 0; j < bays; ++j) {
+        const x = left + pitch * (j + 0.5);
+        panel(F, slats ? 1 : 3, accent, pitch - 0.024, h - 0.176, x, h / 2 + 0.032, 0.012);
+        F.box(M.plain, metal, 0.029, h - 0.124, 0.046, x - pitch / 2, h / 2 + 0.031, 0.021, { skip: 'btd' });
+      }
+      F.box(M.plain, metal, right - left, 0.06, 0.074, (right + left) / 2, h - 0.042, 0.032, { skip: 'b' });
+      F.box(M.plain, metal, right - left, 0.062, 0.071, (right + left) / 2, 0.09, 0.032, { skip: 'b' });
+    }
+    underside(F, -0.17, w - 0.1, 0.45, -d + 0.008);
+    if (apartment) {
+      if (!futon && bay % 2 === 1) P.futon(F, 0.25, h + 0.078, 0.026, r);
+      if (!futon && bay % 2 === 0) windowBox(F.sub(0.29, h + 0.08, 0.05), 1.24, '#a76042', r);
+      // The apartment has a continuous fascia. Split it into individual bays,
+      // with downspouts at the partitions outside the glass doors.
+      const x = w / 2 - 0.081;
+      const ground = gy(F, x, -d + 0.09);
+      F.boxB(M.plain, '#849aa2', 0.078, -ground - 0.125, 0.086, x, ground - 0.01, -d + 0.081, { skip: 'bdt' });
+      F.box(M.plain, metal, 0.114, 0.122, 0.131, x, -0.175, -d + 0.084);
+      for (const offset of [-0.55, -2.25]) F.box(M.plain, metal, 0.118, 0.05, 0.138, x, offset, -d + 0.068);
+    }
+  }
+  // A high wall-mounted condenser needs a clear column for the service run.
+  // Keep the bottom and braces above the walk volume, even on a sloped lot.
+  for (const { face, floor } of walls) {
+    const F = anchor(face.F, 0, floor);
+    for (let x = face.len / 2 - 0.86; x > -face.len / 2 + 0.86; x -= 0.25) {
+      if (face.res.some(([level, a, b]) => level < 2 && b >= x - 0.48 && a <= x + 0.48)) continue;
+      const base = F.sub(x, 0.16, 0);
+      P.acUnit(base, 0, 0, 0.21, 1.87);
+      for (const s of [-1, 1]) {
+        const u = s * 0.28;
+        base.box(M.plain, metal, 0.069, 0.061, 0.39, u, -0.028, 0.19);
+        base.beam(M.plain, metal, [u, -0.304, 0.01], [u, -0.046, 0.296], 0.042, 0.046, { skip: 'fb' });
+      }
+      underside(base, 0, 0.82, 0.34);
+      stats.condensers++;
+      break;
+    }
+  }
+  delete ctx.services.homeFittings;
+  delete ctx.services.homeAtlas;
+  return stats;
+}

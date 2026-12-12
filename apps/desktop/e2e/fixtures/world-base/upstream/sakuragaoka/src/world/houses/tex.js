@@ -242,7 +242,17 @@ function makeAtlas(ctx) {
     for (let x = 16; x < w - 8; x += 12) g.fillRect(x, 0, 5, h);
   });
   // --- window interiors (128×128 each)
-  const win = (name, fn) => add(name, 128, 128, fn);
+  // Keep the original packing, including the cell UVs used by the town kit.
+  const interiors = {
+    int_lace: 0, int_curtain_pink: 1, int_curtain_green: 2, int_warm: 3, int_curtain_blue: 4,
+    int_blind: 5, int_room: 6, int_dark: 7, int_frost: 8, int_shoji: 9, int_louver: 10,
+  };
+  const home = ctx.services.homeAtlas;
+  const win = (name, fn) => {
+    const i = interiors[name];
+    add(name, 128, 128, home ? (g, w, h) =>
+      g.drawImage(home, i % 4 * 256 + 3, Math.floor(i / 4) * 256 + 3, 250, 250, 0, 0, w, h) : fn);
+  };
   const room = (g, w, h, tone = '#5f6173') => { g.fillStyle = tone; g.fillRect(0, 0, w, h); const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,240,220,0.18)'); gr.addColorStop(1, 'rgba(20,20,40,0.25)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); };
   win('int_lace', (g, w, h) => { room(g, w, h, '#8d8e9c'); g.fillStyle = 'rgba(245,245,240,0.82)'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(190,190,200,0.6)'; g.lineWidth = 2; for (let x = 4; x < w; x += 9) { g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + 3, h * 0.4, x - 3, h * 0.7, x + 1, h); g.stroke(); } });
   win('int_curtain_pink', (g, w, h) => { room(g, w, h); g.fillStyle = 'rgba(240,240,236,0.75)'; g.fillRect(w * 0.3, 0, w * 0.4, h); g.fillStyle = '#e7b8b8'; g.fillRect(0, 0, w * 0.3, h); g.fillRect(w * 0.7, 0, w * 0.3, h); g.strokeStyle = 'rgba(160,100,110,0.5)'; g.lineWidth = 2; for (let x = 6; x < w * 0.3; x += 10) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.beginPath(); g.moveTo(w - x, 0); g.lineTo(w - x, h); g.stroke(); } });
@@ -335,6 +345,19 @@ function makeAtlas(ctx) {
     rects[it.name] = [(it.x + e) / W, 1 - (it.y + it.h - e) / H, (it.x + it.w - e) / W, 1 - (it.y + e) / H];
   }
   if (y + rowH > H) console.warn('houses atlas overflow', y + rowH);
+  if (home) {
+    // The last shelf has room for a privacy pane and four exterior finishes.
+    // Keep their draws in the existing household atlas material.
+    const top = y + rowH + PAD, width = 198, height = H - top - PAD;
+    if (height < 96) throw new Error('Home finishes no longer fit the household atlas');
+    for (let i = 0; i < 5; i++) {
+      const name = i ? 'finish' + (i - 1) : 'int_film';
+      const left = i * (width + PAD), source = i + 11;
+      items.push({ x: left, y: top, w: width, h: height,
+        draw: g => g.drawImage(home, source % 4 * 256 + 3, Math.floor(source / 4) * 256 + 3, 250, 250, 0, 0, width, height) });
+      rects[name] = [(left + 1) / W, 1 - (top + height - 1) / H, (left + width - 1) / W, 1 - (top + 1) / H];
+    }
+  }
   const texture = T.draw(W, H, (g) => {
     g.fillStyle = '#f6f6f6'; g.fillRect(0, 0, W, H);
     for (const it of items) { g.save(); g.translate(it.x, it.y); g.beginPath(); g.rect(0, 0, it.w, it.h); g.clip(); it.draw(g, it.w, it.h); g.restore(); }
@@ -460,5 +483,13 @@ export function makeHouseMaterials(ctx, tex) {
     farWall: mat.toon('#ffffff', { map: tex.far, paint: 0.04 }),
     farPlain: mat.toon('#ffffff', { paint: 0.04 }),
   };
+  if (ctx.services.homeAtlas) {
+    ctx.services.homeFittings = { windows: [], balconies: [], walls: [] };
+    // Frosted panes still transmit the reeded-glass pattern behind them.
+    M.frost.uniforms.uFrost.value = 0.16;
+    M.frost.uniforms.uOpacity.value = 0.18;
+    M.glass.uniforms.uStreaks.value = 0.125;
+    M.glass.uniforms.uOpacity.value = 0.205;
+  }
   return M;
 }

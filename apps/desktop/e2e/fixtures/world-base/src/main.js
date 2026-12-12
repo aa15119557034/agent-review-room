@@ -21,7 +21,6 @@ import { midbandEnabled, layoutMidband } from './midband-blocks.js';
 import { applyWeathering, loadWeatheringParams } from './weathering.js';
 import { addWeatheringDecals, loadBakedDecals } from './weathering-decals.js';
 import { groundEnabled, loadGround, applyFlowerDrifts, patchGroundShader, patchPetals, applyHarbourEvening } from './island-ground.js';
-import { applyHarbourCart } from './harbour-cart.js';
 import { getMats as getVehicleMats } from '../upstream/sakuragaoka/src/world/vehicles/atlas.js';
 
 const canvas = document.querySelector('#world');
@@ -139,7 +138,7 @@ async function init() {
   const propsOn = scatterQuery.get('props') !== 'off', vegOn = scatterQuery.get('veg') !== 'off';
   const vendingGlow = propsOn && evening && scatterQuery.get('vendlight') !== 'off' ? timeOfDay : null;
   // Art round 2: island-wide ground (flower drifts, pastel petals, painted sward and rock). ?ground=off skips it.
-  const groundParams = groundEnabled() ? await loadGround() : null;
+  const groundParams = groundEnabled() ? await loadGround(island.terrain.tintTex) : null;
   const islandSward = vegOn ? groundParams?.swardPaint : null;
   if (groundParams) {
     worldBase.ground = { drifts: applyFlowerDrifts(island.terrain, island.terrain.meta.world ?? 6144, groundParams.drift), islandSward };
@@ -154,7 +153,6 @@ async function init() {
   }
   if (shadowTint) worldBase.shadowTint = { island: patchIslandShadowTint(island, shadowTint) };
   if (timeOfDay === 'evening') applyHarbourEvening(island, look.pipeline.finalMat, camera);
-  applyHarbourCart(island);
   const sun = night ? new THREE.DirectionalLight(0x9abaff, 0.38)
     : new THREE.DirectionalLight(evening ? 0xffb569 : 0xffe4c4, evening ? 4.0 : 2.1);
   sun.position.copy(island.U.uSunDir.value).multiplyScalar(160).add(new THREE.Vector3(...island.stationPlacement.position));

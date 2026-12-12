@@ -1,102 +1,136 @@
-import { MathUtils, ShaderMaterial, Vector2, Vector3 } from 'three';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, SHADOW, TOWN_SHADOW }
+  from '../upstream/petalwake/src/shaders/common.js';
 
-const CART_GRAIN = /* glsl */`
-uniform vec3 uHarbourCartOrigin;
-uniform vec2 uHarbourCartYaw;
-
-vec3 wbCartLocal(vec3 world) {
-  vec3 d = world - uHarbourCartOrigin;
-  return vec3(-dot(d.xz, uHarbourCartYaw), d.y,
-              dot(d.xz, vec2(-uHarbourCartYaw.y, uHarbourCartYaw.x)));
-}
-
-bool wbCartContains(vec3 p) {
-  return all(greaterThan(p, vec3(-1.51, -0.035, -0.65))) &&
-         all(lessThan(p, vec3(1.57, 1.41, 0.74)));
-}
-
-float wbCartRim(vec3 p, float normalY, float face) {
-  // The model's two wooden rims share an axle at x = -0.60 m.
-  vec2 wheel = p.xy - vec2(-0.60, 0.50);
-  float outerRim = smoothstep(0.42, 0.49, length(wheel))
-                 * (1.0 - smoothstep(0.52, 0.57, length(wheel)));
-  float arc = smoothstep(-0.06, 0.21, dot(wheel, vec2(0.46, 0.89)));
-  float wheelEdge = outerRim * arc * smoothstep(0.50, 0.55, abs(p.z));
-  // Only the upper faces of the two projecting handles catch the quay light.
-  float shafts = smoothstep(0.34, 0.73, p.x) * smoothstep(0.31, 0.41, abs(p.z))
-               * smoothstep(0.48, 0.59, p.y) * (1.0 - smoothstep(0.72, 0.82, p.y));
-  float handleEdge = shafts * smoothstep(0.27, 0.77, normalY);
-  return max(wheelEdge * mix(0.62, 1.0, face), handleEdge);
-}
-
-float wbCaskGrain(vec3 p, float normalY, float detail) {
-  vec2 q = p.xz - vec2(-0.10, -0.08);
-  if (p.y < 0.668 || p.y > 1.27 || dot(q, q) > 0.0686) return 1.0;
-  // Staves meet at the joints of the original nine-sided barrel.
-  float lid = smoothstep(1.218, 1.232, p.y) * smoothstep(0.55, 0.80, normalY);
-  float phase = dot(q, q) > 0.000001 ? atan(q.x, -q.y) * 1.4323945 + 9.0 : 9.0;
-  float lidPhase = (q.x + 0.018 + 0.085*q.y) / 0.073;
-  float edge = abs(fract(mix(phase, lidPhase, lid) + 0.5) - 0.5);
-  float joint = 1.0 - smoothstep(0.022, 0.058, edge);
-  float warmStave = fract(floor(phase + 0.003) * 0.6180339);
-  return 1.0 + detail * ((warmStave - 0.5) * 0.18 * (1.0 - lid) - 0.21 * joint);
-}
-`;
-
-function insert(source, needle, addition) {
-  if (!source.includes(needle)) throw new Error(`Larkhaven cart: missing town shader anchor ${needle}`);
-  return source.replace(needle, addition);
-}
-
-/** Match the quay cart's baked pose. Pigment and bounce reuse the town light and shadows. */
-export function applyHarbourCart(island) {
-  if (island.timeOfDay !== 'evening') return;
-  const town = island.town;
-  const pose = town.buildings.find(({ id, town: townId, pos }) =>
-    id === 'p_hand_cart' && townId === 'larkhaven' && pos[0] === -46 && pos[2] === 1121.2);
-  if (!pose) throw new Error('Larkhaven cart: placement is missing');
-  const origin = new Vector3(...pose.pos);
-  const harbour = town.towns.find(({ id }) => id === 'larkhaven');
-  const chunks = town.chunks.filter(({ box, mesh }) => mesh.parent === harbour?.group && box.containsPoint(origin));
-  if (chunks.length !== 1) throw new Error('Larkhaven cart: expected one containing town chunk');
-  const [{ mesh }] = chunks;
-  const source = mesh.material;
-  let shader = insert(source.fragmentShader, 'void main(){', `${CART_GRAIN}\nvoid main(){`);
-  const light = 'float ao = vInfo.y;';
-  shader = insert(shader, light, `vec3 wbCart = wbCartLocal(vWorld);
-  bool wbCartWood = (mat == 3 || mat == 4) && wbCartContains(wbCart);
-  bool wbCartHoop = mat == 13 && wbCartContains(wbCart);
-  if (wbCartWood) {
-    float grainDetail = 1.0 - smoothstep(8.0, 25.0, length(uCamPos - vWorld));
-    if (mat == 4) alb *= wbCaskGrain(wbCart, N.y, grainDetail);
-    // Warm worn timber and pale areas use the original grain and knots.
-    alb += mat == 3 ? vec3(0.044, 0.024, 0.011) : vec3(0.031, 0.016, 0.006);
-  }
-  ${light}`);
-  const ambient = 'amb *= mix(0.42, 1.0, ao);';
-  shader = insert(shader, ambient, `${ambient}
-  if (wbCartWood || wbCartHoop) {
-    float face = mix(0.45, 1.0, smoothstep(-0.44, 0.65, dot(N, vec3(-0.65, 0.49, 0.58))));
-    float shade = (1.0 - smoothstep(0.18, 0.66, sunVis)) * mix(0.45, 1.0, ao);
-    vec3 woodBounce = wbCartWood ? vec3(0.28, 0.181, 0.092) : vec3(0.074, 0.054, 0.040);
-    amb += woodBounce * (face * shade);
-  }`);
-  const atmosphere = 'col = applyAtmosphere(col, vWorld);';
-  shader = insert(shader, atmosphere, `
-  if (wbCartWood) {
-    float rimSide = smoothstep(-0.45, 0.6, dot(N, vec3(-0.65, 0.49, 0.58)));
-    float amberRim = wbCartRim(wbCart, N.y, rimSide);
-    col += vec3(0.42, 0.166, 0.044) * amberRim * (0.74 + 0.26 * ao);
-  }
-  ${atmosphere}`);
-  const yaw = MathUtils.degToRad(pose.yaw);
-  mesh.material = new ShaderMaterial({
-    vertexShader: source.vertexShader,
-    fragmentShader: shader,
+function paintedCart(town, map, timeOfDay) {
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.flipY = false;
+  map.anisotropy = 4;
+  return new THREE.ShaderMaterial({
+    name: 'Larkhaven citrus cart',
     uniforms: {
-      ...source.uniforms,
-      uHarbourCartOrigin: { value: origin },
-      uHarbourCartYaw: { value: new Vector2(Math.cos(yaw), Math.sin(yaw)) },
+      ...town.material.uniforms, uPigment: { value: map },
+      uQuayBounce: { value: timeOfDay === 'night' ? 0.08 : timeOfDay === 'evening' ? 1.0 : 0.36 },
     },
+    vertexShader: /* glsl */`
+varying vec3 vWorld, vN;
+varying vec2 vUv;
+void main(){
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vN = mat3(modelMatrix) * normal;
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`,
+    fragmentShader: /* glsl */`
+uniform sampler2D uPigment;
+uniform float uTime, uQuayBounce;
+varying vec3 vWorld, vN;
+varying vec2 vUv;
+${NOISE}
+${NOISE_TEX}
+${ATMOSPHERE}
+${CLOUD_SHADOW}
+${TERRAIN_LOOKUP}
+${SHADOW}
+${TOWN_SHADOW}
+void main(){
+  vec3 N = normalize(vN);
+  vec3 paint = texture(uPigment, vUv).rgb;
+  float shadow = texture(uLightTex, worldUV(vWorld.xz)).r * townShadow(vWorld, N)
+               * cloudShadow(vWorld.xz, uTime) * riderShadow(vWorld);
+  float sun = smoothstep(0.03, 0.18, dot(N, uSunDir)) * (0.4 + 0.6 * saturate(dot(N, uSunDir)));
+  vec3 sky = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * 1.15;
+  float fill = 0.53 + 0.47 * smoothstep(-0.5, 0.6, dot(N, vec3(-0.61, 0.6, 0.50)));
+  sky += vec3(0.31, 0.195, 0.103) * fill * uQuayBounce;
+  vec3 col = paint * (sky + sun * shadow * uSunColor);
+  gl_FragColor = vec4(applyAtmosphere(col, vWorld), 1.0);
+}`,
   });
+}
+
+// The upstream pack stores each level as a prefix of one shared index. Split the
+// cart out of that stream, keeping its original medium LOD and every neighbour.
+function separateCart(town, chunk, inversePose) {
+  const { mesh, box, index } = chunk;
+  const geometry = mesh.geometry, position = geometry.attributes.position;
+  const local = inversePose.clone().multiply(mesh.matrixWorld);
+  const v = new THREE.Vector3();
+  const belongs = new Uint8Array(position.count);
+  for (let i = 0; i < position.count; ++i) {
+    v.fromBufferAttribute(position, i).applyMatrix4(local);
+    belongs[i] = v.x >= -1.51 && v.x <= 1.57 && v.y >= -0.035 && v.y <= 1.41 && Math.abs(v.z) <= 0.74;
+  }
+  const kept = [], medium = [], levels = [];
+  const source = geometry.index.array;
+  for (let i = 0; i < source.length; i += 3) {
+    const a = source[i], b = source[i+1], c = source[i+2];
+    if (belongs[a] !== belongs[b] || belongs[b] !== belongs[c]) throw Error('Cart bounds cross another mesh');
+    if (!belongs[a]) kept.push(a, b, c);
+    else if (i < index[1]) medium.push(a, b, c);
+    if (i+3 === index[levels.length]) levels.push(kept.length);
+  }
+  if (source.length - kept.length !== 2517 || medium.length !== 1749 || levels[0] !== index[0]) {
+    throw Error('Unexpected Larkhaven cart geometry in pinned town pack');
+  }
+  geometry.setIndex(kept);
+  chunk.index = levels;
+  const far = mesh.clone();
+  far.geometry = new THREE.BufferGeometry();
+  far.geometry.attributes = { ...geometry.attributes };
+  far.geometry.boundingSphere = geometry.boundingSphere;
+  far.geometry.setIndex(medium);
+  far.geometry.setDrawRange(0, 0);
+  mesh.parent.add(far);
+  town.chunks.push({ mesh: far, box, index: [0, medium.length, 0], level: 2 });
+  town.tris -= (source.length - kept.length) / 3;
+}
+
+export async function addHarbourCart(town, terrain, timeOfDay) {
+  const pose = town.buildings.find(b => b.id === 'p_hand_cart' && b.town === 'larkhaven');
+  const harbour = town.towns.find(t => t.id === 'larkhaven');
+  if (!pose || !harbour) throw Error('Missing Larkhaven cart placement');
+  const origin = new THREE.Vector3(...pose.pos);
+  const chunks = town.chunks.filter(c => c.mesh.parent === harbour.group && c.box.containsPoint(origin));
+  if (chunks.length !== 1) throw Error('Expected one harbour cart chunk');
+  const base = '/station-foliage/harbour-cart/';
+  const [model, map] = await Promise.all([
+    new GLTFLoader().loadAsync(base + 'citrus.glb'),
+    new THREE.TextureLoader().loadAsync(base + 'citrus.png'),
+  ]);
+  const [cart] = model.scene.children;
+  if (!cart?.isMesh || model.scene.children.length !== 1) throw Error('Expected one cart mesh');
+  cart.material.dispose();
+  cart.material = paintedCart(town, map, timeOfDay);
+  cart.position.copy(origin);
+  cart.position.y = terrain.heightAt(origin.x, origin.z);
+  cart.rotation.y = Math.PI - THREE.MathUtils.degToRad(pose.yaw);
+  cart.updateMatrixWorld();
+  cart.renderOrder = 290;
+  const inverse = cart.matrixWorld.clone().invert();
+  separateCart(town, chunks[0], inverse);
+  harbour.group.add(cart);
+  harbour.casters.push(cart);
+  const count = cart.geometry.index.count;
+  town.chunks.push({ mesh: cart, box: chunks[0].box, index: [0, 0, count], level: 2 });
+  town.tris += count / 3;
+
+  // The 4096 town shadow cannot resolve 8 cm feet. Add their diffuse contact
+  // and the bed's sky occlusion directly to the paving, including at night.
+  const material = terrain.material;
+  const air = 'col = applyAtmosphere(col, P);';
+  if (!material.fragmentShader.includes(air)) throw Error('Missing cart contact shader anchor');
+  material.uniforms.uQuayToCart = { value: inverse };
+  material.fragmentShader = material.fragmentShader.replace('void main(){', 'uniform mat4 uQuayToCart;\nvoid main(){')
+    .replace(air, `vec3 deck = (uQuayToCart * vec4(P, 1.0)).xyz;
+  if (abs(deck.z) < 1.35 && abs(deck.x) < 2.3) {
+    vec2 base = vec2(deck.x, abs(deck.z));
+    float wheel = length((base - vec2(-0.6, 0.572)) / vec2(0.26, 0.125));
+    float leg = length((base - vec2(0.39, 0.438)) / vec2(0.108, 0.084));
+    float bed = length((base - vec2(-0.49, 0.0)) / vec2(1.58, 0.91));
+    col *= (1.0 - 0.64 * (1.0 - smoothstep(0.24, 1.0, min(wheel, leg))))
+         * (1.0 - 0.34 * (1.0 - smoothstep(0.17, 1.0, bed)));
+  }
+  ${air}`);
 }

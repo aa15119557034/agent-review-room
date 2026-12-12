@@ -67,23 +67,59 @@ void main(){
   });
 }
 
-// Local coordinates across/downstream from the surveyed bank. The backs
-// penetrate the vertical heightfield. The lower pieces sit in the shallows.
-const BUTTRESSES = [
-  // across, downstream, elevation, half width, half height, depth
-  [-21, -6.3, 56, 11, 31, 6], [-16, -7.8, 42, 6.8, 17, 6],
-  [-14, -12, 84, 8.2, 21, 4], [-10, -15.8, 100, 4.8, 10.5, 4.2],
-  [-27, 3, 16, 14, 22, 8], [-19, -1.4, 11, 8, 16, 7],
-  [-14, -4.5, 7, 5.5, 11, 6], [-9, -8, 4, 3.8, 6.4, 3.5],
-  [12, -22, 99, 6.3, 11.5, 5.8], [16, -21, 93, 8, 13, 6],
-  [23, -21, 73, 11, 23, 8], [29, -17, 47, 10, 25, 8],
-  [33, -9, 17, 13, 22, 10], [28, -11, 10, 9.4, 18, 8],
-  [15, -13, 7, 7.5, 12.2, 6], [8.7, -13, 3, 5.1, 6, 5],
-  [19, 0, 0, 5.6, 2.5, 3.7], [23, 4, -0.4, 3, 2, 2.4],
-  [-18, 7, -0.5, 3.3, 2, 3], [-16, 10, -0.7, 1.4, 1.4, 1.7],
-];
+// Vertex colour carries the broad occlusion bake. The texture adds sharper
+// pockets of shade, exposed mineral veins and moisture between ledges.
+function gorgeMaterial(island, erosion) {
+  const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uWorld', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uNoiseTex']
+    .map(name => [name, island.U[name]]));
+  uniforms.uErosion = { value: erosion };
+  const day = island.timeOfDay === 'afternoon';
+  return new THREE.ShaderMaterial({
+    name: 'cascade-weathered-limestone', uniforms, vertexColors: true,
+    vertexShader: `
+varying vec3 vP, vN, vRock;
+varying vec2 vWeather;
+void main(){
+  vP = position;
+  vN = normal;
+  vRock = color.rgb;
+  vWeather = uv;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+}`,
+    fragmentShader: `
+varying vec3 vP, vN, vRock;
+varying vec2 vWeather;
+uniform sampler2D uErosion;
+${ATMOSPHERE}
+${TERRAIN_LOOKUP}
+${NOISE_TEX}
+void main(){
+  vec3 wear = texture(uErosion, vWeather).rgb;
+  vec2 outcrop = vP.xz + vP.y * vec2(0.43, 0.76);
+  float patina = ntex(outcrop * 11.5).r;
+  float fringe = smoothstep(0.015, 0.155, min(vWeather.x, 1.0 - vWeather.x));
+  vec3 face = normalize(cross(dFdx(vP), dFdy(vP)));
+  vec3 n = normalize(mix(vN, face, 0.32));
+  float damp = smoothstep(0.39, 0.75, wear.b);
+  float moss = smoothstep(0.48, 0.91, n.y + (wear.b - 0.51) * 1.26 + 0.43 * (patina - 0.5));
+  moss *= smoothstep(0.01, 0.10, min(vWeather.y, 1.0 - vWeather.y)) * fringe;
+  vec3 stone = vRock * (0.52 + wear.r * 0.70);
+  stone *= mix(vec3(1.03, 1.01, 0.94), vec3(0.61, 0.75, 0.89), damp * 0.67);
+  stone *= 0.91 + 0.11 * smoothstep(0.35, 0.55, patina) + 0.07 * smoothstep(0.48, 0.60, wear.r);
+  stone = mix(stone, mix(vec3(0.059, 0.083, 0.037), vec3(0.158, 0.212, 0.074), wear.r), moss);
+  float baked = texture(uLightTex, worldUV(vP.xz)).r;
+  float sun = max(0.0, dot(n, uSunDir));
+  sun = mix(sun, floor(sun * 4.0 + 0.5) / 4.0, 0.52);
+  vec3 sky = mix(uAmbGround, uAmbSky, 0.53 + 0.44 * n.y);
+  vec3 light = sky * ${day ? 'vec3(0.98, 1.03, 1.16)' : 'vec3(1.50, 1.60, 1.78)'};
+  light += uSunColor * sun * baked * ${day ? '0.32' : '0.64'} * mix(0.52, 1.0, fringe);
+  vec3 col = stone * light * (0.63 + 0.37 * wear.g);
+  gl_FragColor = vec4(applyAtmosphere(col, vP), 0.0);
+}`,
+  });
+}
 
-function cliffFaces({ base, dir }, material, stones = BUTTRESSES) {
+function shingleMesh({ base, dir }, material, stones) {
   const points = [], colors = [];
   // Irregular cross sections with broad planes and a chipped upper bevel.
   const contour = [[-1,-0.4],[-0.7,-1],[0.54,-1],[0.97,-0.34],[0.86,0.56],[0.39,1],[-0.47,0.84],[-1,0.52]];
@@ -126,7 +162,6 @@ function cliffFaces({ base, dir }, material, stones = BUTTRESSES) {
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = 'cascade-cliff-buttresses';
   mesh.userData.walkable = false;
   return mesh;
 }
@@ -160,14 +195,27 @@ function riverShingle(island, material) {
       banks.push([x, -z, bed - scale * 0.11, scale, scale * (0.39 + random() * 0.43), scale * 0.87]);
     }
   }
-  const stone = cliffFaces({ base: { x: 0, z: 0 }, dir: { x: 0, y: -1 } }, material, banks);
+  const stone = shingleMesh({ base: { x: 0, z: 0 }, dir: { x: 0, y: -1 } }, material, banks);
   stone.name = 'river-bank-shingle';
   group.add(stone);
 }
 
 /** Adds the authored geomorphology as a visual layer over the upstream terrain and collisions. */
 export async function addCascadeRocks(island) {
-  const gltf = await new GLTFLoader().loadAsync(MODEL_URL.href);
+  const loader = new GLTFLoader();
+  const [gltf, wall, erosion] = await Promise.all([
+    loader.loadAsync(MODEL_URL.href),
+    loader.loadAsync(new URL('cascade-gorge.glb', MODEL_URL).href),
+    new THREE.TextureLoader().loadAsync(new URL('gorge-erosion.png', MODEL_URL).href),
+  ]);
+  erosion.flipY = false;
+  const gorge = wall.scene.getObjectByName('cascade-gorge');
+  if (!gorge?.isMesh || !gorge.geometry.hasAttribute('color') || !gorge.geometry.hasAttribute('uv')) {
+    throw new Error('Missing cascade-gorge mesh or bake attributes');
+  }
+  gorge.material.dispose();
+  gorge.material = gorgeMaterial(island, erosion);
+  gorge.userData.walkable = false;
   const material = paintMaterial(island);
   const ledgePaint = island.timeOfDay === 'afternoon' ? paintMaterial(island, true) : material;
   const group = new THREE.Group();
@@ -186,7 +234,13 @@ export async function addCascadeRocks(island) {
     group.add(object);
     placed.push({ ...shelf, world: [x, y, z] });
   }
-  group.add(cliffFaces(island.river.fall, material));
+  group.add(gorge);
+  const rocks = shingleMesh(island.river.fall, material, [
+    [19, 0, 0, 5.6, 2.5, 3.7], [23, 4, -0.4, 3, 2, 2.4],
+    [-18, 7, -0.5, 3.3, 2, 3], [-16, 10, -0.7, 1.4, 1.4, 1.7],
+  ]);
+  rocks.name = 'cascade-bank-stones';
+  group.add(rocks);
   riverShingle(island, material);
   island.root.add(group);
   return { group, shelves: placed.slice(0, CASCADE_ROCK_SHELVES.length), ledge: placed.at(-1) };

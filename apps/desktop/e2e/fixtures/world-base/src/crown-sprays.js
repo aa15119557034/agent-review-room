@@ -52,7 +52,27 @@ export function leafWash(random) {
         pixels[((y + dy + size) % size) * size + (x + dx + size) % size] = value;
     }
   }
-  const map = new THREE.DataTexture(pixels, size, size, THREE.RedFormat);
+  // Pack a second, seamless wash in the same sampler. The grove UVs follow
+  // the limb length, so long ridges taper and turn at the forks.
+  const packed = new Uint8Array(2 * pixels.length);
+  for (let i = 0; i < pixels.length; ++i) {
+    packed[2 * i] = pixels[i];
+    packed[2 * i + 1] = 128;
+  }
+  for (let i = 0; i < 220; ++i) {
+    const x = random() * size, y = Math.floor(random() * size);
+    const radius = 6 + Math.floor(random() * 29), width = .55 + 2.8 * random() ** 2;
+    const value = Math.round(40 + 168 * random()), lean = random() * 5 - 2.5;
+    for (let k = -radius; k <= radius; ++k) {
+      const t = k / radius, half = width * (1 - t * t);
+      const centre = x + lean * t + .72 * Math.sin(4 * t + x);
+      for (let j = Math.ceil(centre - half); j <= centre + half; ++j) {
+        const index = ((y + k + size) % size) * size + (j + size) % size;
+        packed[2 * index + 1] = value;
+      }
+    }
+  }
+  const map = new THREE.DataTexture(packed, size, size, THREE.RGFormat);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.generateMipmaps = true;
   map.minFilter = THREE.LinearMipmapLinearFilter;
