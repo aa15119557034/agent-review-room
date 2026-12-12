@@ -130,7 +130,8 @@ export function batchStatic(root, { mat = null, nearCell = 48, farCell = 200, fa
     const needColor = !!matT.vertexColors;
     const geos = [];
     for (const { o, bake, tile } of list) {
-      const g = o.geometry.clone();
+      // Only copied buffers are needed. clone() also constructs and discards a default parametric mesh.
+      const g = new THREE.BufferGeometry().copy(o.geometry);
       if (!g.attributes.normal) g.computeVertexNormals();
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       const n = g.attributes.position.count;

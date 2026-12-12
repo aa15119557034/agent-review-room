@@ -183,6 +183,13 @@ export class River {
               lane = THREE.MathUtils.lerp(lane, 2.17 * bank - 0.04, joined);
               distance = THREE.MathUtils.lerp(distance, k * (reach + depth), joined);
             }
+            // The bank threads curl under the existing outboard breaker.
+            // Give the outer span a bowed section even when seen edge-on.
+            if (L === 4 && start >= 6) {
+              const tuck = opening * THREE.MathUtils.smoothstep(k, 0.86, 0.995);
+              lane -= tuck * (start === 11 ? 0.40 : 0.18);
+              distance += tuck * (start === 11 ? 0.48 : 0.57) + opening * 0.17 * (1 - q*q);
+            }
             fpos.push(last.x + last.tx * distance - last.tz * lane,
               last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
             fa.push(u, t, k, L);

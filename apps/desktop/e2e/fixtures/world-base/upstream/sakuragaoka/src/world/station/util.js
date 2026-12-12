@@ -21,7 +21,7 @@ export function createUtil(ctx) {
    *  (number or [u,v]). Call after the mesh is positioned. */
   function worldUV(mesh, tile = 1, off = [0, 0], swapTop = false) {
     mesh.updateWorldMatrix(true, false);
-    const g = mesh.geometry.clone();
+    const g = new THREE.BufferGeometry().copy(mesh.geometry);
     const p = g.attributes.position, n = g.attributes.normal;
     let uv = g.attributes.uv;
     if (!uv) { uv = new THREE.BufferAttribute(new Float32Array(p.count * 2), 2); g.setAttribute('uv', uv); }

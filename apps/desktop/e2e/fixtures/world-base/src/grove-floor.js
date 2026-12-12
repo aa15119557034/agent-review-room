@@ -675,7 +675,20 @@ function pockets(ctx, trees, bushes, params, seed, shadeVolumes = []) {
       const matrix = settle(ctx, x, z, a, width, .68 + .46 * rng(), width * .68);
       patch.shrub.push({ matrix, tint: .73 + .32 * rng() });
     }
-    if (patch.shrub.length >= 2) patches.push(patch);
+    if (patch.shrub.length < 2) continue;
+    // Anchor full stands with one weathered face, flanked by the two
+    // outside shrubs. The stone stays within their existing clearances.
+    if (patch.shrub.length === 3) {
+      const middle = patch.shrub[1].matrix, m = middle.elements;
+      const x = m[12], z = m[14], width = .82 + .27 * rng();
+      const stone = settle(ctx, x, z, start + .94 * rng(), width, 1.08 + .47 * rng(), .77 * width);
+      patch.rock.push({ matrix: stone, tint: 1.02 + .21 * rng() });
+      middle.scale(vec(1, .61, 1));
+      const shadow = stone.clone().scale(vec(1.49, 1, 1.49));
+      shadow.elements[13] += .028;
+      patch.contact.push({ matrix: shadow });
+    }
+    patches.push(patch);
   }
   sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes);
   return patches;

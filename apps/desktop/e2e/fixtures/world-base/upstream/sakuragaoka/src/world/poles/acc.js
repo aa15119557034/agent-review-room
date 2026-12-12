@@ -10,7 +10,7 @@ export class Acc {
   /** geo: source geometry (not modified). m: local Matrix4 (pre-multiplied by this.T). col: THREE.Color (linear)
    *  uvr: [u0,v0,u1,v1] to remap the geometry's own 0..1 UVs into an atlas rect; null = sample the white patch. */
   add(geo, m, col, uvr) {
-    const g = geo.clone();
+    const g = new THREE.BufferGeometry().copy(geo);
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
     g.morphAttributes = {}; g.clearGroups();
     if (!g.attributes.normal) g.computeVertexNormals();

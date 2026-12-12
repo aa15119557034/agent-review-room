@@ -214,7 +214,7 @@ export function bakeColors(ctx, root) {
     if (!m || Array.isArray(m) || !m.isMeshToonMaterial || m === shared) return;
     if (m.map || m.alphaMap || m.transparent || m.vertexColors || m.polygonOffset || m.side !== THREE.FrontSide || m.alphaTest > 0) return;
     if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0) return;
-    const g = o.geometry.clone();
+    const g = new THREE.BufferGeometry().copy(o.geometry);
     const cnt = g.attributes.position.count, a = new Float32Array(cnt * 3);
     for (let i = 0; i < cnt; i++) { a[i * 3] = m.color.r; a[i * 3 + 1] = m.color.g; a[i * 3 + 2] = m.color.b; }
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));
