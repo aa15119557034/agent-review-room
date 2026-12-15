@@ -22,7 +22,7 @@ export function stationGroundGrassWeight(name, x, z) {
 
 
 /** A short sward on the station's open lawn. Its ground and blades share the same map. */
-export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, groundMaterials = [] }) {
+export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, brush, groundMaterials = [] }) {
   // A single field covers both sides of the railway. The land-use mask,
   // not an east-only rectangle, determines which parts really are grass.
   const { x0, x1, z0, z1 } = station.bounds;
@@ -51,6 +51,8 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   const field = new THREE.DataTexture(data, nx, nz, THREE.RGFormat);
   field.minFilter = field.magFilter = THREE.LinearFilter;
   field.needsUpdate = true;
+  brush.wrapS = brush.wrapT = THREE.RepeatWrapping;
+  brush.anisotropy = 4;
   const uniforms = {
     uWbStationSwardField: { value: field },
     uWbStationSwardRect: { value: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) },
@@ -92,6 +94,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     material.onBeforeCompile = function (shader, renderer) {
       compile.call(this, shader, renderer);
       Object.assign(shader.uniforms, uniforms, { uLawnObject: { value: transform } });
+      if (material === base.material) shader.uniforms.uLawnBrush = { value: brush };
       shader.vertexShader = 'varying vec2 vLawnXZ;\n' + vertexDeclarations + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vertex);
       // Keep the painted light patches and reuse the sun's shadow tap to shade them.
@@ -104,8 +107,10 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
           // The global cel bands also boost warm rim light on horizontal dirt.
           // Balance the soil after quantisation, then hand over to painted grass.
           reflectedLight.directDiffuse *= (1.0 - stationLawn.x) * vec3(0.26, 0.37, 0.52);
-          float lawnShade = mix(0.98, 0.94, swardWarmth(stationLawn.y));
-          reflectedLight.indirectDiffuse *= mix(1.0, mix(lawnShade, 1.55, lawnSun), stationLawn.x);
+          float warm = swardWarmth(stationLawn.y);
+          vec3 shade = mix(vec3(0.72, 0.83, 1.12), vec3(1.13, 1.06, 0.92), warm);
+          vec3 sun = mix(vec3(1.4, 1.51, 1.52), vec3(1.97, 1.76, 1.31), warm);
+          reflectedLight.indirectDiffuse *= mix(vec3(1.0), mix(shade, sun, lawnSun), stationLawn.x);
         `);
     };
     material.customProgramCacheKey = () => cache + ':' + key;
@@ -113,11 +118,19 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   }
   patchMaterial(
     base.material, 'x51-lawn-ground', 'uniform mat4 uLawnObject;\n',
-    'vLawnXZ=(uLawnObject*vec4(position,1.0)).xz;', SWARD_DETAIL,
+    'vLawnXZ=(uLawnObject*vec4(position,1.0)).xz;', 'uniform sampler2D uLawnBrush;\n' + SWARD_DETAIL,
     `vec2 stationLawn = readLawn(vLawnXZ);
     float footprint = max(length(dFdx(vLawnXZ)),length(dFdy(vLawnXZ)));
+    // Read before the land-use branch so the mip gradients stay valid at path edges.
+    vec2 drift = vec2(dot(vLawnXZ, vec2(.29, .33)), dot(vLawnXZ, vec2(.23, -.36)));
+    vec2 brushUV = (vLawnXZ + 0.53 * sin(drift)) * 0.125;
+    vec3 paint = texture2D(uLawnBrush, brushUV).rgb;
     if (stationLawn.x > 0.0) {
       vec3 grass = lawnColor(stationLawn) * swardDetail(vLawnXZ, footprint);
+      grass *= 1.0 + vec3(1.68, 1.28, 1.10) * (paint.r - 0.49);
+      float blossom = 0.42 + 0.58 * smoothstep(0.14, 0.68, stationLawn.y);
+      grass = mix(grass, vec3(1.55, 0.75, 0.21), paint.g * blossom);
+      grass = mix(grass, vec3(1.08, 1.21, 1.49), paint.b * blossom);
       diffuseColor.rgb = mix(diffuseColor.rgb, grass, 0.9*stationLawn.x);
     }`,
   );
@@ -139,7 +152,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   }
 
   // Vary leaf width, height and curvature so a close view reads as a soft edge.
-  const positions = [], indices = [], lengths = [];
+  const positions = [], indices = [], lengths = [], ridges = [];
   const blades = [
     { x: -0.06, z: 0.02, height: 0.09, halfWidth: 0.012, bend: 0.051, angle: 0.27 },
     { x: 0.035, z: -0.05, height: 0.125, halfWidth: 0.014, bend: 0.063, angle: 1.98 },
@@ -162,24 +175,31 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
       const y = height * (1.45 - .19 * t) * t;
       const u = x - arc * sz, v = z + arc * sx;
       const k = positions.length / 3;
-      positions.push(u - dx, y, v - dz);
-      lengths.push(t);
-      if (t > 0) indices.push(k - 2, k - 1, k);
       if (spread > 0) {
-        positions.push(u + dx, y, v + dz);
+        // Fold each blade about its midrib. Turn the ridge with the shoulders
+        // and keep every point at the base anchored to the ground.
+        const fold = 0.32 * Math.sin(t * Math.PI);
+        positions.push(u - dx, y, v - dz, u + fold * dz, y + width * .062 * t, v - fold * dx, u + dx, y, v + dz);
+        lengths.push(t, t, t);
+        ridges.push(-1, .36, .89);
+        if (t > 0) for (const a of [k - 3, k - 2]) indices.push(a, a + 1, a + 3, a + 3, a + 1, a + 4);
+      } else {
+        positions.push(u, y, v);
         lengths.push(t);
-        if (t > 0) indices.push(k, k - 1, k + 1);
+        ridges.push(.31);
+        indices.push(k - 3, k - 2, k, k - 2, k - 1, k);
       }
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('bladeRidge', new THREE.Float32BufferAttribute(ridges, 1));
   geometry.setAttribute('bladeLength', new THREE.Float32BufferAttribute(lengths, 1));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({length: positions.length / 3}, () => [0,1,0]).flat(), 3));
   geometry.setIndex(indices);
   const material = station.ctx.mat.toon('#ffffff', { name: 'station-lawn-blades', paint: 0, side: 'double' });
   patchMaterial(
-    material, 'x51-lawn-blades', 'uniform float uLawnTime; attribute float bladeLength; varying float vLawnTip;\n', [
+    material, 'x51-lawn-blades', 'uniform float uLawnTime; attribute float bladeLength; attribute float bladeRidge; varying float vLawnTip, vLawnFold;\n', [
       'vec4 lawnRoot=instanceMatrix*vec4(0.0,0.0,0.0,1.0);',
       'vLawnXZ=lawnRoot.xz;',
       'vec3 lawnWorld=(modelMatrix*lawnRoot).xyz;',
@@ -189,15 +209,18 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
       'float sway=(.021*wind+.008*flutter)*bladeLength*bladeLength;',
       'transformed.xz+=vec2(dot(instanceMatrix[0].xz,vec2(1.,.44)),dot(instanceMatrix[2].xz,vec2(1.,.44)))*sway;',
       'vLawnTip=bladeLength*lawnFade;',
+      'vLawnFold=bladeRidge*lawnFade*instanceMatrix[0].x;',
       'transformed.xyz*=lawnFade;',
     ].join('\n'),
-    'varying float vLawnTip;\n',
+    'varying float vLawnTip, vLawnFold;\n',
     `vec2 stationLawn = readLawn(vLawnXZ);
-    vec3 bladeColor = mix(vec3(.90, .96, .99), vec3(2.16, 1.78, 1.16), smoothstep(.06, .95, vLawnTip));
+    vec3 bladeColor = mix(vec3(.81, .86, .99), vec3(2.2, 1.83, 1.23), smoothstep(.06, .95, vLawnTip));
+    bladeColor += vec3(.74, .48, .08) * smoothstep(.66, 1.0, vLawnTip) * stationLawn.y;
+    bladeColor *= 1.0 + .32 * vLawnFold;
     diffuseColor.rgb = lawnColor(stationLawn) * bladeColor;`,
     'normal*=faceDirection;',
   );
-  material.addEventListener('dispose', () => field.dispose());
+  material.addEventListener('dispose', () => { field.dispose(); brush.dispose(); });
   // A low, uneven carpet follows the lawn field. In the shade and on the
   // path shoulder it opens up, revealing the same painted surface underneath.
   const cells = [];

@@ -117,7 +117,9 @@ async function main() {
     // inherited texture rather than allocating a seventeenth fragment unit.
     const material = mesh.material, samplerCount = m => (m.fragmentShader.match(/uniform\s+sampler/g) || []).length;
     const count = samplerCount(actualEdge.material);
+    const brush = new THREE.Texture();
     const lawn = addStationLawn({
+      brush,
       time: { value: 0 },
       station: { root: actualRoot, bounds, groundBlend: actualBlend, ctx: { mat: { toon: () => new THREE.MeshToonMaterial() } } },
       groundMaterials: [material], paintAt: () => 0.5, shadeAt: () => 0.5,
@@ -152,6 +154,12 @@ async function main() {
     }
     assert.ok(!roadMaterial.customProgramCacheKey().includes('clip-ground-samples'));
     console.log('PASS MSAA clipping samples inside station ground and blend triangles only');
+    assert.equal(groundShader.uniforms.uLawnBrush.value, brush);
+    assert.match(groundShader.fragmentShader, /texture2D\(uLawnBrush, brushUV\)/);
+    assert.equal(brush.wrapS, THREE.RepeatWrapping);
+    assert.equal(brush.wrapT, THREE.RepeatWrapping);
+    assert.ok(!soil.uniforms.uLawnBrush && !levee.uniforms.uLawnBrush);
+    console.log('PASS repeating brush on station soil, no extra samplers on edge blend');
     const grassMap = material.uniforms.uWbStationSwardField.value;
     assert.equal(actualEdge.material.uniforms.uWbStationSwardField.value, grassMap);
     const { data, width, height } = grassMap.image;
@@ -170,6 +178,7 @@ async function main() {
     const blades = actualRoot.getObjectByName('station-lawn-short-grass');
     const { position: vertices, bladeLength } = blades.geometry.attributes;
     assert.equal(vertices.count, bladeLength.count);
+    assert.equal(vertices.count, blades.geometry.attributes.bladeRidge.count);
     for (let i = 0; i < vertices.count; i++) {
       const t = bladeLength.getX(i);
       assert(t >= 0 && t <= 1);

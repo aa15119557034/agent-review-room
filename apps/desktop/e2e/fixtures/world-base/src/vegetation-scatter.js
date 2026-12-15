@@ -428,7 +428,10 @@ function lawnBorder({ rows, x1, z1, seed, bushes, models, ctx, addShrub, room, n
 export async function createVegetation({ scene, worldBase, island, station, flowerBeds = [], dryRun = false }) {
   const t0 = performance.now(), P = PARAMS, T = P.tree, rng = rngFrom(hash32(P.seed, 1));
   const ctx = await getContext({ worldBase, island, station, scene });
-  const [aerial, table] = await Promise.all([getAerial(worldBase, island), loadTable()]);
+  const [aerial, table, brush] = await Promise.all([
+    getAerial(worldBase, island), loadTable(),
+    dryRun ? null : new THREE.TextureLoader().loadAsync(new URL('./lawn-brush.png', import.meta.url).href),
+  ]);
   const model = await loadModels(table.vegetation), SP = table.vegetation.species, kindOf = sp => pickWeighted(rng, SP[sp].models), scaleOf = sp => range(SP[sp].scale);
   const materials = makeMaterialSet({ gradientMap: station.ctx.mat.gradientMap, aerial, name: 'vegetation', timeOfDay: island.timeOfDay });
   const root = new THREE.Group(); root.name = 'vegetation-scatter';
@@ -690,7 +693,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   // The station lawn has a separate seed and leaves the existing island batches intact.
   if (paintedSward && !dryRun) shadeStationTufts(station);
   const stationLawn = dryRun ? null : addStationLawn({
-    station,
+    station, brush,
     groundMaterials: paintedSward ? [island.terrain.material, island.transition.material] : [],
     time: island.U.uTime,
     random: rngFrom(hash32(P.seed, 51)),
