@@ -110,6 +110,13 @@ def bake():
         # A lower stack lies in front of the tower and casts its own shadow.
         crown(cx - lean * .71, base + height * .23, near + width * .63, width * .48, .72)
 
+    # Overlap the eastern updraft with two side-lit billows. Separate
+    # bud placement keeps the global warp and the other clouds intact.
+    rand = np.random.default_rng(7184).uniform
+    crown(10.7, 28.9, 2.4, 5.25, .94)
+    crown(18.3, 29.6, .65, 4.38, .92)
+    crown(28.2, 22.5, 6.2, 4.85, .95)
+
     def warp():
         return field(75) * 9 + field(26) * 3.3 + field(10, 1.4) * 1.6 + field(4) * .67
 

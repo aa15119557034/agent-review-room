@@ -352,6 +352,9 @@ export function placeCascadeRocks(island, gltf, gorge, material, ledgePaint) {
     if (!object?.isMesh) throw new Error(`cascade shelf GLB is missing ${shelf.name}`);
     const x = base.x + shelf.offset[0], z = base.z + shelf.offset[1];
     const y = island.terrain.heightAt(x, z) + shelf.seat;
+    // The authored shelves already have bevel normals. Reuse them for
+    // the same mineral joints and wet moss as the adjacent bank stones.
+    if (shelf !== HIGH_LEDGE) object.geometry.setAttribute('bankNormal', object.geometry.getAttribute('normal'));
     object.position.set(x, y, z);
     object.rotation.y = Math.atan2(...shelf.outward);
     object.material = shelf === HIGH_LEDGE ? ledgePaint : material;
@@ -360,9 +363,33 @@ export function placeCascadeRocks(island, gltf, gorge, material, ledgePaint) {
     placed.push({ ...shelf, world: [x, y, z] });
   }
   group.add(gorge);
+  // Low fragments on the gravel flats, outside the walkable strip. The
+  // long axes follow the oblique strike of the neighbouring shelves. Leave
+  // open patches between the exposed ribs where the wash can reach the bank.
+  const { dir } = island.river.fall;
+  const ribs = [
+    // world XZ, half length, height and half width
+    [-211.79, -491.58, .14, .067, .11], [-211.57, -491.83, .074, .04, .05],
+    [-212.12, -491.62, .055, .027, .04], [-211.51, -491.59, .038, .023, .052],
+    [-211.32, -492.21, .053, .025, .045], [-211.60, -492.12, .079, .038, .063],
+    [-210.18, -493.30, .21, .076, .11], [-210.34, -493.15, .081, .052, .086],
+    [-210.71, -493.09, .13, .072, .09], [-210.87, -493.46, .061, .039, .052],
+    [-210.51, -493.35, .048, .028, .036], [-210.33, -493.64, .093, .048, .063],
+    [-208.18, -493.83, .36, .11, .19], [-208.27, -493.50, .15, .07, .18],
+    [-207.80, -494.13, .18, .11, .16], [-208.17, -494.26, .098, .058, .11],
+    [-208.04, -494.72, .073, .048, .06], [-207.54, -494.96, .16, .078, .12],
+    [-206.89, -495.62, .27, .12, .17], [-207.23, -495.90, .09, .052, .085],
+    [-207.38, -495.64, .061, .043, .092], [-208.59, -495.75, .145, .067, .12],
+    [-208.64, -495.58, .10, .051, .075], [-208.81, -495.61, .05, .037, .04],
+  ].map(([x, z, w, h, depth]) => {
+    const dx = x - base.x, dz = z - base.z;
+    const y = island.terrain.heightAt(x, z) - .27 * h;
+    return [dz * dir.x - dx * dir.y, dx * dir.x + dz * dir.y, y, w, h, depth];
+  });
   const rocks = shingleMesh(island.river.fall, material, [
     [19, 0, 0, 5.6, 2.5, 3.7], [23, 4, -0.4, 3, 2, 2.4],
     [-18, 7, -0.5, 3.3, 2, 3], [-16, 10, -0.7, 1.4, 1.4, 1.7],
+    ...ribs,
   ], true);
   rocks.name = 'cascade-bank-stones';
   group.add(rocks);

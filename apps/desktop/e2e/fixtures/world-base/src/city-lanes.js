@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { GB, Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
+import { RoundedBoxGeometry } from '../upstream/petalwake/vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { GB, Frame, rawOf } from '../upstream/sakuragaoka/src/world/houses/gb.js';
 import { dotRaw } from '../upstream/sakuragaoka/src/world/houses/props.js';
 import { addHomeFittings } from './home-fittings.js';
 
@@ -31,6 +32,52 @@ function counterPrints(ctx) {
   print.emissiveMap = map;
   return (F, i, w, h, x, y, z) => F.box(print, null, w, h, 0.005, x, y, z,
     { uv: { rect: [0.005, 1 - (i + 0.98) / 4, 0.995, 1 - (i + 0.02) / 4], white: [0, 0] }, skip: 'rltdb', shadow: false });
+}
+
+// W1's street freezer. The two existing glass lids run from y=.748 to
+// .768, above the stock. Keep all trim within the original collision box.
+function freezerTrim(F, enamel) {
+  function rolled(colour, w, h, d, r, x, y, z) {
+    const form = rawOf(`w1-chest|${w}|${h}|${d}|${r}`, () => {
+      const g = new RoundedBoxGeometry(w, h, d, 2, r);
+      const { position, normal } = g.attributes, tint = [];
+      for (let i = 0; i < position.count; i++) {
+        const shade = .91 + .15 * position.getY(i) / h + .12 * normal.getY(i);
+        tint.push(shade, shade, .06 + .94 * shade);
+      }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+      return g;
+    });
+    F.raw(enamel, colour, form, x, y, z);
+  }
+
+  // Rolled fascia, central mullion and dark seals bearing on the glass.
+  const edge = '#658889', lip = '#b7d3ce', rubber = '#3b525f';
+  rolled(edge, 1.14, .108, .079, .019, 0, .72, .282);
+  rolled(lip, 1.088, .013, .022, .006, 0, .772, .302);
+  rolled(rubber, 1.092, .018, .017, .007, 0, .663, .31);
+  rolled(edge, .042, .105, .536, .009, 0, .72, -.001);
+  for (const side of [-1, 1]) {
+    rolled(edge, .05, .106, .565, .013, side * .542, .72, .006);
+    for (const z of [-.247, .247]) F.box(enamel, rubber, .5, .022, .016, side * .27, .759, z);
+    for (const dx of [-.247, .247]) F.box(enamel, rubber, .015, .022, .482, side * .27 + dx, .759, 0);
+    // Rubber grip with a raised pull edge along the slider.
+    rolled('#376366', .048, .012, .189, .005, side * .458, .771, .042);
+    rolled(lip, .017, .011, .193, .005, side * .474, .774, .042);
+    // Corner guards run behind the teal band and clear the original print.
+    rolled('#b3c1c9', .052, .597, .078, .018, side * .537, .377, .282);
+    rolled('#dde6e4', .024, .57, .027, .011, side * .514, .373, .309);
+  }
+  // Compressor intake: open slats below the label, above a recessed toe.
+  rolled('#42525f', 1.112, .084, .647, .015, 0, .051, 0);
+  rolled('#a4b0b9', .47, .107, .018, .008, -.224, .164, .311);
+  F.box(enamel, '#445162', .429, .071, .009, -.224, .164, .317);
+  for (const dy of [-.023, 0, .023]) {
+    F.box(enamel, '#c1cdd0', .433, .012, .016, -.224, .166 + dy, .319, { rx: .35 });
+  }
+  rolled('#7d939c', .133, .049, .018, .008, .388, .165, .311);
+  F.box(enamel, '#355361', .106, .025, .009, .388, .165, .318);
+  F.box(enamel, '#86dcc0', .026, .012, .006, .414, .165, .323);
 }
 
 // All frames look out from their wall. This batch is separate from the buildings:
@@ -103,9 +150,7 @@ export function addLaneDetails(ctx, root) {
     const { frame: f, fx, fz, base, rx, ry, rz } = ctx.services.outsideDisplay;
     const W = Frame.at(gb, f.x, f.y, f.z, f.rotY);
     const F = W.sub(fx, base, fz);
-    for (const x of [-0.543, 0, 0.543]) F.box(M.plain, '#789897', 0.043, 0.108, 0.55, x, 0.72, 0.012);
-    F.box(M.plain, '#739194', 1.14, 0.108, 0.065, 0, 0.72, 0.284);
-    F.box(M.plain, trim, 1.09, 0.082, 0.638, 0, 0.051, 0);
+    freezerTrim(F, M.plain);
     print(F, 0, 0.89, 0.228, 0, 0.36, 0.315);
     print(W, 1, 0.99, 0.131, rx, ry + 1.38, rz + 0.22);
     contact(W, fx, fz, 1.32, 0.95, 0.02);
