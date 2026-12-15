@@ -37,6 +37,7 @@ async function checkModels(T) {
   const { mergeGeometries } = await import(url(vendor + 'examples/jsm/utils/BufferGeometryUtils.js'));
   const volumes = [];
   const files = ['harbour-cart/citrus.glb', 'cascade-rocks/cascade-gorge.glb'];
+  files.push('river-sedge/river-sedge-a.glb', 'river-sedge/river-sedge-b.glb');
   const sprays = new Map();
   for (const tree of ['a', 'b', 'c', 'd']) for (const lod of ['', '-far', '-mid']) files.push(`canopy-grove/canopy-${tree}${lod}.glb`);
   const a = new T.Vector3(), b = a.clone(), c = a.clone();
@@ -50,7 +51,24 @@ async function checkModels(T) {
       const { attributes, index } = o.geometry;
       const { position, normal, uv } = attributes;
       assert.equal(normal.count, position.count, file);
-      assert.equal(uv.count, position.count, file);
+      if (file.startsWith('river-sedge/')) {
+        // The clumps are vertex painted. Both sides must survive the
+        // front-face-only batching step, with a separate normal per side.
+        assert.equal(attributes.color.count, position.count, file);
+        const faces = new Map();
+        for (let i = 0; i < index.count; i += 3) {
+          const corners = [0, 1, 2].map(n => index.getX(i + n));
+          const coords = corners.map(k => a.fromBufferAttribute(position, k).toArray().join(','));
+          const directed = coords.map((key, n) => key + '>' + coords[(n + 1) % 3]);
+          const key = coords.sort().join('|');
+          if (faces.has(key)) {
+            const prior = faces.get(key);
+            for (const edge of directed) assert.ok(!prior.includes(edge), file + ' repeated front');
+            faces.delete(key);
+          } else faces.set(key, directed);
+        }
+        assert.equal(faces.size, 0, file + ' missing back');
+      } else assert.equal(uv.count, position.count, file);
       for (const attr of Object.values(attributes)) assert.ok(attr.array.every(Number.isFinite), file);
       for (let i = 0; i < normal.count; i++) {
         assert.ok(Math.abs(a.fromBufferAttribute(normal, i).length() - 1) < 0.03, file + ' normal');

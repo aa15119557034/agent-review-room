@@ -5,7 +5,7 @@ import { loadModel, makeBatch, limitInstancedDetailDistance } from './scatter-co
 
 const ASSETS = '/station-foliage/';
 const SHRUBS = ['cascade-spreading', 'cascade-upright', 'cascade-trailing'];
-const GRASSES = ['meadow-ribbon-a', 'meadow-ribbon-b'];
+const GRASSES = ['river-sedge-a', 'river-sedge-b'];
 
 // Authored world-space groups on bank pockets and the two shoulders of the upper stream.
 // Entries are model, x, z, yaw, lateral scale, and height scale.
@@ -156,8 +156,8 @@ function settleBankTufts(island, items) {
       item.y = y;
       item.sx *= .77;
       item.sy *= .92;
-      item.tint *= .77 + .11 * Math.cos(yaw);
-      item.tr = .86;
+      item.tint *= .63 + .095 * Math.cos(yaw);
+      item.tr = .93;
       item.tb = 1.18;
       break;
     }
@@ -245,7 +245,7 @@ function bankBeds(island, positions) {
 
 export async function addCascadeFoliage(island, { gradientMap = null, shelves = null } = {}) {
   const [[spreading, upright, trailing], ...grasses] = await Promise.all([loadShrubs(), ...GRASSES.map(name =>
-    loadModel(`${ASSETS}${name}.glb`, { vertexColors: true, snapGround: true }, name))]);
+    loadModel(`${ASSETS}river-sedge/${name}.glb`, { vertexColors: true, snapGround: true }, name))]);
   const models = [spreading, upright, ...grasses, trailing];
   const positions = models.map(() => []);
   const group = new THREE.Group();

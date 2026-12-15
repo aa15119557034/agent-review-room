@@ -193,6 +193,28 @@ void main(){
   stone *= mix(vec3(1.0), vec3(0.43, 0.61, 0.72), wet);
   stone = mix(stone, leaf, moss * 0.93);
   stone = mix(stone, stoneDetail(stone, vP, n.y, damp, moss), nearby * 0.58);
+  // The low bedding by the river is cropped within arm's reach. The
+  // cliff texture spans 34 metres, so sample it again at hand-stone scale.
+  // Carry the same chipped line through the damp band and the pale faces.
+  if (vP.x > -178.0 && vP.x < -140.0 && vP.z > -470.0 && vP.z < -421.0) {
+    vec2 bedXZ = vec2(dot(vP.xz, vec2(.73, .68)), dot(vP.xz, vec2(-.68, .73)));
+    vec2 local = bedXZ + vec2(.027, .014) * (chip.rb - .5);
+    vec3 plate = texture(uErosion, local * vec2(.44, .82)).rgb;
+    vec3 grit = ntex(bedXZ * vec2(174., 264.)).rgb;
+    float band = local.y - .21 * local.x + .22 * (bed.r - .5) + .013 * (grit.g - .5)
+               + .085 * sin(local.y * 3.8 + 1.3 * local.x);
+    float crack = abs(fract(1.8 * band) - .5);
+    float wearLine = smoothstep(.41, .61, plate.r + .13 * (chip.a - .5))
+                   * smoothstep(.39, .54, chip.b) * (1. - .85 * moss);
+    float width = min(.12, fwidth(band) * 1.9);
+    float split = (1. - smoothstep(.003, .012 + width, crack)) * wearLine;
+    float glint = (1. - smoothstep(.008, .026 + width, abs(crack - .035))) * wearLine;
+    float flake = smoothstep(.40, .48, .65 * plate.b + .35 * grit.b);
+    float planeTone = .68 + .20 * flake + .34 * smoothstep(.32, .61, plate.g);
+    vec3 handStone = stone * (planeTone - .46 * split + .17 * glint);
+    handStone *= mix(vec3(.79,.87,1.04), vec3(1.13,1.04,.92), smoothstep(.21,.71,plate.r));
+    stone = mix(stone, handStone, nearby * (1. - .53 * moss));
+  }
   float baked = texture(uLightTex, worldUV(vP.xz)).r;
   float facing = dot(n, uSunDir);
   float across = facing + .24 * (face - .5);
