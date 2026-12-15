@@ -1206,6 +1206,91 @@ function pockets(ctx, trees, bushes, params, seed, shadeVolumes = []) {
   return patches;
 }
 
+// The terrain atlas supplies the sunward depth of each bough, but its
+// ellipsoids cannot resolve the spaces between twigs. Bin the sprays along
+// the same light axis once per stand. Only the uncovered portion transmits
+// through the next overlapping spray. No camera transforms enter the bake.
+function westTransmission(trees, sun) {
+  const size = 256, span = 48, scale = size / span;
+  const pixels = new Uint8Array(size * size).fill(255);
+  const centre = vec();
+  for (const t of trees) centre.add(t);
+  centre.divideScalar(trees.length);
+  const right = vec(-sun.z, 0, sun.x).normalize();
+  const up = right.clone().cross(sun);
+  const projection = new THREE.Matrix4().set(
+    right.x / span, 0, right.z / span, .5 - centre.dot(right) / span,
+    up.x / span, up.y / span, up.z / span, .5 - centre.dot(up) / span,
+    0, 0, 0, 0, 0, 0, 0, 1);
+  const p = vec(), transform = new THREE.Matrix4();
+  const texture = new THREE.DataTexture(pixels, size, size, THREE.RedFormat);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  function stamp(sprays, matrix) {
+    transform.multiplyMatrices(projection, matrix);
+    const e = matrix.elements, area = Math.hypot(e[0], e[2]) * e[5];
+    for (const { centre, area: surface } of sprays) {
+      p.copy(centre).applyMatrix4(transform);
+      const x = p.x * size - .5, y = p.y * size - .5;
+      // Effective projected area after overlap within a single spray.
+      const weight = .125 * surface * area * scale * scale;
+      const left = Math.floor(x), top = Math.floor(y);
+      if (left < 0 || top < 0 || left + 1 >= size || top + 1 >= size) continue;
+      for (let j = top; j <= top + 1; j++) for (let i = left; i <= left + 1; i++) {
+        const fraction = (1 - Math.abs(i - x)) * (1 - Math.abs(j - y));
+        const k = i + size * j;
+        pixels[k] = Math.round(pixels[k] * Math.exp(-weight * fraction));
+      }
+    }
+  }
+  return { stamp, uniforms: { uWestLight: { value: texture }, uWestProjection: { value: projection } } };
+}
+
+// The plateau is outside the station shadow camera. Read just the depth
+// of the leaf clusters in the existing sun projection, without the ground
+// shader's ambient wash. Keep the sky fill on shaded bark and leaf backs.
+function westMaterial(gradientMap, aerial, transmission, name) {
+  const material = makeMaterial({ gradientMap, aerial, name });
+  const compile = material.onBeforeCompile;
+  material.customProgramCacheKey = () => 'west-stand-sun';
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
+    const { uSwardProjection, uSwardDepth, uSwardShade } = aerial.island.terrain.material.uniforms;
+    if (!uSwardDepth?.value) return;
+    Object.assign(shader.uniforms, transmission.uniforms, { uSwardProjection, uSwardDepth, uSwardShade });
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform mat4 uWestProjection;
+        uniform sampler2D uWestLight;
+        uniform mat4 uSwardProjection;
+        uniform sampler2D uSwardDepth;
+        uniform float uSwardShade;`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        vec3 groveCoord = (uSwardProjection * vec4(vBkPos, 1.0)).xyz;
+        vec2 groveLayer = texture2D(uSwardDepth, groveCoord.xy).rg;
+        float gap = groveLayer.r / max(.001, groveLayer.g) - groveCoord.z;
+        float cover = smoothstep(.002, .009, gap) * groveLayer.g;
+        vec2 westUV = (uWestProjection * vec4(vBkPos, 1.0)).xy;
+        float windowLight = smoothstep(.095, .66, texture2D(uWestLight, westUV).r);
+        cover *= 1.0 - windowLight;
+        float strength = uSwardShade * (1.0 - smoothstep(36., 55., distance(cameraPosition, vBkPos)));
+        reflectedLight.directDiffuse *= mix(1.0, 0.35, cover * strength);
+        reflectedLight.indirectDiffuse *= mix(vec3(1.), vec3(.86, .94, 1.03), cover * strength);
+        #if defined(DOUBLE_SIDED) && NUM_DIR_LIGHTS > 0
+          // Sun through exposed leaf backs at the edge of a gap.
+          float through = max(0., -dot(normal, directionalLights[0].direction));
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * directionalLights[0].color
+            * vec3(.50, .50, .22) * smoothstep(.08, .73, through) * (1.0 - .84 * cover) * strength;
+        #elif NUM_DIR_LIGHTS > 0
+          float facing = smoothstep(.18, .72, dot(normal, directionalLights[0].direction));
+          // Low sun already supplies the strong amber side light.
+          float highSun = smoothstep(.18, .52, uSunDir.y);
+          reflectedLight.directDiffuse *= mix(vec3(1.), vec3(1.45, 1.26, 1.08), facing * windowLight * highSun * strength);
+        #endif`);
+  };
+  return material;
+}
+
 // West plateau. The gap between the two stands follows the existing
 // walkable saddle. Keep the branch geometry continuous through the clearing.
 function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
@@ -1224,8 +1309,10 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
     [-326.4, -520.8, .74, 1.14, .89, .94],
     [-328.3, -501, 2.64, 1.03, 1.03, 1.08],
   ].map(([x, z, yaw, sx, sy, tr]) => ({ x, z, yaw, sx, sy, tr, y: ctx.groundY(x, z) - .11 }));
-  const wood = makeMaterial({ gradientMap, aerial, name: 'vegetation-west-wood' });
-  const leaf = makeMaterial({ gradientMap, aerial, name: 'vegetation-west-leaf' });
+  const transmission = westTransmission(trees, aerial.island.U.uSunDir.value);
+  const wood = westMaterial(gradientMap, aerial, transmission, 'vegetation-west-wood');
+  const leaf = westMaterial(gradientMap, aerial, transmission, 'vegetation-west-leaf');
+  wood.addEventListener('dispose', () => transmission.uniforms.uWestLight.value.dispose());
   leaf.side = THREE.DoubleSide;
   const obstacles = [], matrix = new THREE.Matrix4();
   let triangles = 0, drawCalls = 0;
@@ -1240,11 +1327,12 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
       drawCalls += 2;
       items.forEach((tree, i) => {
         trunk.getMatrixAt(i, matrix);
+        transmission.stamp(model.sprays, matrix);
         const fans = [];
         obstacles.push({ x: tree.x, z: tree.z, r: .59 * tree.sx, h: 4 * tree.sy, fans });
-        for (const tip of model.fans) {
-          const { x, y, z } = tip.clone().applyMatrix4(matrix);
-          const fan = { x, y, z, r: .85 * tree.sx, h: .54 * tree.sy };
+        for (const { centre, r, h } of model.fans) {
+          const { x, y, z } = centre.clone().applyMatrix4(matrix);
+          const fan = { x, y, z, r: r * tree.sx, h: h * tree.sy };
           fans.push(fan);
           shadeVolumes.push(fan);
         }

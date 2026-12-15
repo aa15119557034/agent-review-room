@@ -525,7 +525,11 @@ void main(){`, 'cascade rock toes');
       ledgeFoam = mix(ledgeFoam, max(.23 * ledgeFoam, edge * smoothstep(.28, .55, ripple.y)), nearPool);
     }
     vec2 local = P.xz - uFallBase.xy;
-    if (max(abs(local.x), abs(local.y)) < 31.) {
+    float extent = max(abs(local.x), abs(local.y));
+    if (extent < 31.) {
+      // Blend the finished wave contribution back into the terrain edge.
+      // Fading the distance field itself would draw an extra ring.
+      float influence = 1. - smoothstep(28., 31., extent);
       vec2 uv = .5 + local / 64.;
       float level = clamp(P.y / .32, -1., 1.);
       float lod = clamp(log2(max(.001, wbWaterFootprint * 16.)), 0., 5.);
@@ -537,8 +541,8 @@ void main(){`, 'cascade rock toes');
       float rim = smoothstep(.765, .944, contact + advance) * (.35 + .65 * smoothstep(.31, .67, band.y));
       float recede = 1. - smoothstep(.025, .093, abs(contact - .63 + 1.4 * advance));
       float strand = recede * smoothstep(.41, .67, band.y + (fz2.b - .5) * .53);
-      ledgeFoam = max(ledgeFoam, max(.85 * rim, .59 * strand));
-      col *= 1. - .24 * smoothstep(.19, .9, contact) * cascade;
+      ledgeFoam = max(ledgeFoam, max(.85 * rim, .59 * strand) * influence);
+      col *= 1. - .24 * smoothstep(.19, .9, contact) * influence * cascade;
     }
     ledgeFoam *= 1.0 - smoothstep(0.85, 3.0, wbWaterFootprint);
     foam = max(cap, mix(wbShoreFoam, ledgeFoam, cascade));

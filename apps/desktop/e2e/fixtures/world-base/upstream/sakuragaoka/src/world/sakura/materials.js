@@ -83,6 +83,30 @@ const BAND = /* glsl */`
 `;
 
 const CHERRY_UNDERPAINT = /* glsl */`
+  uniform sampler2D uCherryBlossom;
+
+  // Read the existing four sprays as coverage, pale petals and the lit side of
+  // each umbel. Derivatives precede wrapping so the mip stays stable in motion.
+  vec3 cherrySpray( vec2 p, vec2 light ) {
+    vec4 flower = textureGrad( uCherryBlossom, fract( p ), dFdx( p ), dFdy( p ) );
+    float mass = smoothstep( 0.14, 0.82, flower.a );
+    vec2 radial = fract( p * 2.0 ) - 0.5;
+    float slope = clamp( 1.35 * dot( radial, light ), -0.5, 0.5 );
+    return mass * vec3( 1.0, flower.g, slope );
+  }
+
+  vec3 cherryClusters( vec3 worldPoint, vec3 n, vec3 light ) {
+    // Vary the spacing and stagger the axes without sliding the pattern as
+    // the sun moves. Use the bent lobe normal, not the triangle boundaries.
+    vec3 p = worldPoint * 0.77 + 0.14 * sin( worldPoint.yzx * 1.13 + worldPoint.zxy * 0.72 );
+    vec3 w = n * n;
+    w *= w;
+    w /= w.x + w.y + w.z;
+    return w.x * cherrySpray( p.zy, light.zy )
+         + w.y * cherrySpray( p.xz * 0.87 + 0.36, light.xz )
+         + w.z * cherrySpray( p.xy * 1.09 + 0.73, light.xy );
+  }
+
   // Three blades share a short branch. Blades overlap back to front, each with two painted planes.
   float cherryBlade( vec2 p, vec2 root, vec2 axis, vec2 size, out float fold ) {
     vec2 q = p - root;
@@ -125,8 +149,8 @@ const CHERRY_UNDERPAINT = /* glsl */`
   }
 `;
 
-function stylizedCherry(m, shared, speck) {
-  extend(m, shared, { key: 'sakura-stylized-crown', octNormal: true, speck, speckK: 0.72 });
+function stylizedCherry(m, shared, { speck, blossom }) {
+  extend(m, shared, { key: 'sakura-clustered-crown', octNormal: true, speck, speckK: 0.72 });
   const previous = m.onBeforeCompile;
   const normal = ['#986481', '#cf8fb3', '#f0b9ce'].map(tint => new THREE.Color(tint));
   const weeping = ['#8c556f', '#c481a5', '#edb1c9'].map(tint => new THREE.Color(tint));
@@ -137,6 +161,7 @@ function stylizedCherry(m, shared, speck) {
     shader.uniforms.uCherryNormal = { value: normal };
     shader.uniforms.uCherryWeeping = { value: weeping };
     shader.uniforms.uCherryNearPink = { value: nearPink };
+    shader.uniforms.uCherryBlossom = { value: blossom };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float vStationCrown;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStationCrown = 1.0;');
@@ -149,8 +174,12 @@ function stylizedCherry(m, shared, speck) {
           #if NUM_DIR_LIGHTS > 0
             towardLight = normalize( towardLight + directionalLights[0].direction * 0.42 );
           #endif
-          float value = dot( normal, towardLight );
-          float edge = clamp( fwidth( value ) * 0.65, 0.012, 0.045 );
+          vec3 sprays = cherryClusters( vPWorld, inverseTransformDirection( normal, viewMatrix ),
+            inverseTransformDirection( towardLight, viewMatrix ) );
+          float tone = clamp( vColor.r, 0.0, 1.0 );
+          float relief = dot( sprays, vec3( -0.12, 0.32, 0.43 ) );
+          float value = dot( normal, towardLight ) + relief - 0.045 + ( tone - 0.5 ) * 0.16;
+          float edge = clamp( fwidth( value ) * 0.62, 0.075, 0.16 );
           float side = smoothstep( -0.18 - edge, -0.18 + edge, value );
           float top = smoothstep( 0.35 - edge, 0.35 + edge, value );
           float leaf = step( 3.5, vColor.g );
@@ -160,12 +189,16 @@ function stylizedCherry(m, shared, speck) {
           vec3 middle = mix( mix( uCherryNormal[1], uCherryWeeping[1], weep ), uCherryNearPink[1], nearPink );
           vec3 sunlit = mix( mix( uCherryNormal[2], uCherryWeeping[2], weep ), uCherryNearPink[2], nearPink );
           vec3 cherry = mix( mix( shaded, middle, side ), sunlit, top );
-          float tone = clamp( vColor.r, 0.0, 1.0 );
           float recess = 0.70 + 0.13 * smoothstep( 0.24, 0.38, tone ) + 0.16 * smoothstep( 0.48, 0.62, tone );
           float bodyTone = mix( recess, mix( 0.81, 1.09, tone ), smoothstep( -0.55, -0.12, value ) );
           vec3 cherryBody = cherry * bodyTone;
           float underpaint = 0.62 * nearPink * smoothstep( 0.09, 0.63, -vColor.b );
           cherryBody = mix( cherryBody, cherryUnderpaint( vPWorld, cherryBody, shaded, middle ), underpaint );
+          // Keep the folds cool and the petal tips pale. Both remain albedo,
+          // including under the crown and in moonlight.
+          cherryBody *= mix( vec3( 0.94, 0.91, 0.99 ), vec3( 1.0 ), sprays.x );
+          vec3 petals = mix( middle, sunlit * vec3( 1.04, 1.32, 1.14 ), 0.31 + 0.69 * side );
+          cherryBody = mix( cherryBody, petals, clamp( ( 0.39 + 0.24 * side ) * sprays.y + 0.42 * sprays.z, 0.0, 0.74 ) );
           vec3 cherryLeafFace = mix( shaded * 0.88, middle, 0.28 + 0.40 * side );
           float ridge = smoothstep( 0.40, 0.73, tone );
           cherryLeafFace = mix( cherryLeafFace, sunlit, ridge * ( 0.30 + 0.28 * top ) );
@@ -288,7 +321,7 @@ export function createSakuraMaterials(ctx, T, smoothCrown = false) {
     normal: BANDS.normal.map(h => new THREE.Color(h)), weeping: BANDS.weeping.map(h => new THREE.Color(h)), peach: new THREE.Color(BANDS.peach),
   };
   M.blob = smoothCrown
-    ? stylizedCherry(mat.toon('#ffffff', { vertexColors: true, paint: 0, name: 'sakura:blob' }), shared, T.speck)
+    ? stylizedCherry(mat.toon('#ffffff', { vertexColors: true, paint: 0, name: 'sakura:blob' }), shared, T)
     : extend(mat.toon('#ffffff', { vertexColors: true, paint: 0.05, name: 'sakura:blob' }), shared,
       { key: 'sakura-mass1', rim: 0.7, sheen: 0.0, speck: T.speck, speckK: 0.7, octNormal: true, band, envRim: true, shade: 0.28 });
   // shadow-map material of the blossom masses: world-space noise holes -> dappled shade under the crown

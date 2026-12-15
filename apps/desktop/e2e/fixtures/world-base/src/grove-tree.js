@@ -297,10 +297,13 @@ export function groveTree(seed = 63) {
 
   // Fold each broad blade along its midrib. The two shoulders are offset
   // along the vein to break up the silhouette of overlapping leaves.
+  const sprays = [];
+  let leafArea;
   function blade(p, a, size, dip, rgb, value, aspect, tilt) {
     const mid = offset(p, a, .43 * size, size * (dip * .43 + .09));
     const tip = offset(p, a + tilt * .11, size, size * dip);
     const width = size * aspect;
+    leafArea += width * size;
     const base = leaves.point(p, rgb, value * .65);
     const ridge = leaves.point(mid, rgb, value * 1.21);
     const left = leaves.point(offset(mid, a - 1.59, width, width * (tilt - .24)), rgb, value * .93);
@@ -346,6 +349,7 @@ export function groveTree(seed = 63) {
       const light = ao + .54 * lift + between(-.11, .09) - (low ? .1 : 0);
       const rgb = light > 1.07 ? [.469, .595, .083] : light > .83 ? [.24, .407, .066]
         : light > .59 ? [.096, .247, .069] : [.035, .135, .083];
+      leafArea = 0;
       for (let i = 0; i < 10; ++i) {
         const t = (i + 1) / 10;
         const p = elbow.clone().lerp(end, t);
@@ -363,8 +367,61 @@ export function groveTree(seed = 63) {
           blade(p.clone().lerp(elbow, .09), yaw + .53, length * .51, dip - .28, rgb, value, aspect, -tilt);
         } else blade(p, yaw, length, dip, rgb, value, aspect, tilt);
       }
+      sprays.push({ centre: elbow.clone().lerp(end, .54), area: leafArea });
     }
   }
+  const clusters = fans.map(centre => ({ centre, r: .85, h: .54 }));
+  // Broad low forks grow away from the trunk into the gaps below the upper
+  // tiers. Keep the sky between offshoots, with longer, pendant growth on
+  // the outer tips. The inner third remains bare so the union stays visible.
+  const extensions = spreading ? [
+    [9, -1.86, 4.58, .91, -.37], [7, 2.26, 3.53, .89, .17],
+  ] : [
+    [7, -2.78, 4.42, 1.79, .34], [8, 2.53, 3.94, 1.55, -.31],
+  ];
+  for (const [joint, a, reach, rise, bend] of extensions) {
+    const root = trunk[joint];
+    const path = [root, offset(root, a + bend, reach * .13, rise * .36),
+      offset(root, a + bend * .84, reach * .32, rise * .61),
+      offset(root, a + bend * .43, reach * .56, rise * .76),
+      offset(root, a + bend * .16, reach * .72, rise * .79),
+      offset(root, a - bend * .09, reach * .91, rise * .93),
+      offset(root, a, reach, rise)];
+    limb(path, [.15, .123, .102, .072, .05, .033, .014], 10, joint);
+    for (let j = 0; j < 6; j++) {
+      const base = path[2 + Math.floor(j * .8)];
+      const yaw = a + (j % 2 ? 1 : -1) * between(.75, 1.45);
+      const length = between(.63, 1.26);
+      const fork = offset(base, yaw, length * .54, between(.12, .29));
+      const tip = offset(base, yaw + .21, length, between(.22, .61));
+      limb([base, fork, tip], [.035, .022, .008], 6);
+      const droop = j % 3 === 1 ? 1.1 : j === 5 ? .91 : .35;
+      const radius = between(.52, .89);
+      clusters.push({ centre: tip.clone().setY(tip.y - droop * .32), r: radius, h: .28 + droop * .51 });
+      for (let k = 0; k < 12; ++k) {
+        const angle = yaw + k * 2.4;
+        const r = radius * Math.sqrt((k + 1) / 12);
+        const dip = droop * (k > 7 ? between(.62, 1.18) : between(.06, .42));
+        const elbow = offset(tip, angle, r * .60, .12 - dip * .41);
+        const end = offset(tip, angle + .17, r, .26 - dip - .29 * r);
+        limb([tip, elbow, end], [.009, .006, .002], 4);
+        const exposed = k < 5 || Math.cos(yaw - angle) > .36;
+        const colour = exposed ? [.42, .59, .078] : [.145, .32, .072];
+        leafArea = 0;
+        for (let i = 0; i < 9; i++) {
+          const t = (i + 1) / 9;
+          const p = i < 2 ? tip.clone().lerp(elbow, .51 + i * .33) : elbow.clone().lerp(end, (i - 1) / 7);
+          const dir = angle + (i % 2 ? 1 : -1) * between(.51, 1.91);
+          const size = between(.112, .202) * (1.14 - .27 * t);
+          blade(p, dir, size, between(-.34, .41) - dip * .92, colour,
+            (.59 + .54 * t) * between(.72, 1.29), between(.29, .41), between(-.52, .52));
+        }
+        sprays.push({ centre: elbow.clone().lerp(end, .43), area: leafArea });
+      }
+    }
+  }
+
+
   // Transfer bark from the closest trunk cross-section. A collar turns
   // away from the parent, so its own grain takes over beyond the fork.
   const bark = wood.geometry(), { normal, position, color } = bark.attributes;
@@ -385,5 +442,5 @@ export function groveTree(seed = 63) {
     v.lerp(other, weight * THREE.MathUtils.smoothstep(v.dot(other), .12, .58)).normalize();
     normal.setXYZ(id, v.x, v.y, v.z);
   }
-  return { wood: bark, leaves: leaves.geometry(), fans };
+  return { wood: bark, leaves: leaves.geometry(), fans: clusters, sprays };
 }

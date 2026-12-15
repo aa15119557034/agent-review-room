@@ -183,6 +183,27 @@ async function checkCascade(T) {
   }
   assert.ok(closed > 0, 'connected lower curtain');
   console.log('PASS joined central curtain samples', closed);
+  // A rounded free jet pairs its front and back at equal flow coordinates.
+  // The central folds stay single-sided. Rim vertices are shared.
+  const fronts = new Map(), sections = new Set();
+  for (let i = 0; i < position.count; i++) {
+    const k = aFall.getZ(i), q = aFilament.getX(i);
+    if (k < .8 || k > .94 || Math.abs(q) === 1 || aFilament.getY(i) < 0) continue;
+    const jet = aFilament.getZ(i), key = [jet, k, q].join('/');
+    if (!fronts.has(key)) {
+      fronts.set(key, i);
+      continue;
+    }
+    const j = fronts.get(key);
+    assert.equal(position.getY(i), position.getY(j));
+    assert.equal(attributes.aBank.getX(i), attributes.aBank.getX(j));
+    assert.ok(at(i).distanceTo(at(j)) > .06, 'bank jet has a rounded cross-section');
+    sections.add(jet);
+    fronts.delete(key);
+  }
+  assert.equal(fronts.size, 0);
+  assert.equal(sections.size, 8);
+  console.log('PASS rounded bank jets', sections.size);
   assert.ok(Math.max(...foot) - Math.min(...foot) > 2, 'stagger the landing depths');
   console.log('PASS cascade, joined seam samples', joined, 'split tips', split, 'triangles', index.count / 3);
 }

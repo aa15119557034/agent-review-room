@@ -212,6 +212,36 @@ export class River {
           const a = base0 + i * FA + j, b = a + 1, c = a + FA, d = c + 1;
           fidx.push(a, b, c, b, d, c);
         }
+        // Fold the free jets into a rounded section. Keep the original rim
+        // vertices so both faces share their displacement all the way down.
+        if (!curtain) {
+          const rowAt = i => Array.from({ length: FA }, (_, j) => base0 + i * FA + j);
+          let previous = rowAt(40);
+          for (let i = 41; i <= FR; i++) {
+            const row = rowAt(i);
+            const a = 3 * row[0], b = 3 * row[FA - 1];
+            const dx = fpos[b] - fpos[a], dz = fpos[b + 2] - fpos[a + 2];
+            const span = Math.hypot(dx, dz);
+            const k = fa[4 * row[0] + 2];
+            const swell = THREE.MathUtils.smoothstep(k, .625, .745);
+            const depth = swell * Math.min(.53, .18 + .46 * half) / Math.max(.01, span);
+            for (let j = 1; j < FA - 1; j++) {
+              const v = row[j], q = filaments[v * 4];
+              const bow = depth * Math.sqrt(1 - q * q);
+              row[j] = fpos.length / 3;
+              fpos.push(fpos[3*v] - dz * bow, fpos[3*v + 1], fpos[3*v + 2] + dx * bow);
+              banks.push(banks[v]);
+              for (let c = v * 4; c < v * 4 + 4; c++) {
+                fa.push(fa[c]);
+                filaments.push(filaments[c]);
+              }
+            }
+            for (let j = 1; j < FA; j++) {
+              fidx.push(previous[j - 1], row[j - 1], previous[j], previous[j], row[j - 1], row[j]);
+            }
+            previous = row;
+          }
+        }
       }
     }
     const fg = new THREE.BufferGeometry();

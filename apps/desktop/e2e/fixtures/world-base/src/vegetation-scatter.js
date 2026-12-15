@@ -241,7 +241,12 @@ ${SWARD_EXPOSURE}
     ground *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     float opening = sunlit * (1.0 - max(dappleShade, canopy));
     vec3 tip = mix(vec3(.98, 1.10, 1.31), vec3(1.88, 1.47, .86), opening);
-    vec3 blade = ground * mix(vec3(1.0), tip, t * (0.83 + 0.34 * gust));
+    // Let a few lit tips lift out of the cool mass, retaining a darker
+    // blade root even where the two surfaces share the same base colour.
+    tip += vec3(.37, .35, .16) * reach * (1.0 - .56 * opening);
+    float root = 1.0 - reach * (.24 - .08 * clump);
+    vec3 blade = ground * mix(vec3(root), tip, t * (0.83 + 0.34 * gust));
+    blade += vec3(.074, .067, .018) * uBladeExposure * t * t * max(0., clump - .48) * (.31 + opening);
     blade *= mix(vec3(1.0), vec3(.83, .89, 1.09), westGlade(P.xz) * opening);
     return blade + vec3(.082, .054, .008) * (opening * t * t * uBladeExposure);
 }`;

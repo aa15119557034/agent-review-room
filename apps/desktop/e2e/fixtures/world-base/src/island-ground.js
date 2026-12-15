@@ -61,11 +61,13 @@ float westGlade(vec2 xz) {
   vec2 d = (xz + vec2(330.0, 510.0)) / vec2(14.0, 7.4);
   return 1.0 - smoothstep(.25, 1.3, dot(d, d));
 }
+float swardBank(vec2 xz) {
+  return 1.0 - smoothstep(18.0, 51.0, length(xz + vec2(168., 457.)));
+}
 float swardMeadow(vec2 xz) {
   float hillside = 1.0 - smoothstep(85.0, 155.0, distance(xz, vec2(1060.0, 557.0)));
   float headland = 1.0 - smoothstep(31.0, 58.0, distance(xz, vec2(174.0, -1231.0)));
-  vec2 bank = xz + vec2(168.0, 457.0);
-  float bend = 1.0 - smoothstep(18.0, 51.0, length(bank));
+  float bend = swardBank(xz);
   return max(max(westGlade(xz), 0.31 * bend), max(hillside, headland));
 }
 float swardCrest(vec2 xz) {
@@ -77,7 +79,7 @@ float swardCrest(vec2 xz) {
   return 1.0 - smoothstep(0.16, 1.20, dot(crest, crest));
 }
 float swardDapple(vec2 xz, float time) {
-  float coverage = swardMeadow(xz);
+  float coverage = max(swardMeadow(xz), swardBank(xz));
   if (coverage <= 0.0) return 0.0;
   vec2 q = vec2(0.83*xz.x + 0.56*xz.y, -0.56*xz.x + 0.83*xz.y);
   q += vec2(0.13, -0.04) * time;
@@ -91,7 +93,14 @@ float swardDapple(vec2 xz, float time) {
     float cloudShade = smoothstep(0.51 - feather, 0.56 + feather, cloud);
     return coverage * mix(cloudShade, 0.5, 0.56 * shoulderWeight);
   }
-  return coverage * smoothstep(0.51, 0.56, cloud);
+  // Keep small breaks in the bank of moving cloud connected to its edge.
+  float opening = max(westGlade(xz), swardBank(xz));
+  if (opening > 0.0) {
+    float fringe = vnoise(q * vec2(.90, 1.70)) * .69 + vnoise(q * 3.4) * .31;
+    float cloudEdge = smoothstep(.405, .49, cloud) * (1.0 - smoothstep(.56, .73, cloud));
+    cloud += opening * cloudEdge * (fringe - .50) * .25;
+  }
+  return coverage * smoothstep(.51 - .023 * opening, .56 + .019 * opening, cloud);
 }
 `;
 export const SWARD_PAINT_FIELD = /* glsl */ `    vec2 paintXZ = vec2(localXZ.x + 0.43 * localXZ.y, localXZ.y * 0.72);
@@ -113,12 +122,31 @@ export const SWARD_EXPOSURE = /* glsl */ `    tone *= mix(0.53, 1.0, sunlit);
       light *= 1.0 + 0.42 * crestLight;
       dappleShade *= 1.0 - 0.57 * crestLight;
     }
-    float glade = westGlade(P.xz) * sunlit;
-    float openingLight = glade * (.53 + .47 * smoothstep(.26, .66, field));
-    warmth = mix(warmth, .52, openingLight);
-    light *= 1.0 + .14 * openingLight;
-    dappleShade *= 1.0 - .87 * glade;
+    // Use the same tilted sun plane for the blade roots and the exposed
+    // earth. A bright opening should still have a cool lee side.
+    float glade = westGlade(P.xz);
+    float reach = max(glade, swardBank(P.xz));
+    float tilt = smoothstep(-.20, .14, direct - uSunDir.y);
+    float openingLight = sunlit * reach;
+    float clearing = smoothstep(.31, .68, field + .18 * (tilt - .5));
+    dappleShade *= 1.0 - glade * (.12 + .33 * clearing);
     float canopy = swardTreeShade(P, dist);
+    float scatter = openingLight * (1.0 - max(canopy, dappleShade));
+    warmth = mix(warmth, .46 + .23 * clearing + .066 * tilt, scatter * .84);
+    float recess = reach * max(.81 * dappleShade, .83 * (1.0 - tilt));
+    warmth *= 1.0 - .39 * recess;
+    light *= 1.0 + scatter * (.04 + .19 * clearing) - .21 * recess * (1.0 - canopy);
+    dappleShade = max(dappleShade, .69 * recess);
+    // A sparse pattern of lighter seed heads, with cooler earth between
+    // clumps. Use the same fixed coordinates for the ground and roots.
+    float clump = .5;
+    if (reach > 0.0 && dist < 64.0) {
+      vec2 tuft = vec2(P.x - .63 * P.z, .55 * P.x + P.z);
+      float tufts = vnoise(tuft * vec2(1.48, 2.51)) * .70 + vnoise(tuft * 5.72) * .30;
+      clump += (smoothstep(.28, .77, tufts) - .5) * reach * (1.0 - smoothstep(22., 64., dist));
+      warmth += (clump - .5) * .21;
+      light *= .79 + .42 * clump;
+    }
     light *= 1.0 - canopy * mix(0.19, 0.36, sunlit);
     warmth *= 1.0 - 0.61 * canopy;
     dappleShade = max(dappleShade, 0.65 * canopy);`;
@@ -455,6 +483,7 @@ void main(){`, label + ' station paint');
   if (paintCover > 0.0 && soft > 0.0) {
 ${SWARD_PAINT_FIELD}
     // Clouds soften the value, while ground, buildings and slopes determine the hue.
+    float direct = dot(N, uSunDir);
     float sunlit = smoothstep(0.18, 0.70, sh / max(cs, 0.05)) * smoothstep(-0.13, 0.12, ndlRaw);
 ${SWARD_EXPOSURE}
     if (uWbStationSwardRect.z > 0.0) {
