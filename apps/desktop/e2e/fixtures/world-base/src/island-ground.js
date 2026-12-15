@@ -215,7 +215,7 @@ float wbPaintHash(vec2 tile) {
   return fract((n.x + n.y) * n.z);
 }
 
-vec3 wbPaving(vec2 xz, float footprint, float flag, float grain, out vec2 bevel) {
+vec3 wbPaver(vec2 xz, float footprint, float flag, float grain, out vec2 bevel) {
   vec2 tileSize = mix(vec2(0.55, 0.38), vec2(1.17, 0.84), flag);
   vec2 grid = vec2(xz.x + 0.16*xz.y, xz.y - 0.16*xz.x) / tileSize;
   float row = floor(grid.y);
@@ -252,6 +252,27 @@ vec3 wbPaving(vec2 xz, float footprint, float flag, float grain, out vec2 bevel)
                  smoothstep(0.16, 0.30, uv.x) * (1.0 - smoothstep(0.41, 0.71, uv.x));
   float wear = .12 * stroke * step(.86, tone) + .30 * joint - .091 * rim;
   return mix(mid * .985, face, course) * (1. - detail * wear);
+}
+
+// At low view angles one pixel crosses several joints along the street
+// but still resolves their lateral spacing. Integrate along the long axis.
+vec3 wbPaving(vec2 xz, vec2 dx, vec2 dy, float footprint, float flag, float grain, out vec2 bevel) {
+  float span = footprint / mix(.38, .84, flag);
+  if (span >= .92) {
+    bevel = vec2(0.);
+    return .985 * mix(vec3(.185,.188,.191), vec3(.276,.258,.229), flag);
+  }
+  vec3 lit = wbPaver(xz, footprint, flag, grain, bevel);
+  float weight = smoothstep(.025, .145, span);
+  if (weight > 0.) {
+    vec2 offset = (dot(dx, dx) > dot(dy, dy) ? dx : dy) * .36;
+    vec2 left, right;
+    vec3 l = wbPaver(xz - offset, footprint, flag, grain, left);
+    vec3 r = wbPaver(xz + offset, footprint, flag, grain, right);
+    lit = mix(lit, (l + r) * .5, weight * .66);
+    bevel = mix(bevel, (left + right) * .5, weight * .66);
+  }
+  return lit;
 }
 
 vec3 wbPackedEarth(vec2 xz, float footprint, float stoneHeight) {
@@ -519,7 +540,7 @@ ${SWARD_EXPOSURE}
     float grain = textureGrad(uMatN, vec3(P.xz / 2.4, L_GROUND), dPx.xz / 2.4, dPy.xz / 2.4).a;
     vec2 bevel = vec2(0.);
     vec3 stonePaint = vec3(0.);
-    if (earth < 1.0) stonePaint = wbPaving(P.xz, footprint, flag, grain, bevel);
+    if (earth < 1.0) stonePaint = wbPaving(P.xz, dPx.xz, dPy.xz, footprint, flag, grain, bevel);
     // The long wash uses the same filtered masks as the ground, in metres.
     float wash = .41 * nzA.b + .35 * nzB.r + .24 * nzC.a;
     float slabWear = smoothstep(.36, .43, wash) + smoothstep(.54, .60, wash);
