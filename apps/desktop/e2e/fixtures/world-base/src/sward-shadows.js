@@ -26,13 +26,23 @@ float swardTreeShade(vec3 p, float dist) {
     under = .9 * (1.0 - smoothstep(.48, 1.29, edge));
   }
   vec3 q = (uSwardProjection * vec4(p, 1.0)).xyz;
-  vec3 occluder = textureLod(uSwardDepth, q.xy, 0.0).rgb;
+  vec4 occluder = textureLod(uSwardDepth, q.xy, 0.0);
   // Direct light can reach the soil between overlapping fans even when
   // the low-resolution silhouette is solid. Keep the sheltered sky fill.
-  float gap = smoothstep(.43, .94, occluder.b) * under * smoothstep(.18, .49, uSunDir.y);
+  float highSun = smoothstep(.18, .49, uSunDir.y);
+  float gap = smoothstep(.43, .94, occluder.b) * under * highSun;
   // Branches are open to the sun on the meadow side. The uphill stand
   // overlaps another canopy, so hold back its unoccluded sky contribution.
   gap *= .16 + .76 * smoothstep(-353., -344., p.x);
+  if (dot(stand, stand) < 1.44) {
+    // A narrow opening between sprays can admit direct sun even under
+    // deep sky cover. A broad clearing keeps its existing light level.
+    float contrast = occluder.b - occluder.a;
+    float aperture = smoothstep(.045, .22, contrast) * smoothstep(.45, .78, occluder.b);
+    float fringe = smoothstep(.05, .23, -contrast) * (1. - smoothstep(.28, .55, occluder.b));
+    gap = max(gap, aperture * under * highSun);
+    under += (1. - under) * under * highSun * fringe;
+  }
   under *= 1. - .83 * gap;
   float falloff = uSwardShade * (1.0 - smoothstep(36.0, 55.0, dist));
   if (occluder.g < 0.01) return under * falloff;
@@ -146,6 +156,16 @@ export function createSwardShadows(island, trees, models, shadeVolumes, west) {
     const row = t => west.pixels[t] + (west.pixels[t + 1] - west.pixels[t]) * (x % 1);
     clear[j * width + i] = Math.round(row(k) * (1 - y % 1) + row(k + west.size) * (y % 1));
   }
+  // A holds the surrounding spray transmission, measured once about
+  // 75 cm from the same sun ray. The two fields travel together when
+  // the depth atlas snaps; no additional shader texture fetch is needed.
+  const surround = clear.slice();
+  const diagonal = 2 * width, axial = 3 * width;
+  for (let j = 3; j < width - 3; ++j) for (let i = 3; i < width - 3; ++i) {
+    const k = j * width + i;
+    surround[k] = Math.round((clear[k - 3] + clear[k + 3] + clear[k - axial] + clear[k + axial]
+      + clear[k - diagonal - 2] + clear[k - diagonal + 2] + clear[k + diagonal - 2] + clear[k + diagonal + 2]) / 8);
+  }
   const snap = v => Math.round(v / 16) * 16;
   let lastU, lastV, lastZ;
   function update(eye) {
@@ -161,8 +181,11 @@ export function createSwardShadows(island, trees, models, shadeVolumes, west) {
     const x0 = left - u * scale + n / 2, y0 = top - v * scale + n / 2;
     if (Math.abs(eye.x + 351) < 72 && Math.abs(eye.z + 510) < 67) {
       for (let j = Math.max(0, -y0); j < Math.min(width, n - y0); ++j)
-        for (let i = Math.max(0, -x0); i < Math.min(width, n - x0); ++i)
-          pixels[4 * ((y0 + j) * n + x0 + i) + 2] = clear[j * width + i];
+        for (let i = Math.max(0, -x0); i < Math.min(width, n - x0); ++i) {
+          const dst = 4 * ((y0 + j) * n + x0 + i), src = j * width + i;
+          pixels[dst + 2] = clear[src];
+          pixels[dst + 3] = surround[src];
+        }
     }
     for (const t of casters) {
       if (Math.abs(t.u - u) > 64 + t.r || Math.abs(t.v - v) > 64 + t.h || Math.abs(t.z - z) > 118) continue;
