@@ -147,6 +147,7 @@ export function buildGeneral(ctx, K, lot) {
   }
   K.wall(g, mCorrBack, { axis: 'x', a0: X0 + WT, a1: X1 - WT, y0: FL - 0.05, y1: YE, c: ZB + WT / 2, t: WT, holes: [{ a0: -3.0, a1: -2.1, y0: FL, y1: FL + 1.9 }, { a0: 0.5, a1: 2.0, y0: FL + 3.7, y1: FL + 4.7 }], tile: 1.2 });
   B(0.9, 1.9, 0.05, K.m('#8d949b'), [-2.55, FL + 0.95, ZB - 0.02]);
+  (ctx.services.deliveryDoors ??= []).push({ lot, x: -2.55, z: ZB, floor: FL });
   K.window(g, { x: 1.25, y0: FL + 3.7, z: ZB - 0.03, w: 1.5, h: 1.0, frame: mAluDark, glass: mGlass, panes: 2, rotY: Math.PI, behind: K.curtain('#d9e0d2') });
   S.box(X0, ZB, X1, ZI, FL - 0.1, YE);
   // roof: gable with ridge along z (hidden behind the false front)

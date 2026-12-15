@@ -666,7 +666,7 @@ export function createKit(ctx) {
     for (const list of by.values()) {
       if (list.length < 2) continue;
       const geos = list.map((o) => {
-        const gg = o.geometry.clone();
+        const gg = new THREE.BufferGeometry().copy(o.geometry);
         for (const n of Object.keys(gg.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv') gg.deleteAttribute(n);
         if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2));
         gg.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld)); return gg;

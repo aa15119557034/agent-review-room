@@ -47,7 +47,23 @@ export function createTextures() {
   function fitText(g, text, x, y, maxW, size, font, weight = 700, opts = {}) {
     let s = size;
     g.font = `${weight} ${s}px ${font}`;
-    while (s > 6 && g.measureText(text).width > maxW) { s -= 1; g.font = `${weight} ${s}px ${font}`; }
+    if (s > 6) {
+      const width = g.measureText(text).width;
+      if (width > maxW) {
+        // Skip the long run of oversized fonts, keeping two steps for rounding
+        // and hinting. Only subtract integers: sign and atlas sizes can be fractional.
+        const skip = Math.ceil(size * (1 - maxW / width)) - 2;
+        if (skip > 1 && size - skip > 6) {
+          g.font = `${weight} ${size - skip}px ${font}`;
+          // If the estimate already fits, start again just below the original size.
+          if (g.measureText(text).width > maxW) s -= skip;
+        }
+        do {
+          s -= 1;
+          g.font = `${weight} ${s}px ${font}`;
+        } while (s > 6 && g.measureText(text).width > maxW);
+      }
+    }
     if (opts.stroke) { g.lineWidth = opts.stroke; g.strokeStyle = opts.strokeStyle || '#fff'; g.strokeText(text, x, y); }
     g.fillText(text, x, y);
     return s;

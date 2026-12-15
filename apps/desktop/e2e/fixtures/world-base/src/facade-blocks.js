@@ -28,6 +28,159 @@ export function applyBlocksParams(params) {
 // ---- templates -------------------------------------------------------------------------------------------------------------
 const ROLE = { wall: 'wall', podium: 'podium', pilaster: 'pilaster', trim: 'trim', terracotta: 'core' };
 const ATLAS_PARTS = new Set(['windows', 'storefront', 'canopy', 'roof-ac', 'wall-ac']);
+const ROW_TRIM = new Set(['podium', 'pilasters', 'cornice', 'parapet']);
+
+// Use the exported normals before faceStreet reverses the compact modules.
+// All four GLBs swap the axes on the same face of each window box.
+function alignWindowUV(uv, nrm) {
+  for (let i = 0, j = 0; i < nrm.length; i += 3, j += 2) {
+    if (nrm[i + 2] < -.5) {
+      const u = uv[j];
+      uv[j] = CELL - uv[j + 1];
+      uv[j + 1] = CELL - u;
+    } else if (nrm[i + 2] < .5) {
+      // The four narrow returns sample the unlit outer frame in every cell.
+      uv[j] = CELL * (5 / 128);
+      uv[j + 1] = CELL * .5;
+    }
+  }
+}
+
+// The compact four-bay modules export the six faces of each solid box
+// inward. From street level that exposes the far wall and the back of the
+// AC case. Correct the private template arrays before mirroring any lots.
+function faceStreet(part) {
+  if (part.name === 'canopy-side' || part.name.startsWith('sign-')) return;
+  const { pos, nrm, idx } = part;
+  for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
+  for (let i = 0; i < nrm.length; i++) nrm[i] = -nrm[i];
+  // The podium projects 40 cm beyond the wall on the first window row.
+  if (part.name === 'windows' || part.name === 'wall-ac') {
+    for (let i = 0; i < pos.length; i += 3) {
+      if (pos[i + 1] < GROUND + FLOOR && pos[i + 2] > 0) pos[i + 2] += .4;
+    }
+  }
+}
+
+// Three unused cells in the last row of the local canvas. Keep the returns
+// and rear louvred, with one intake on the wall units and two on the roof.
+const WALL_AC = 2, ROOF_AC = 3, AC_SIDE = 4;
+function paintCondensers(ctx, cell) {
+  for (const tile of [WALL_AC, ROOF_AC, AC_SIDE]) {
+    ctx.save();
+    ctx.translate(tile * cell, 7 * cell);
+    ctx.scale(cell / 128, cell / 128);
+    const strip = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+    strip('#bdbeb7', 0, 0, 128, 128);
+    strip('#e3dfcf', 0, 11, 128, 5);
+    strip('#929799', 0, 16, 128, 2);
+    strip('#858d91', 0, 110, 128, 7);
+    if (tile === AC_SIDE) {
+      for (let y = 32; y < 100; y += 9) {
+        strip('#737e87', 24, y, 80, 5);
+        strip('#d6d4c7', 24, y + 5, 80, 2);
+      }
+    } else {
+      if (tile === WALL_AC) {
+        strip('#878d91', 88, 18, 2, 92);
+        strip('#607687', 95, 33, 16, 6);
+        for (let i = 0; i < 4; i++) strip('#858e93', 95, 78 + i * 6, 16, 3);
+      }
+      for (const x of tile === WALL_AC ? [50] : [37, 91]) {
+        ctx.save();
+        ctx.translate(x, 64);
+        ctx.scale(tile === WALL_AC ? .78 : .52, 1);
+        const disk = (color, r) => {
+          ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        };
+        disk('#e6e1cd', 43);
+        disk('#747f88', 40);
+        disk('#48576a', 35);
+        ctx.fillStyle = '#798692';
+        for (let i = 0; i < 3; i++) {
+          ctx.rotate(Math.PI * 2 / 3);
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-29, -27, 2, -33);
+          ctx.quadraticCurveTo(22, -31, 0, 0); ctx.fill();
+        }
+        for (let y = -28; y <= 28; y += 8) {
+          const half = Math.sqrt(35 * 35 - y * y);
+          strip('#acb3b3', -half, y - 1, half * 2, 2);
+        }
+        disk('#455467', 10); disk('#a9aca8', 7);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// Roll the front edge inwards inside each source box. The original shelf,
+// pipe, roof level and mirroring frame remain the placement references.
+function shapeCondensers(part) {
+  const pos = [], nrm = [], uv = [], idx = [];
+  const front = part.name === 'wall-ac' ? WALL_AC : ROOF_AC;
+  const box = new THREE.Box3();
+  for (let offset = 0; offset < part.pos.length; offset += 24 * 3) {
+    const { min, max } = box.setFromArray(part.pos.subarray(offset, offset + 24 * 3));
+    const w = max.x - min.x, h = max.y - min.y, r = h * .096, lip = h * .036;
+    const base = pos.length / 3;
+    const vertex = (x, y, z, nx, ny, nz, tile, u, v) => {
+      pos.push(x, y, z); nrm.push(nx, ny, nz);
+      uv.push((tile + (8 + u * 112) / 128) * CELL, (7 + (8 + v * 112) / 128) * CELL);
+    };
+    // Twelve points per loop, counter-clockwise from the upper right.
+    // Duplicate the wrap's leading loop for the UV seam at the bevel.
+    for (let loop = 0; loop < 5; loop++) for (let i = 0; i < 12; i++) {
+      const corner = Math.floor(i / 3), angle = (corner * 2 + i % 3) * Math.PI / 4;
+      const nx = Math.cos(angle), ny = Math.sin(angle), radius = loop === 4 ? r - lip : r;
+      const x = (corner === 0 || corner === 3 ? max.x - r : min.x + r) + nx * radius;
+      const y = (corner < 2 ? max.y - r : min.y + r) + ny * radius;
+      const u = (x - min.x) / w, v = (max.y - y) / h;
+      if (loop === 0) vertex(x, y, min.z, 0, 0, -1, AC_SIDE, u, v);
+      else if (loop === 4) vertex(x, y, max.z, 0, 0, 1, front, u, v);
+      else if (loop === 3) vertex(x, y, max.z - lip, nx, ny, 0, front, u, v);
+      else vertex(x, y, loop === 1 ? min.z : max.z - lip, nx, ny, 0, AC_SIDE, loop - 1, v);
+    }
+    for (let i = 0; i < 12; i++) {
+      for (const loop of [12, 36]) {
+        const a = base + loop + i, b = base + loop + (i + 1) % 12;
+        idx.push(a, b, b + 12, a, b + 12, a + 12);
+      }
+      if (i > 0 && i < 11) {
+        idx.push(base, base + i + 1, base + i, base + 48, base + 48 + i, base + 49 + i);
+      }
+    }
+  }
+  Object.assign(part, { pos, nrm, uv, idx });
+}
+
+// Keep the original frame, sill and central mullion. All sixteen printed
+// daytime cells originally had the same glass. Paint only the two panes,
+// leaving the evening lamp masks and the rest of the shared atlas intact.
+function dayGlass(ctx, cell) {
+  const sky = ['#96b6c9', '#809cab', '#819ab8', '#98aaaf'];
+  const curtain = ['#dac9b4', '#bbc8c1', '#c0bdd0', '#e2d9ca'];
+  for (let i = 0; i < 16; i++) {
+    ctx.save();
+    ctx.translate((i % 8) * cell, Math.floor(i / 8) * cell);
+    ctx.scale(cell / 128, cell / 128);
+    const glass = ctx.createLinearGradient(0, 24, 0, 105);
+    glass.addColorStop(0, sky[i % 4]); glass.addColorStop(.64, '#617486'); glass.addColorStop(1, '#475567');
+    for (const x of [20, 66]) {
+      const side = x === 20 ? -1 : 1;
+      ctx.fillStyle = glass; ctx.fillRect(x, 24, 41, 81);
+      ctx.fillStyle = 'rgba(39,46,68,.41)'; ctx.fillRect(x, 24, 41, 6);
+      if (i % 5 === 1) {
+        ctx.fillStyle = curtain[i % 4]; ctx.fillRect(x, 25, 41, 17 + i * 2);
+      } else if (i % 5 !== 0) {
+        const w = 5 + (i * (side < 0 ? 11 : 7)) % 26, edge = side < 0 ? x : x + 41 - w;
+        ctx.fillStyle = curtain[i % 4]; ctx.fillRect(edge, 29, w, 74);
+        ctx.fillStyle = 'rgba(84,74,91,.28)'; ctx.fillRect(edge + w * .52, 29, 4, 74);
+      }
+    }
+    ctx.restore();
+  }
+}
 
 async function loadTemplates(loader) {
   const templates = [];
@@ -45,6 +198,7 @@ async function loadTemplates(loader) {
       const uv = g.attributes.uv ? g.attributes.uv.array.slice() : null;
       g.computeBoundingBox();
       const name = o.name, box = g.boundingBox.clone();
+      if (name === 'windows') alignWindowUV(uv, nrm);
       if (/^sign-slot-v-/.test(name)) { t.vslots.push({ name, box }); return; }
       if (/^sign-slot-\d+$/.test(name)) { t.slots.push({ name, box }); return; }
       if (name === 'body') { t.width = box.max.x - box.min.x; t.depth = box.max.z - box.min.z; }
@@ -52,13 +206,15 @@ async function loadTemplates(loader) {
       t.parts.push({ name, kind: ATLAS_PARTS.has(name) ? 'atlas' : 'flat', role: ROLE[mat.name] ?? 'wall', pos, nrm, idx, uv, mat: mat.name });
     });
     templates.push(t);
+    if (n === 1 || n === 3) t.parts.forEach(faceStreet);
+    for (const part of t.parts) if (part.name === 'wall-ac' || part.name === 'roof-ac') shapeCondensers(part);
     gltf.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); } } });
   }
   return { templates, image };
 }
 
 /** Atlas cells: classify the evening window rows (2-3) once by looking at the glass pixels. */
-function classifyAtlas(image) {
+function classifyAtlas(image, evening) {
   const size = image.width, cell = size / 8;
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true }); ctx.drawImage(image, 0, 0);
@@ -80,6 +236,8 @@ function classifyAtlas(image) {
     }
   }
   ectx.putImageData(out, 0, 0);
+  if (!evening) dayGlass(ctx, cell);
+  paintCondensers(ctx, cell);
   const color = new THREE.CanvasTexture(canvas), emissive = new THREE.CanvasTexture(em);
   for (const t of [color, emissive]) { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
   return { lit, day, color, emissive };
@@ -101,6 +259,63 @@ function composeRow(rng, width, widths) {
   return row;
 }
 
+// Shallow balconies on the four-bay walk-ups. Use the same flat-colour
+// bucket and placement frame as the source shell, including mirrored rows.
+function dressWalkup(bucket, F, part, t, colors, seed, trimX) {
+  const pale = colors.wall.clone().lerp(colors.trim, .42);
+  const steel = new THREE.Color('#546477'), recess = new THREE.Color('#495268');
+  const cool = pale.clone().lerp(steel, .56);
+  const box = (c, x, y, z, w, h, d) => addPart(bucket, F, part, () => c, null,
+    (a, b, f) => [x + a * w, y + b * h, z + f * d]);
+  const floors = Math.round((t.top - .35 - GROUND) / FLOOR);
+  for (let level = 1; level <= floors; level++) {
+    const y = GROUND + (level - 1) * FLOOR, z = level === 1 ? 5.4 : 5;
+    for (let bay = 0; bay < 4; bay++) {
+      const x = 4 * bay - 6, roll = hash32(seed, bay, level, 83);
+      // The blade sign is set into the first bay. Keep its full depth clear.
+      if (bay !== 0) {
+        box(cool, x, y + 2.69, z + .13, 2.84, .14, .32);
+        box(pale, x, y + 2.76, z + .18, 2.93, .07, .37);
+      }
+      // Alternate bays have the original wall-mounted condensers.
+      if ((bay + level) % 2 === 0) {
+        box(steel, x + 1.35, y + .16, z + .34, 1.06, .095, .71);
+        box(cool, x + 1.59, y + 1.84, z + .32, .10, 2.16, .13);
+        box(pale, x + 1.59, y + 1.12, z + .32, .17, .09, .17);
+        continue;
+      }
+      if (bay === 0 || level === 1) continue;
+      // Cast shadow under the leading edge, then a light return and the
+      // recessed front. The top rail stays below the glazed part of the sash.
+      box(recess, x, y - .11, z + .52, 3.34, .14, 1.13);
+      box(pale, x, y + .005, z + .57, 3.47, .18, 1.21);
+      box(cool, x, y + .23, z + 1.04, 3.31, .31, .15);
+      for (const s of [-1, 1]) {
+        box(pale, x + s * 1.6, y + .34, z + .55, .155, .61, 1.09);
+        box(steel, x + s * .65, y + .49, z + 1.05, .082, .24, .082);
+      }
+      box(steel, x, y + .615, z + 1.05, 3.34, .086, .11);
+      if (roll % 3 === 0) {
+        const u = x + (roll & 1 ? .89 : -.68);
+        box(new THREE.Color('#a16e58'), u, y + .42, z + .9, 1.04, .21, .29);
+        box(new THREE.Color('#637962'), u, y + .56, z + .9, .90, .15, .30);
+      } else if (roll % 3 === 1) {
+        const u = x + (roll & 1 ? .6 : -.52);
+        box(roll & 2 ? pale : colors.core, u, y + .405, z + 1.135, .81, .52, .054);
+        box(steel, u, y + .222, z + 1.167, .81, .061, .026);
+      }
+    }
+  }
+  // Parapet coping and the service room's louvres on the stepped roof.
+  const left = trimX(-8.14), right = trimX(8.14);
+  box(cool, (left + right) / 2, t.top + .83, 0, right - left, .12, 10.35);
+  if (t.n === 3) {
+    box(cool, 2.88, t.top + 2.46, 0, 8.36, .17, 7.28);
+    box(recess, 4.9, t.top + 1.65, 3.53, 2.35, .91, .1);
+    for (let i = -1; i <= 1; i++) box(cool, 4.9, t.top + 1.67 + i * .22, 3.6, 2.16, .11, .14);
+  }
+}
+
 /**
  * Replace every facade slot of `massing` (rows of modules) with the real facade GLBs. Returns { root meshes, stats, dispose }.
  * Slots narrower than the smallest module keep their placeholder.
@@ -111,7 +326,10 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
   const heightAt = (x, z) => island.heightAt(x + ox, z + oz);
   const { templates, image } = await loadTemplates(new GLTFLoader());
   const widths = templates.map(t => t.width);
-  const atlas = classifyAtlas(image);
+  const atlas = classifyAtlas(image, evening);
+  const cube = new THREE.BoxGeometry();
+  const solid = { pos: cube.attributes.position.array, nrm: cube.attributes.normal.array, idx: cube.index.array };
+  cube.dispose();
   const gradientMap = station.ctx.mat.gradientMap;
 
   const color = hex => new THREE.Color(hex);
@@ -156,13 +374,25 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
         trim: trimC.clone().multiplyScalar(L.trim), core: color(L.core),
       };
       const plinthColor = color(L.plinth);
-      addPlinth(cl.flat, F, 0, 0.2, t.width + 0.76, t.depth + 0.36, gmin - B.sink, y0 + 0.02, plinthColor);
+      // Stop projecting trim at the party wall. Keep both free ends intact
+      // and account for modules mirrored in their own placement frame.
+      const half = t.width / 2;
+      const minX = (mir > 0 ? k === 0 : k === row.length - 1) ? -Infinity : -half;
+      const maxX = (mir > 0 ? k === row.length - 1 : k === 0) ? Infinity : half;
+      const trimX = x => Math.min(maxX, Math.max(minX, x));
+      const trimEnd = (x, y, z) => [trimX(x), y, z];
+      const left = trimX(-half - .38), right = trimX(half + .38);
+      addPlinth(cl.flat, F, (left + right) / 2, 0.2, right - left, t.depth + 0.36, gmin - B.sink, y0 + 0.02, plinthColor);
       stats.plinth.max = Math.max(stats.plinth.max, y0 - (gmin - B.sink)); stats.plinth.count++;
       const canopyTint = new THREE.Color(1, 1, 1).lerp(color(pick(mrng, palette.signs)), L.canopyTint);
       const litBase = L.litChance * (0.55 + mrng() * 0.9);
       let wBox = 0;
       for (const part of t.parts) {
-        if (part.kind === 'flat') { const col = roleColors[part.role]; addPart(cl.flat, F, part, () => col); continue; }
+        if (part.kind === 'flat') {
+          const col = roleColors[part.role];
+          addPart(cl.flat, F, part, () => col, null, ROW_TRIM.has(part.name) ? trimEnd : null);
+          continue;
+        }
         if (part.name === 'windows') {
           const n = part.pos.length / 3 / 24, shifts = [];
           for (let b = 0; b < n; b++) {
@@ -184,6 +414,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
         const tint = part.name === 'canopy' ? canopyTint : WHITE;
         addPart(cl.atlas, F, part, () => tint);
       }
+      if (t.n === 1 || t.n === 3) dressWalkup(cl.flat, F, solid, t, roleColors, hash32(params.seed, si, k), trimX);
       // Sign boards: horizontal slots (front) and the vertical blade (both faces), seeded word + colour scheme.
       const schemes = B.signs.schemes.length, hWords = B.signs.h.words.length, vWords = B.signs.v.words.length;
       // Sign boards are built in the module frame AFTER the mirror (x' = mir * x), so the lettering always reads left to right.

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { loadTable, loadModels, pickWeighted, makeMaterial, makeMaterialSet, makeBatch, makeBatches, partitionOpaqueInstances, limitInstancedDetailDistance, getAerial, getContext, hash32, rngFrom, fbm, noise2, smooth, focusFalloff } from './scatter-common.js';
 import { addStationLawn } from './transition.js';
-import { SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, SWARD_EXPOSURE } from './island-ground.js';
+import { groundFor, SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, SWARD_EXPOSURE } from './island-ground.js';
 import { ATMOSPHERE, CLOUD_SHADOW, NOISE, TERRAIN_LOOKUP, VALUE_NOISE_2D } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
+import { SWARD_SHADOW, createSwardShadows } from './sward-shadows.js';
+import { createGroveFloor } from './grove-floor.js';
 
 // X-51 vegetation (2026-11-21): island-wide trees, bushes, hedges and grass tufts as InstancedMesh batches (one draw call per GLB, materials baked into
 // vertex colours, toon ramp + camera-distance fog from scatter-common.js). Models, sizes, origin offsets, radii, species weights and scale ranges live in
@@ -16,7 +18,7 @@ import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
 //              (< `minH` m), above the tree line, slopes > `maxSlope`, where the grass cover of the splat map is < `coverMin` (towns, lots, station, facade rows were all
 //              cleared there before this runs), near the river, inside a town's box (x `townKeep`), `walkMargin` m from the walkable area, `bldMargin` m from any building /
 //              lot / slot / mesh box, inside a town's solid heightmap, on a road or its corridor, on an old Petalwake prop. Species: conifer on slopes, high ground and in
-//              far forests, cherry a few percent near the settlements (more near roads), otherwise broadleaf a / b.
+//              far forests, cherry a few percent near the settlements (more near roads), otherwise broadleaf.
 //   street     young trees along every street of the towns, alternate sides, every `street.spacing` m.
 //   bushes     one beside `bush.share` of the trees + free bushes along forest edges.
 //   hedges     a trimmed row outside the walkable rectangle, layered with lower shrubs where the border has room.
@@ -29,6 +31,9 @@ export const vegEnabled = () => new URLSearchParams(location.search).get('veg') 
 // Keep the complete F and H plantings in their own approved views.
 const MEADOW_DETAIL_DISTANCE = 110;
 const ISLAND_BATCH_CELL = 640;
+// Four broadleaf outlines share the same far draw budget the original two
+// used. Split the 6144 m island into six cells per axis for these meshes.
+const GROVE_BATCH_CELL = 1024;
 
 export const PARAMS = {
   seed: 2112,
@@ -40,8 +45,6 @@ export const PARAMS = {
   hedge: { offset: 1.4, overlap: 0.92 },   // segment spacing = model length x overlap
   // World-space grass focuses include the extra meadow around (60, 110).
   grass: { cell: 4, p: 0.2, meadowBoost: 1.7, perTree: 2, cap: 30000, coverMin: 0.45, radius: [[280, 900, 450], [176, -1182, 150], [60, 110, 200]], flowerShare: 0.27,
-    // Station-local east lawn. The station clears its terrain cover and includes it in the walkable rectangle.
-    lawn: { x: [64, 91], z: [8, 126] },
     edge: { step: 1.7, p: 0.6, reach: [0.4, 2.6], reachFocus: 1.25, flower: 0.4, coverMin: 0.2 } },
   skipRoads: /:(mole|pier)$/,
 };
@@ -184,6 +187,89 @@ function plantShortSward(ctx, habitats, seed) {
   });
 }
 
+// Project the actual river ribbon and the exposed bank stones onto the
+// same alternating ground triangles used by grass and flowers. At a bend
+// the wet width can be twice the centreline estimate, and differs per side.
+export function riverMask(water, stone, terrain) {
+  const bounds = new THREE.Box3().setFromBufferAttribute(water.attributes.position);
+  bounds.union(new THREE.Box3().setFromBufferAttribute(stone.attributes.position)).expandByScalar(1);
+  const { x: x0, z: z0 } = bounds.min, scale = 3;
+  const w = Math.ceil((bounds.max.x - x0) * scale), h = Math.ceil((bounds.max.z - z0) * scale);
+  const data = new Uint8Array(w * h);
+  const floor = groundFor(terrain.heightAt.bind(terrain), terrain.cell);
+  function stamp({ index, attributes: { position: p } }, margin) {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let k = 0; k < index.count; k += 3) {
+      a.fromBufferAttribute(p, index.getX(k));
+      b.fromBufferAttribute(p, index.getX(k + 1));
+      c.fromBufferAttribute(p, index.getX(k + 2));
+      const xMin = Math.ceil((Math.min(a.x, b.x, c.x) - x0) * scale - .5);
+      const xMax = (Math.max(a.x, b.x, c.x) - x0) * scale - .5;
+      const zMin = Math.ceil((Math.min(a.z, b.z, c.z) - z0) * scale - .5);
+      const zMax = (Math.max(a.z, b.z, c.z) - z0) * scale - .5;
+      b.sub(a);
+      c.sub(a);
+      const det = b.x * c.z - b.z * c.x;
+      if (Math.abs(det) < 1e-9) continue;
+      for (let j = zMin; j <= zMax; j++) for (let i = xMin; i <= xMax; i++) {
+        const x = x0 + (i + .5) / scale, z = z0 + (j + .5) / scale;
+        const u = ((x - a.x) * c.z - (z - a.z) * c.x) / det;
+        const v = ((z - a.z) * b.x - (x - a.x) * b.z) / det;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const above = a.y + b.y * u + c.y * v - floor(x, z);
+        const at = j * w + i;
+        data[at] = Math.max(data[at], Math.round(255 * smooth(-margin, .002, above)));
+      }
+    }
+  }
+  stamp(water, .053);
+  stamp(stone, .009);
+  const mask = new THREE.DataTexture(data, w, h, THREE.RedFormat);
+  mask.minFilter = mask.magFilter = THREE.LinearFilter;
+  mask.needsUpdate = true;
+  return { uBankMask: { value: mask }, uBankRect: { value: new THREE.Vector4(x0, z0, w / scale, h / scale) } };
+}
+
+// The authored clumps and the moving blades share the terrain palette,
+// slope lighting and cloud shapes, including the crest above the flower beds.
+const BLADE_PAINT = /* glsl */ `
+uniform mat4 uWbWorldToStation;
+uniform vec3 uBladeCool, uBladeWarm;
+uniform float uBladeExposure;
+${SWARD_SHADOW}
+${CLOUD_SHADOW}
+${SWARD_WARMTH}
+${SWARD_DAPPLE}
+vec3 swardPaint(vec3 P, float dist, float shadow, float gust, float t) {
+    vec2 localXZ = (uWbWorldToStation * vec4(P, 1.0)).xz;
+    float lod = mix(mix(0.72, 1.28, swardMeadow(P.xz)), 2.35, smoothstep(32.0, 430.0, dist));
+    float direct = dot(terrainN(P.xz, lod), uSunDir);
+    float sunlit = smoothstep(0.18, 0.70, shadow) * smoothstep(-0.13, 0.12, direct);
+${SWARD_PAINT_FIELD}
+${SWARD_EXPOSURE}
+    float cs = cloudShadow(P.xz, uTime);
+    vec3 ground = mix(uBladeCool, uBladeWarm, warmth) * light * mix(0.92, 1.0, cs) * uBladeExposure;
+    ground *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
+    float opening = sunlit * (1.0 - max(dappleShade, canopy));
+    vec3 tip = mix(vec3(.98, 1.10, 1.31), vec3(1.88, 1.47, .86), opening);
+    // Let a few lit tips lift out of the cool mass, retaining a darker
+    // blade root even where the two surfaces share the same base colour.
+    tip += vec3(.37, .35, .16) * reach * (1.0 - .56 * opening);
+    float root = 1.0 - reach * (.24 - .08 * clump);
+    vec3 blade = ground * mix(vec3(root), tip, t * (0.83 + 0.34 * gust));
+    blade += vec3(.074, .067, .018) * uBladeExposure * t * t * max(0., clump - .48) * (.31 + opening);
+    // Keep the cool root in contact with the floor. Let the sun tint
+    // broad mid-blade strokes while holding back the brightest tips.
+    vec3 gladeTint = vec3(.83, .89, 1.09);
+    float sunLuma = dot(uSunColor, vec3(.2126, .7152, .0722));
+    vec3 sunHue = clamp(uSunColor / max(.01, sunLuma), vec3(.38), vec3(1.86));
+    vec3 stroke = mix(vec3(1.32, .88, .63), sunHue, .51);
+    stroke *= 1. + .08 * clearing - .24 * smoothstep(.64, 1., t);
+    gladeTint = mix(gladeTint, stroke, smoothstep(.04, .42, t) * smoothstep(.21, .91, sunLuma));
+    blade *= mix(vec3(1.0), gladeTint, glade * opening);
+    return blade + vec3(.082, .054, .008) * (opening * t * t * uBladeExposure);
+}`;
+
 function hillsideBladeMaterial(island) {
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uWorld', 'uHeightTex', 'uSplatTex', 'uLightTex']
     .map(name => [name, island.U[name]]));
@@ -208,35 +294,39 @@ void main(){
 varying vec3 vBladeWorld;
 varying float vBladeHeight;
 uniform float uTime;
-uniform mat4 uWbWorldToStation;
-uniform vec3 uBladeCool, uBladeWarm;
-uniform float uBladeExposure;
 ${NOISE}
 ${ATMOSPHERE}
-${CLOUD_SHADOW}
 ${TERRAIN_LOOKUP}
-${SWARD_WARMTH}
-${SWARD_DAPPLE}
+${BLADE_PAINT}
 void main(){
     vec3 P = vBladeWorld;
     float dist = distance(uCamPos, P);
-    vec2 localXZ = (uWbWorldToStation * vec4(P, 1.0)).xz;
-    float lod = mix(mix(0.72, 1.28, swardMeadow(P.xz)), 2.35, smoothstep(32.0, 430.0, dist));
-    float direct = dot(terrainN(P.xz, lod), uSunDir);
-    // The shoulder lies outside town and station shadow bounds. Use the island bake and the same cloud paint as its ground.
     float shadow = texture(uLightTex, worldUV(P.xz)).r;
-    float sunlit = smoothstep(0.18, 0.70, shadow) * smoothstep(-0.13, 0.12, direct);
-${SWARD_PAINT_FIELD}
-${SWARD_EXPOSURE}
-    float cs = cloudShadow(P.xz, uTime);
-    vec3 ground = mix(uBladeCool, uBladeWarm, warmth) * light * mix(0.92, 1.0, cs) * uBladeExposure;
-    ground *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     float tip = smoothstep(0.012, 0.17, vBladeHeight);
-    vec3 bladeTip = mix(vec3(1.07, 1.20, 1.18), vec3(1.24, 1.17, 0.93), sunlit * (1.0 - dappleShade));
-    vec3 colour = applyAtmosphere(ground * mix(vec3(1.0), bladeTip, tip), P);
+    vec3 colour = applyAtmosphere(swardPaint(P, dist, shadow, 0.5, tip), P);
     gl_FragColor = vec4(colour, 0.0);
 }`,
   });
+}
+
+// The original grass cards share the lawn's horizontal normals. Tone down
+// their warm direct band after toon quantisation, leaving flowers unaffected.
+function shadeStationTufts(station) {
+  for (const material of station.ctx.mat.cache.values()) {
+    if (material.name !== 'env-sway-tufts') continue;
+    const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
+    material.onBeforeCompile = function (shader, renderer) {
+      compile.call(this, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
+        #include <lights_fragment_end>
+        float tip = smoothstep(0.06, 0.90, vMapUv.y);
+        reflectedLight.directDiffuse *= mix(vec3(0.14, 0.25, 0.44), vec3(0.35, 0.53, 0.72), tip);
+        reflectedLight.indirectDiffuse *= mix(vec3(0.7, 0.86, 1.05), vec3(1.0), tip);
+      `);
+    };
+    material.customProgramCacheKey = () => key + '|sward-tufts';
+    material.needsUpdate = true;
+  }
 }
 
 function shortSwardMaterial(gradientMap, aerial, time) {
@@ -254,12 +344,96 @@ function shortSwardMaterial(gradientMap, aerial, time) {
   return material;
 }
 
+// All four broadleaf skeletons have the same clearance radius and the tallest
+// leader on +X. Give it more sky, keeping the seeded heading in open ground.
+// Use the terrain bake's daylight, so changing the clock never rotates trees.
+function orientCrowns(trees, species, [sunX, , sunZ]) {
+  const kinds = species.models.map(m => m.id);
+  const reach = 16, cells = new Map();
+  const key = t => Math.floor(t.x / reach) * 4096 + Math.floor(t.z / reach);
+  trees.forEach((t, i) => {
+    const k = key(t);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(i);
+  });
+  trees.forEach((t, i) => {
+    const start = kinds.indexOf(t.kind);
+    if (start < 0) return;
+    let x = .63 * Math.cos(t.yaw) + .5 * sunX;
+    let z = -.63 * Math.sin(t.yaw) + .5 * sunZ;
+    const k = key(t), occupied = new Set();
+    for (let a = -1; a <= 1; ++a) for (let b = -1; b <= 1; ++b) {
+      const neighbours = cells.get(k + a * 4096 + b);
+      if (!neighbours) continue;
+      for (const j of neighbours) {
+        const n = trees[j], dx = t.x - n.x, dz = t.z - n.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= reach || d === 0) continue;
+        // Nearby, larger and uphill neighbours occlude more of the sky.
+        const shade = (1 - d / reach) * n.r / t.r * Math.max(0, 1 + (n.y - t.y) / 6);
+        x += shade * dx / d;
+        z += shade * dz / d;
+        if (j < i && d < 12) occupied.add(n.kind);
+      }
+    }
+    t.yaw = Math.atan2(-z, x);
+    // Resolve local repeats without consuming another draw from the scatter RNG.
+    if (!occupied.has(t.kind)) return;
+    for (let offset = 1; offset < kinds.length; ++offset) {
+      const alternative = kinds[(start + offset) % kinds.length];
+      if (!occupied.has(alternative)) { t.kind = alternative; break; }
+    }
+  });
+}
+
+// Break the long clipped silhouette into low banks under groups of taller
+// shoots. Only the two sides facing the south-east lawn take this treatment.
+function lawnBorder({ rows, x1, z1, seed, bushes, models, ctx, addShrub, room, nearProp, onRoad }) {
+  for (const row of rows) {
+    const { x, y, z, matrix } = row;
+    const east = x === x1 && z > z1 - 36;
+    const south = z === z1 && x > x1 - 23;
+    if (!east && !south) continue;
+    // Independent of the island scatter stream, including its hedge gaps.
+    const random = rngFrom(hash32(seed, 915, x * 100, z * 100));
+    const outward = east ? Math.PI / 2 : 0;
+    const sweep = smooth(.31, .68, noise2(x, z, 4.7, seed + 73));
+    const rise = matrix.elements[5] * .34 + .21 + sweep * .29;
+    const yaw = outward + (random() < .5 ? Math.PI : 0) + .37 * (random() - .5);
+    const offset = .32 * (random() - .5);
+    matrix.makeRotationY(yaw).scale(new THREE.Vector3(.99 + .18 * random(), rise, .81 + .35 * random()));
+    matrix.setPosition(x + (east ? offset : 0), y - .047, z + (south ? offset : 0));
+    row.tint *= .87 + .18 * random();
+
+    // Let some stretches show just the low, darker leaves. Broad sprays
+    // are seated at different depths, not at the centre of each module.
+    const count = sweep > .64 ? 2 : random() < .41 ? 0 : 1;
+    for (let i = 0; i < count; i++) {
+      const along = (i ? .72 : -.47) + .88 * (random() - .5);
+      const behind = i ? .18 + .68 * random() : .22 * random() - .17;
+      const px = x + (east ? behind : along), pz = z + (south ? behind : along);
+      const kind = pickWeighted(random, bushes.models);
+      const size = models[kind].size, scale = .58 + .26 * random() + .11 * sweep;
+      const r = Math.hypot(size[0], size[2]) * scale / 2;
+      const h = ctx.groundY(px, pz);
+      if (Math.abs(h - y) > .3 || ctx.isWater(px, pz, 1) || ctx.slope(px, pz) > .5) continue;
+      if (room(px, pz, r, { corr: 1.5 }) || onRoad(px, pz, r + 1.2) || nearProp(px, pz, r + .4)) continue;
+      const sy = .66 + .53 * sweep + .33 * random() - .18 * i;
+      addShrub({ x: px, y: h - .046, z: pz, r, kind, yaw: random() * Math.PI * 2,
+        sx: scale, sz: scale, sy, tint: .86 + .29 * random(), tr: 1.05, tb: .90 });
+    }
+  }
+}
+
 export async function createVegetation({ scene, worldBase, island, station, flowerBeds = [], dryRun = false }) {
   const t0 = performance.now(), P = PARAMS, T = P.tree, rng = rngFrom(hash32(P.seed, 1));
   const ctx = await getContext({ worldBase, island, station, scene });
-  const [aerial, table] = await Promise.all([getAerial(worldBase, island), loadTable()]);
+  const [aerial, table, brush] = await Promise.all([
+    getAerial(worldBase, island), loadTable(),
+    dryRun ? null : new THREE.TextureLoader().loadAsync(new URL('./lawn-brush.png', import.meta.url).href),
+  ]);
   const model = await loadModels(table.vegetation), SP = table.vegetation.species, kindOf = sp => pickWeighted(rng, SP[sp].models), scaleOf = sp => range(SP[sp].scale);
-  const materials = makeMaterialSet({ gradientMap: station.ctx.mat.gradientMap, aerial, name: 'vegetation' });
+  const materials = makeMaterialSet({ gradientMap: station.ctx.mat.gradientMap, aerial, name: 'vegetation', timeOfDay: island.timeOfDay });
   const root = new THREE.Group(); root.name = 'vegetation-scatter';
   const items = {}, rejects = {}, bump = k => { rejects[k] = (rejects[k] ?? 0) + 1; return null; };
   const push = (kind, it) => (items[kind] ??= []).push(it);
@@ -299,7 +473,10 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     const why = room(x, z, r * 0.7, { walk: T.walkMargin, bld: T.bldMargin, corr: T.corrMargin });
     if (why) { bump('tree-' + why.split(':')[0]); continue; }
     if (rd && rd.over < r + T.roadMargin) { bump('tree-road'); continue; }
-    const rec = { kind, x, y: h - 0.2, z, yaw: rng() * Math.PI * 2, sx: s, sy: s * (0.92 + rng() * 0.16), sz: s, r, ...tint(1, 0.3) };
+    // Vary the height of the broadleaf canopy without changing footprint,
+    // random sequence or the clearance of roadside trees.
+    const spread = sp === 'broadleaf' && !rd ? 0.27 : 0.08;
+    const rec = { kind, x, y: h - 0.2, z, yaw: rng() * Math.PI * 2, sx: s, sy: s * (1 + (rng() * 2 - 1) * spread), sz: s, r, ...tint(1, 0.3) };
     trees.push(rec);
   }
   // street trees (young): along the settlements' streets
@@ -322,6 +499,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   // cap: uniform thinning keeps the pattern (street trees are never dropped)
   const treeCap = T.cap + streetTrees; let thinned = 0;
   const keptTrees = trees.length > treeCap ? trees.filter(t => { const keep = t.street || rng() < (T.cap / (trees.length - streetTrees)); if (!keep) thinned++; return keep; }) : trees;
+  orientCrowns(keptTrees, SP.broadleaf, island.terrain.meta.sun);
   for (const t of keptTrees) { push(t.kind, t); bases.push(t); }
 
   // ---- bushes -----------------------------------------------------------------------------------------------------------------------------------
@@ -378,14 +556,17 @@ export async function createVegetation({ scene, worldBase, island, station, flow
         if (y < T.minH || ctx.isWater(x, z, 1) || ctx.slope(x, z) > 0.8) { bump('hedge-ground'); continue; }
         if (ctx.obstacle(x, z, 1.0, ['walk', 'bld', 'corr', 'prop', 'town'], { corr: 1.5 })) { bump('hedge-blocked'); continue; }
         if (onRoad(x, z, 2.2) || nearProp(x, z, 1.0)) { bump('hedge-road'); continue; }
-        const height = 0.68 + 0.62 * noise2(x, z, 6.7, P.seed + 29);
+        // Let low runs expose the shrubs behind the clipped hedge. Keep the
+        // planting centres and safety clearances along the footpath unchanged.
+        const mass = smooth(0.22, 0.76, noise2(x, z, 10.4, P.seed + 29));
+        const height = (0.40 + 0.82 * mass + 0.22 * noise2(x, z, 3, P.seed + 36)) * (wasGap ? 0.54 : 1);
         const color = wasGap ? { tint: 1 } : tint(1, 0.2);
         push(hk, { matrix: facing(x, y - 0.03, z, nx, nz, height), ...color, hedge: true, x, z, y, r: 1.2 });
         hedgeCount++;
         // Keep most of the clipped row open to view and add depth at selected clusters and tree feet.
         const nearCorner = Math.min(s, len - s) < 6;
         const nearTree = borderTrees.some(t => Math.hypot(t.x - x, t.z - z) < 5);
-        const cluster = noise2(x, z, 9, P.seed + 37) > 0.61;
+        const cluster = noise2(x, z, 9, P.seed + 37) > 0.61 || mass < 0.29;
         if ((nearCorner || nearTree || cluster) && hedgeRng() > 0.26) {
           const shift = (hedgeRng() - 0.5) * step;
           tryHedgeBush(x + ux * shift - nx * 0.64, z + uz * shift - nz * 0.64, y, 0.41 + hedgeRng() * 0.09);
@@ -395,6 +576,11 @@ export async function createVegetation({ scene, worldBase, island, station, flow
         }
       }
     }
+    lawnBorder({ rows: items[hk] ?? [], x1, z1, seed: P.seed, bushes: SP.bush, models: model,
+      ctx, room, nearProp, onRoad, addShrub(shrub) {
+        hedgeBushes.push(shrub);
+        push(shrub.kind, shrub);
+      } });
   }
 
   // ---- grass: tuft rings at tree feet and clusters along roads and walls ----
@@ -416,7 +602,12 @@ export async function createVegetation({ scene, worldBase, island, station, flow
       const radius = (t.r ?? 1) * 0.35;
       const distance = paintedSward ? radius + 0.53 + rng() * 0.55 : radius + 0.8 + rng() * 1.5;
       const x = t.x + Math.cos(angle) * distance, z = t.z + Math.sin(angle) * distance;
-      if (ctx.cover(x, z) > 0.3 && !onRoad(x, z, 0.5)) tufts.push(makeTuft(x, z, ctx.groundY(x, z)));
+      if (ctx.cover(x, z) > 0.3 && !onRoad(x, z, 0.5)) {
+        // The meadow already carries wildflowers. Keep the roots low and green.
+        const tuft = makeTuft(x, z, ctx.groundY(x, z), paintedSward ? 0 : Gp.flowerShare);
+        if (paintedSward) tuft.sy *= 0.71;
+        tufts.push(tuft);
+      }
     }
   }
   const rootGrass = tufts.length;
@@ -500,10 +691,11 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   const keptTufts = planted.filter(({ kind, x, z }) => !flowerKinds.has(kind) || !habitats.some(({ bounds: [x0, z0, x1, z1], feather }) =>
     x > x0 + feather && x < x1 - feather && z > z0 + feather && z < z1 - feather));
   // The station lawn has a separate seed and leaves the existing island batches intact.
+  if (paintedSward && !dryRun) shadeStationTufts(station);
   const stationLawn = dryRun ? null : addStationLawn({
-    station,
-    bounds: Gp.lawn,
+    station, brush,
     groundMaterials: paintedSward ? [island.terrain.material, island.transition.material] : [],
+    time: island.U.uTime,
     random: rngFrom(hash32(P.seed, 51)),
     heightAt: (x, z) => ctx.groundY(x + ctx.ox, z + ctx.oz) - ctx.oy,
     canGrow: (x, z) => {
@@ -517,22 +709,62 @@ export async function createVegetation({ scene, worldBase, island, station, flow
       const field = 0.74 * noise2(u, v, 13, P.seed + 53)
         + 0.18 * noise2(u, v, 5, P.seed + 59)
         + 0.08 * noise2(u, v * 1.65, 2.8, P.seed + 61);
-      return 0.60 * smooth(0.417, 0.5, field) + 0.40 * smooth(0.54, 0.61, field);
+      const streaks = noise2(u, v * 2.6, 3.8, P.seed + 67);
+      return 0.49 * smooth(0.39, 0.53, field) + 0.33 * smooth(0.52, 0.65, field) + 0.18 * streaks;
     },
   });
   for (const g of keptTufts) push(g.kind, g);
   const beds = plantFlowerBeds(ctx, habitats, SP.grass.models, P.seed);
+  const wildflowers = [], countsWest = [];
+  for (const [index, cluster] of [
+    [-350.5, -511.65, .72, 26, .56, .64], [-346.3, -508.4, .86, 29, .56, .87],
+    [-342.5, -512.2, .84, 26, .85, .56], [-340, -511.5, .55, 18, .56, .64],
+    [-338.5, -506.8, 1.32, 43, .56, .87], [-335.9, -507.4, 1.13, 34, .85, .56],
+    [-333.5, -512.8, 1.67, 68, .56, .87], [-331.6, -511.75, .74, 16, .56, .87],
+    [-328.8, -513.4, 1.24, 38, .85, .56], [-326.1, -507.8, 1.42, 41, .56, .87],
+    [-324.5, -507.2, .91, 22, .64, .87], [-321.2, -512.7, .73, 19, .56, .87],
+  ].entries()) {
+    const { roots } = growFlowerCluster(ctx, cluster, rngFrom(hash32(P.seed, 111, index)), .31, wildflowers);
+    wildflowers.push(...roots);
+    countsWest.push(roots.length);
+  }
+  beds.push({ name: 'west', flowers: wildflowers, counts: countsWest, grass: [] });
   const grassBands = plantGrassBands(ctx, habitats, P.seed);
   const meadowSward = plantShortSward(ctx, habitats, P.seed);
-  const carpetMaterial = meadowSward.some(a => a.carpet) ? hillsideBladeMaterial(island) : null;
+  const carpetMaterial = paintedSward ? hillsideBladeMaterial(island) : null;
+  const grove = createGroveFloor({
+    ctx, trees: keptTrees, bushes: keptBushes, params: T, seed: P.seed, root,
+    gradientMap: station.ctx.mat.gradientMap, aerial,
+  });
+  // In the cell above the south-east lawn the steep shoulder otherwise
+  // selects a cedar. Change just the rendered specimen after the seeded
+  // planting passes, before canopy shadows and all three LODs are built.
+  const corner = items.conifer?.findIndex(t => t.x >= 375 && t.x < 384 && t.z >= 1032 && t.z < 1041);
+  if (corner >= 0) {
+    const [tree] = items.conifer.splice(corner, 1);
+    tree.kind = 'broadleafD';
+    tree.r = model[tree.kind].radius * tree.sx;
+    push(tree.kind, tree);
+  }
+  const shade = paintedSward && !dryRun ? createSwardShadows(island, keptTrees, model, grove.shadeVolumes, grove.transmission) : null;
+  if (shade) {
+    Object.assign(carpetMaterial.uniforms, shade.uniforms);
+    island.meadow.setSward({
+      uniforms: carpetMaterial.uniforms,
+      masks: { ...riverMask(island.river.mesh.geometry, worldBase.cascadeRocks.bend.geometry, island.terrain), ...shade.uniforms },
+      shader: `uniform vec3 uSunDir, uSunColor;\n${BLADE_PAINT}`,
+    });
+  }
   if (!dryRun) for (const bed of beds) island.meadow.addFlowerBed(bed.name, bed.flowers);
 
   // ---- batches --------------------------------------------------------------------------------------------------------------------------------------
   let drawCalls = 0, triangles = 0; const counts = {}, lods = [], LP = table.vegetation.lod;
+  drawCalls += grove.drawCalls;
+  triangles += grove.triangles;
   const grassModels = new Set(SP.grass.models.map(({ id }) => id));
   for (const [kind, list] of Object.entries(items)) {
     const near = LP && model[kind].spec.near ? model[model[kind].spec.near] : null;
-    if (near) { const lod = makeTreeLod({ far: model[kind], near, list, params: LP, materials, root, name: 'vegetation-' + kind }); lods.push(lod); drawCalls += lod.drawCalls; triangles += model[kind].tris * list.length; counts[kind] = list.length; continue; }
+    if (near) { const lod = makeTreeLod({ far: model[kind], middle: model[model[kind].spec.middle], near, list, params: LP, materials, root, name: 'vegetation-' + kind }); lods.push(lod); drawCalls += lod.drawCalls; triangles += model[kind].tris * list.length; counts[kind] = list.length; continue; }
     const groups = grassModels.has(kind) ? partitionOpaqueInstances(model[kind], list, ISLAND_BATCH_CELL) : [list];
     for (const [index, batch] of groups.entries()) {
       const name = 'vegetation-' + kind + (groups.length > 1 ? '-cell-' + index : '');
@@ -574,15 +806,20 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   /** Called every frame with the camera; cheap unless the camera moved by `lod.step` m. Returns { near, far } counts of the LOD trees. */
   const update = camera => {
     camera.getWorldPosition(_cam);
+    stationLawn?.update(_cam);
+    shade?.update(_cam);
+    grove.update(_cam);
     const r = { near: 0, far: 0 }; for (const l of lods) { const c = l.update(_cam); r.near += c.near; r.far += c.far; }
     return r;
   };
   if (!dryRun) scene.add(root);
   const summary = { sizeWarnings: model.warnings, trees: keptTrees.length, streetTrees, bushes: keptBushes.length + hedgeBushes.length, hedges: hedgeCount, hedgeBushes: hedgeBushes.length, grass: keptTufts.length, rootGrass, openGrass: open, edgeGrass: edge, wallGrass, flowers: keptTufts.filter(g => flowerKinds.has(g.kind)).length, thinned, stationLawn,
+    grovePatches: grove.patches,
     flowerBeds: beds.map(({ name, grass, counts }) => ({ name, flowersPerCluster: counts, grass: grass.length })),
     grassBands: grassBands.map(({ name, counts }) => ({ name, tuftsPerBand: counts })),
     meadowSward: meadowSward.map(({ name, cells }) => ({ name, cells: cells.size, tiles: [...cells.values()].reduce((n, c) => n + c.items.length, 0) })) };
-  worldBase.scatter = { ...(worldBase.scatter ?? {}), veg: { root, counts, summary, update, lods, materials, drawCalls, triangles, rejects, attempts, ms: +(performance.now() - t0).toFixed(1),
+  const hillsideBatch = carpetMaterial && root.children.find(mesh => mesh.material === carpetMaterial);
+  worldBase.scatter = { ...(worldBase.scatter ?? {}), veg: { root, trailObstacles: grove.obstacles, counts, summary, update, lods, materials, hillsideBatch, drawCalls, triangles, rejects, attempts, ms: +(performance.now() - t0).toFixed(1),
     trees: keptTrees.map(t => ({ kind: t.kind, x: t.x, z: t.z, r: t.r })), bushes: [...keptBushes, ...hedgeBushes].map(t => ({ kind: t.kind, x: t.x, z: t.z, r: t.r })), hedges: items[hk]?.map(h => ({ x: h.x, z: h.z })) ?? [], grass: keptTufts.map(t => ({ x: t.x, z: t.z })) } };
   console.info('[world-base] vegetation', JSON.stringify({ ...summary, drawCalls, triangles, ms: worldBase.scatter.veg.ms }));
   return worldBase.scatter.veg;
@@ -593,10 +830,11 @@ export async function createVegetation({ scene, worldBase, island, station, flow
  * a tree that is near is collapsed there (zero matrix) and written into the near InstancedMesh(es) (capacity `nearMax`, nearest first). The camera
  * is only compared with the cells' boxes first, and nothing is recomputed until it moved `params.step` m. Hysteresis: near at < nearDist, far again at > nearDist + hysteresis.
  */
-function makeTreeLod({ far: farModel, near, list, params, materials, root, name }) {
+function makeTreeLod({ far: farModel, near, middle, list, params, materials, root, name }) {
   const cell = params.cell, key = r => Math.floor(r.x / cell) * 4096 + Math.floor(r.z / cell), nearMax = params.nearMax;
   const sorted = [...list].sort((a, b) => key(a) - key(b));
-  const groups = partitionOpaqueInstances(farModel, sorted, ISLAND_BATCH_CELL);
+  const batchCell = farModel.spec.toonCrown === 'grove' ? GROVE_BATCH_CELL : ISLAND_BATCH_CELL;
+  const groups = partitionOpaqueInstances(farModel, sorted, batchCell);
   const farSlots = new Map();
   const farMeshes = groups.flatMap((items, index) => {
     const groupName = groups.length > 1 ? `${name}-cell-${index}` : name;
@@ -609,15 +847,46 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
   const dummy = Array.from({ length: nearMax }, () => ({ x: 0, y: 0, z: 0 })), nearMeshes = makeBatches({ name: name + '-near', model: near, materials, items: dummy });
   for (const m of nearMeshes) { m.count = 0; m.frustumCulled = false; }
   for (const m of farMeshes) root.add(m); for (const m of nearMeshes) root.add(m);
-  const isNear = new Uint8Array(sorted.length);
+  const isNear = new Uint8Array(sorted.length), hidden = new Uint8Array(sorted.length);
   const cells = new Map();
   sorted.forEach((t, i) => { const k = key(t); let c = cells.get(k); if (!c) cells.set(k, (c = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, idx: [] })); c.idx.push(i); c.minX = Math.min(c.minX, t.x); c.maxX = Math.max(c.maxX, t.x); c.minZ = Math.min(c.minZ, t.z); c.maxZ = Math.max(c.maxZ, t.z); });
   // debug ?lod=near / ?lod=far: force every tree within `nearForceDist` m to v2 (still capped by nearMax), or none
   const lodForce = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lod');
+  const useMiddle = middle && lodForce !== 'far';
+  const [fadeStart, fadeEnd] = useMiddle ? params.middleFade : [0, 0];
+  const middleMeshes = useMiddle ? makeBatches({ name: name + '-mid', model: middle, materials, items: sorted }) : [];
+  const eye = new THREE.Vector2();
+  if (useMiddle) {
+    for (const mesh of middleMeshes) {
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      root.add(mesh);
+    }
+    // The two batches use complementary screen samples during the hand-off.
+    // Their coverage follows the actual eye even between cell updates.
+    for (const [mesh, mid] of [[farMeshes[0], false], [middleMeshes[0], true]]) {
+      const material = mesh.material, compile = material.onBeforeCompile, key = material.customProgramCacheKey();
+      material.customProgramCacheKey = () => key + '-grove-fade';
+      material.onBeforeCompile = function (shader, renderer) {
+        compile.call(this, shader, renderer);
+        shader.uniforms.uGroveEye = { value: eye };
+        shader.uniforms.uGroveFade = { value: new THREE.Vector2(fadeStart, fadeEnd) };
+        shader.uniforms.uGroveMiddle = { value: mid };
+        shader.vertexShader = 'uniform vec2 uGroveEye, uGroveFade; varying float vGroveDistance;\n' +
+          shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+            vGroveDistance = smoothstep(uGroveFade.x, uGroveFade.y, length(instanceMatrix[3].xz - uGroveEye));`);
+        shader.fragmentShader = 'uniform bool uGroveMiddle; varying float vGroveDistance;\n' +
+          shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+            float threshold = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+            if ((threshold < vGroveDistance) == uGroveMiddle) discard;`);
+      };
+    }
+  }
   const nearDist = lodForce === 'far' ? -1 : lodForce === 'near' ? (params.nearForceDist ?? 400) : params.nearDist;
   const cellList = [...cells.values()], reach = Math.max(0, nearDist + params.hysteresis);
   let lastX = Infinity, lastZ = Infinity, nearCount = 0;
   const update = cam => {
+    eye.set(cam.x, cam.z);
     if (Math.hypot(cam.x - lastX, cam.z - lastZ) < params.step) return { near: nearCount, far: sorted.length - nearCount };
     lastX = cam.x; lastZ = cam.z;
     const cand = [];
@@ -628,19 +897,34 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
     }
     cand.sort((a, b) => a[0] - b[0]); if (cand.length > nearMax) cand.length = nearMax;
     const chosen = new Set(cand.map(c => c[1])), changed = new Set();
-    // trees that are no longer near come back, newly near ones are collapsed in the far mesh
+    // Include one update step of padding so an instance is already present
+    // in the other batch before the first screen sample changes hands.
+    let middleCount = 0;
     for (const c of cellList) {
-      const dx = Math.max(c.minX - cam.x, 0, cam.x - c.maxX), dz = Math.max(c.minZ - cam.z, 0, cam.z - c.maxZ), inReach = dx * dx + dz * dz <= reach * reach;
+      const dx = Math.max(c.minX - cam.x, 0, cam.x - c.maxX), dz = Math.max(c.minZ - cam.z, 0, cam.z - c.maxZ);
+      const inReach = dx * dx + dz * dz <= Math.max(reach, fadeEnd + params.step) ** 2;
       for (const i of c.idx) {
-        if (!inReach && !isNear[i]) continue;
+        if (!inReach && !hidden[i]) continue;
         const want = chosen.has(i);
-        if (want === !!isNear[i]) continue;
         isNear[i] = want ? 1 : 0;
-        const { meshes, matrices, slot } = farSlots.get(sorted[i]);
+        const t = sorted[i], d = useMiddle && !want ? Math.hypot(t.x - cam.x, t.z - cam.z) : Infinity;
+        const hide = want || d < fadeStart - params.step;
+        const drawMiddle = d < fadeEnd + params.step;
+        if (!drawMiddle && hide === !!hidden[i]) continue;
+        const { meshes, matrices, colors, slot } = farSlots.get(t);
         const start = slot * 16;
+        if (drawMiddle) {
+          for (const mesh of middleMeshes) {
+            mesh.instanceMatrix.array.set(matrices.subarray(start, start + 16), middleCount * 16);
+            mesh.instanceColor.array.set(colors.subarray(slot * 3, slot * 3 + 3), middleCount * 3);
+          }
+          middleCount++;
+        }
+        if (hide === !!hidden[i]) continue;
+        hidden[i] = hide ? 1 : 0;
         for (const mesh of meshes) {
           const far = mesh.instanceMatrix.array;
-          if (want) far.fill(0, start, start + 16);
+          if (hide) far.fill(0, start, start + 16);
           else far.set(matrices.subarray(start, start + 16), start);
           changed.add(mesh);
         }
@@ -648,6 +932,11 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
       }
     }
     for (const mesh of changed) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of middleMeshes) {
+      mesh.count = middleCount;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+    }
     // the near meshes: the chosen trees, nearest first
     nearCount = cand.length;
     for (const m of nearMeshes) {
@@ -660,5 +949,5 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
     }
     return { near: nearCount, far: sorted.length - nearCount };
   };
-  return { kind: farModel.id, update, drawCalls: farMeshes.length + nearMeshes.length, cells: cellList.length, get nearCount() { return nearCount; }, total: sorted.length, nearMeshes, farMeshes };
+  return { kind: farModel.id, update, drawCalls: farMeshes.length + nearMeshes.length + middleMeshes.length, cells: cellList.length, get nearCount() { return nearCount; }, total: sorted.length, nearMeshes, farMeshes, middleMeshes };
 }

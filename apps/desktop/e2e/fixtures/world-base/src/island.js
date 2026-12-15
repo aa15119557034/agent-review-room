@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from '../upstream/petalwake/vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from '../upstream/petalwake/vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { U, World, ENV, applyEnv } from '../upstream/petalwake/src/core/ctx.js';
-import { Terrain, makeNoiseTexture } from '../upstream/petalwake/src/world/terrain.js';
+import { Terrain, loadImage, makeNoiseTexture } from '../upstream/petalwake/src/world/terrain.js';
 import { Sky } from '../upstream/petalwake/src/world/sky.js';
 import { CloudBaker } from '../upstream/petalwake/src/world/clouds.js';
 import { Water } from '../upstream/petalwake/src/world/water.js';
 import { River } from '../upstream/petalwake/src/world/river.js';
 import { Meadow } from '../upstream/petalwake/src/world/meadow.js';
 import { Town } from '../upstream/petalwake/src/world/town.js';
+import { addHarbourFacades } from './city-harbour.js';
+import { addHarbourCart } from './harbour-cart.js';
 import { Props } from '../upstream/petalwake/src/world/props.js';
 import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/layout.js';
 import { createGroundTransition } from './transition.js';
@@ -27,6 +31,30 @@ async function json(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.json();
+}
+
+// Irregular ribbons on the dry shoulders above the falls. Bake before
+// Meadow caches flower coverage, so its coarse cells and ground wash agree.
+function paintRiverFlowers(terrain) {
+  const n = terrain.splatN, cell = World.size / n;
+  const drifts = [
+    [-192, -461, 9, 3.8, 53], [-177, -452, 11, 5, 34], [-172, -440, 7, 4, 59],
+    [-181, -478, 8, 4, 46], [-171, -472, 11, 4, 55], [-159, -462, 11, 4, 42],
+    [-141, -451, 12, 5, 42], [-153, -436, 8, 3, 39],
+  ];
+  for (const [x, z, length, width, strength] of drifts) {
+    const ix = Math.floor((x + World.half) / cell), iz = Math.floor((z + World.half) / cell);
+    const size = Math.ceil(length / cell);
+    for (let j = iz - size; j <= iz + size; j++) for (let i = ix - size; i <= ix + size; i++) {
+      const k = (j * n + i) * 4;
+      if (terrain.splat[k + 3] < 185 || terrain.splat[k + 2] > 218) continue;
+      const dx = (i + 0.5) * cell - World.half - x, dz = (j + 0.5) * cell - World.half - z;
+      const u = (dx * 0.81 + dz * 0.586) / length;
+      const v = (dz * 0.81 - dx * 0.586) / width + 0.29 * Math.sin(5.1 * u);
+      const gain = Math.max(0, 1 - u * u - v * v) * (0.76 + 0.24 * Math.sin(10 * u + 2 * v));
+      terrain.splat[k] = Math.max(terrain.splat[k], Math.round(strength * gain * 1.8));
+    }
+  }
 }
 
 function clearStationVegetation(terrain) {
@@ -171,6 +199,64 @@ function applySkyLook(p) {
   U.uCloudP3.value.set(c.rimGain, c.rimPower, c.density, c.scale);
 }
 
+// The Last Lantern's three pale infills sit on the tapered east gable.
+// Keep the source walls and their LODs intact. These returns join the
+// existing dressed-stone batch before it casts the town's baked shadow.
+function seatInnStones(town) {
+  const inn = town.buildings.find(b => b.town === 'cairnwick' && b.id === 'v_inn');
+  if (!inn) return;
+  const trim = town.group.getObjectByName('cairnwick-trim');
+  const local = new THREE.Matrix4().makeRotationY(-THREE.MathUtils.degToRad(inn.yaw)).setPosition(...inn.pos);
+  const parts = [trim.geometry];
+
+  // Outward face, height and depth at the original panel centres, then
+  // course height, width, atlas row and base tint. Local -X faces the yard.
+  for (const [face, y, z, h, w, row, colour] of [
+    [5.931, 3.763, 4.236, .316, .444, 4, 0xb19b7d],
+    [5.944, 2.639, 4.806, .424, .628, 2, 0xb19a7a],
+    [5.977, 1.933, 5.640, .302, .552, 1, 0xae9676],
+  ]) {
+    // A short bed of mortar returns into the original wall below the lip.
+    for (const bed of [false, true]) {
+      const stone = new RoundedBoxGeometry(.16, bed ? .029 : h, bed ? w - .032 : w,
+        bed ? 1 : 2, bed ? .009 : .024);
+      const { position, normal, uv } = stone.attributes;
+      const count = position.count, tint = new Uint8Array(count * 4), ao = new Float32Array(count);
+      const base = new THREE.Color(bed ? 0x857867 : colour);
+      for (let i = 0; i < count; i++) {
+        const a = position.getX(i), b = position.getY(i), c = position.getZ(i);
+        const rise = b - (bed ? h * .5 - .001 : 0);
+        const chip = .004 * Math.sin(13 * c + row) * Math.sin(9 * rise + row);
+        position.setXYZ(i, -face + .08 + a + .041 * rise + .021 * c + chip + (bed ? .033 : 0),
+          y + rise + .007 * c, z + c);
+        // Use one existing ashlar cell per block, in the trim stream's
+        // float UV range above the source mesh's signed 16-bit coordinates.
+        uv.setXY(i, 256 * (128 + (row - 1 + .5 * (row % 2) + .022 + .956 * uv.getX(i)) / 5),
+          256 * (row + .022 + .956 * uv.getY(i)) / 6);
+        const down = Math.max(0, -normal.getY(i));
+        const shade = bed ? .80 : .92 + .18 * b / h - .24 * down;
+        const k = 4 * i;
+        tint[k] = Math.round(255 * (base.r * shade) ** (1 / 2.2));
+        tint[k + 1] = Math.round(255 * (base.g * shade) ** (1 / 2.2));
+        tint[k + 2] = Math.round(255 * (base.b * shade) ** (1 / 2.2));
+        tint[k + 3] = 255;
+        ao[i] = bed ? .67 : .92 - .24 * down - .38 * THREE.MathUtils.smoothstep(a, -.078, .012);
+      }
+      stone.deleteAttribute('uv');
+      stone.setAttribute('aUv', uv);
+      stone.setAttribute('aCol', new THREE.BufferAttribute(tint, 4, true));
+      stone.setAttribute('aMw', new THREE.Uint8BufferAttribute(new Uint8Array(count).fill(16), 1));
+      stone.setAttribute('aAo', new THREE.Float32BufferAttribute(ao, 1));
+      stone.setIndex(Array.from({ length: count }, (_, i) => i));
+      parts.push(stone.applyMatrix4(local));
+    }
+  }
+  const joined = mergeGeometries(parts, false);
+  town.tris += (joined.index.count - trim.geometry.index.count) / 3;
+  trim.geometry = joined;
+  for (const part of parts) part.dispose();
+}
+
 /** Adopt the native island into the caller's renderer and scene, without starting the game. */
 export async function createIsland({ scene, renderer, camera, assetBase = '/assets', timeOfDay = 'evening' }) {
   if (!['afternoon', 'evening', 'night'].includes(timeOfDay)) throw new Error('Unknown time of day: ' + timeOfDay);
@@ -199,7 +285,46 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   const index = await json(`${assetBase}/town/index.json`);
   if (!index.towns.some((town) => town.id === 'larkhaven')) throw new Error('Petalwake assets contain no Larkhaven harbour.');
   await json(`${assetBase}/town/masks.json`);
-  const [terrain, town] = await Promise.all([Terrain.load(renderer, assetBase), Town.load(renderer, assetBase)]);
+  const [terrain, town, marks, contacts, bank, dressing] = await Promise.all([
+    Terrain.load(renderer, assetBase), Town.load(renderer, assetBase),
+    loadImage(new URL('./surface-marks.png', import.meta.url)),
+    loadImage(new URL('./pool-contacts.png', import.meta.url)),
+    loadImage(new URL('./bank-shade.png', import.meta.url)),
+    loadImage(new URL('./dressed-stone.png', import.meta.url)),
+  ]);
+  // Terrain already uses all 16 fragment samplers. Its normal array only
+  // reads RGB. Pack the linear masks into spare alpha planes before
+  // the first upload, so all ground passes share the same filtered marks.
+  const normals = terrain.material.uniforms.uMatN.value.image;
+  const { width, height } = normals;
+  const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+  function readMask(image) {
+    if (image.width !== width || image.height !== height) throw Error('Surface bake size differs from terrain');
+    ctx.drawImage(image, 0, 0);
+    image.close();
+    return ctx.getImageData(0, 0, width, height).data;
+  }
+  const pixels = readMask(marks), levels = readMask(contacts), shade = readMask(bank);
+  const stride = pixels.length;
+  for (let i = 0; i < stride; i += 4) {
+    // Rock contacts sampled at the trough, mean water level and crest.
+    normals.data[i + 3] = levels[i];
+    normals.data[stride + i + 3] = levels[i + 1];
+    normals.data[2 * stride + i + 3] = levels[i + 2];
+    normals.data[3 * stride + i + 3] = pixels[i];     // ground: dry earth
+    normals.data[5 * stride + i + 3] = pixels[i + 1]; // pebbles: wet shingle
+    normals.data[4 * stride + i + 3] = pixels[i + 2]; // sand: foam pocket distance
+    normals.data[6 * stride + i + 3] = shade[i];      // cobble: bank occlusion
+  }
+  // Painted masonry and ashlar skip the source normal map. Install both
+  // 512² relief tiles in that array before its first upload.
+  const stone = town.material.uniforms.uMatN.value.image;
+  if (dressing.width !== stone.width || dressing.height !== 2 * stone.height) {
+    throw new Error('Dressed stone bake does not match town materials');
+  }
+  ctx.drawImage(dressing, 0, 0);
+  stone.data.set(ctx.getImageData(0, 0, dressing.width, dressing.height).data);
+  dressing.close();
   if (!town.towns.some((entry) => entry.id === 'larkhaven')) throw new Error('Larkhaven geometry failed to load.');
   const sunLook = evening ?? night;
   if (sunLook) {
@@ -231,6 +356,7 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
     stationHeight: (x, z) => stationPlacement.y + stationHeight(x - stationPlacement.x, z - stationPlacement.z),
     islandHeight: (x, z) => terrain.heightAt(x, z),
   });
+  paintRiverFlowers(terrain);
   clearStationVegetation(terrain);
 
   const root = new THREE.Group();
@@ -257,6 +383,9 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   const { props, removed, reseated } = await loadProps(assetBase, terrain);
   root.add(terrain.mainView.mesh, meadow.group, sky.mesh, water.mesh, river.group, town.group, props.group, transition);
   if (props.overlay) root.add(props.overlay);
+  addHarbourFacades(town);
+  seatInnStones(town);
+  await addHarbourCart(town, terrain, timeOfDay);
   town.bakeShadows();
 
   const stats = { towns: town.towns.map((entry) => entry.id), townTriangles: town.tris,

@@ -1,3 +1,4 @@
+import { createTrailWalker, createShoreWalker } from './trail-walk.js';
 import * as THREE from 'three';
 import { createIsland, clearVegetationAreas } from './island.js';
 import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandShadowTint, shadowTintUniforms, shopInteriorBoxes } from './shadow-tint.js';
@@ -21,7 +22,6 @@ import { midbandEnabled, layoutMidband } from './midband-blocks.js';
 import { applyWeathering, loadWeatheringParams } from './weathering.js';
 import { addWeatheringDecals, loadBakedDecals } from './weathering-decals.js';
 import { groundEnabled, loadGround, applyFlowerDrifts, patchGroundShader, patchPetals, applyHarbourEvening } from './island-ground.js';
-import { applyHarbourCart } from './harbour-cart.js';
 import { getMats as getVehicleMats } from '../upstream/sakuragaoka/src/world/vehicles/atlas.js';
 
 const canvas = document.querySelector('#world');
@@ -36,7 +36,9 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// r187 replaces the old soft mode on the first shadow pass. Use the final
+// mode from the start so precompiled programs have the same cache key.
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = false;
 
 const worldBase = window.worldBase = {
@@ -62,7 +64,27 @@ if (toonEnabled()) installToonHook(); // round 28: before any material exists
 const look = createLook(renderer, camera);
 worldBase.look = look;
 worldBase.styleState = { toon: true, flightEffects: false };
-let island, station, walker;
+let island, station, stationWalker, walker, cascadeMist;
+let mistIdle;
+function prepareMist() {
+  mistIdle = undefined;
+  // Three defers uniform and attribute discovery until first use even for
+  // linked programs. Only touch the existing scene program on an idle turn.
+  const p = renderer.properties.get(cascadeMist.material).currentProgram;
+  if (!p) return;
+  if (p.isReady()) p.getUniforms();
+  else mistIdle = requestIdleCallback(prepareMist);
+}
+function leaveWalk() {
+  if (mistIdle !== undefined) {
+    cancelIdleCallback(mistIdle);
+    mistIdle = undefined;
+  }
+  if (walker !== stationWalker) walker.dispose();
+  else walker.setEnabled(false);
+  worldBase.walker = walker = stationWalker;
+  worldBase.cameraMode = stationWalker.view;
+}
 let skyFill;
 let originalFillColor, toonFillColor;
 const toWorld = (values) => station.toWorld(new THREE.Vector3(...values)).toArray();
@@ -70,7 +92,7 @@ const labels = { 'station-street': '车站区街道', 'station-port': '车站望
 function setView(name) {
   const view = worldBase.views.find(item => item.name === name);
   if (!view) throw new Error(`Unknown fixed camera: ${name}`);
-  walker.setEnabled(false);
+  leaveWalk();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   camera.fov = view.fov;
   camera.updateProjectionMatrix();
@@ -84,14 +106,22 @@ function setView(name) {
   document.querySelector('#walk').textContent = '进入步行';
 }
 worldBase.setView = setView;
-function startWalking() {
+function startWalking(area = 'station') {
+  leaveWalk();
+  if (area === 'trail') {
+    walker = createTrailWalker(island, camera, canvas, worldBase.vegetation?.trailObstacles ?? []);
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) mistIdle = requestIdleCallback(prepareMist);
+  }
+  if (area === 'shore') walker = createShoreWalker(island, camera, canvas);
+  worldBase.walker = walker;
+  look.pipeline.hasPrev = false;
   camera.fov = 58;
   camera.updateProjectionMatrix();
-  walker.setPose(station.spawn, 4, -8);
+  if (walker === stationWalker) walker.setPose(station.spawn, 4, -8);
   walker.setEnabled(true);
-  walker.setView(worldBase.cameraMode);
+  if (walker === stationWalker) walker.setView(worldBase.cameraMode);
   worldBase.currentView = 'walking';
-  document.querySelector('#mode').textContent = '步行 · 车站区';
+  document.querySelector('#mode').textContent = '步行 · ' + ({ station: '车站区', trail: '林缘望瀑', shore: '浅滩踏水' })[area];
   document.querySelector('#walk').textContent = '回到街道';
   document.querySelectorAll('[data-view]').forEach(button => button.classList.remove('active'));
   canvas.focus();
@@ -139,15 +169,14 @@ async function init() {
   const propsOn = scatterQuery.get('props') !== 'off', vegOn = scatterQuery.get('veg') !== 'off';
   const vendingGlow = propsOn && evening && scatterQuery.get('vendlight') !== 'off' ? timeOfDay : null;
   // Art round 2: island-wide ground (flower drifts, pastel petals, painted sward and rock). ?ground=off skips it.
-  const groundParams = groundEnabled() ? await loadGround() : null;
+  const groundParams = groundEnabled() ? await loadGround(island.terrain.tintTex) : null;
   const islandSward = vegOn ? groundParams?.swardPaint : null;
   if (groundParams) {
     worldBase.ground = { drifts: applyFlowerDrifts(island.terrain, island.terrain.meta.world ?? 6144, groundParams.drift), islandSward };
     island.meadow.wbPetals = (vertexShader) => patchPetals(vertexShader, groundParams, Boolean(islandSward));
-    if (islandSward) island.meadow.hide = { ...island.meadow.hide, grass: true };
   }
   const cascadeRocks = await (await import('./cascade-rocks.js')).addCascadeRocks(island);
-  const cascadeMist = (await import('./cascade-mist.js')).addCascadeMist(island);
+  cascadeMist = (await import('./cascade-mist.js')).addCascadeMist(island);
   worldBase.cascadeRocks = cascadeRocks;
   look.applyIsland(island);
   if (groundParams) for (const [material, label] of [[island.terrain.material, 'terrain'], [island.transition.material, 'transition']]) {
@@ -155,7 +184,6 @@ async function init() {
   }
   if (shadowTint) worldBase.shadowTint = { island: patchIslandShadowTint(island, shadowTint) };
   if (timeOfDay === 'evening') applyHarbourEvening(island, look.pipeline.finalMat, camera);
-  applyHarbourCart(island);
   const sun = night ? new THREE.DirectionalLight(0x9abaff, 0.38)
     : new THREE.DirectionalLight(evening ? 0xffb569 : 0xffe4c4, evening ? 4.0 : 2.1);
   sun.position.copy(island.U.uSunDir.value).multiplyScalar(160).add(new THREE.Vector3(...island.stationPlacement.position));
@@ -185,6 +213,19 @@ async function init() {
   });
   installStationGroundShadows([island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes]);
   worldBase.station = station;
+  // The first frame uses the base island programs. Their directional
+  // shadows are in place, and station lots have yet to load.
+  {
+    const saved = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(look.pipeline.sceneRT);
+      for (const mesh of [island.terrain.mainView.mesh, island.transition, island.water.mesh, island.sky.mesh]) {
+        renderer.compile(mesh, camera, scene);
+      }
+    } finally {
+      renderer.setRenderTarget(saved);
+    }
+  }
   // Interpolate the existing ramp values for softer boundaries between tones.
   const ramp = station.ctx.mat.gradientMap;
   ramp.magFilter = ramp.minFilter = THREE.LinearFilter;
@@ -258,7 +299,7 @@ async function init() {
   if (shadowTint) {
     // No program using the lit chunk has compiled yet (first render is after init), so the box can be known here.
     const indoorLamp = shadowTintParams.indoorLamp;
-    const lamps = night ? { ...indoorLamp, rooms: { ...indoorLamp.rooms, W1: { strength: 0.25, upper: 0.29 } } } : indoorLamp;
+    const lamps = night ? { ...indoorLamp, rooms: { ...indoorLamp.rooms, W1: { strength: 0.18, upper: 0.085 } } } : indoorLamp;
     const boxes = shopInteriorBoxes(layoutModule, station, shadowTintParams.indoorPad, lamps);
     installLitShadowTint(shadowTint, boxes);
     look.setShadowTint(shadowTintUniforms(shadowTint), boxes, shadowTintParams.indoorFade);
@@ -295,7 +336,7 @@ async function init() {
     worldBase.townGreenRect = [rect[0] + o.x, rect[1] + o.z, rect[2] + o.x, rect[3] + o.z];
     look.setTownGreenery(worldBase.townGreenRect);
   }
-  walker = station.createWalker(canvas);
+  stationWalker = walker = station.createWalker(canvas);
   worldBase.walker = walker;
   worldBase.views = [
     { name: 'station-street', fov: 58, position: toWorld([-1.2, 2.4, 36]), target: toWorld([0, 2.0, -25]) },
@@ -332,6 +373,7 @@ async function init() {
   ];
   setView('station-street');
   document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
+  document.querySelectorAll('[data-walk]').forEach(button => button.addEventListener('click', () => startWalking(button.dataset.walk)));
   document.querySelector('#walk').addEventListener('click', () => walker.enabled ? setView('station-street') : startWalking());
   document.querySelector('#camera').addEventListener('click', () => {
     worldBase.cameraMode = walker.view === 'third' ? 'first' : 'third';
@@ -393,7 +435,40 @@ async function init() {
   if (toonEnabled() && signLinesEnabled(worldBase.toon27?.params)) worldBase.toonSigns = markSignMaterials(scene);
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
-  look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group);
+  const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group);
+  // Submit link requests in the actual pass, after the camera, target and
+  // visibility have settled. Leave all diagnostics to Three's normal first use.
+  const beforePass = scene.onBeforeRender;
+  let submittedCube = false;
+  scene.onBeforeRender = function (r, activeScene, view, target) {
+    beforePass.call(this, r, activeScene, view, target);
+    const main = target === look.pipeline.sceneRT;
+    const cube = refl && target?.isWebGLCubeRenderTarget;
+    if (!main && (!cube || submittedCube)) return;
+    if (main) scene.onBeforeRender = beforePass;
+    else submittedCube = true;
+
+    // All six directions are drawn for the street cubes. The main camera
+    // needs only its first frustum, including objects exempt from culling.
+    const frustum = main && new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse),
+      r.coordinateSystem, view.reversedDepth);
+    const selected = [];
+    activeScene.traverseVisible(object => {
+      if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite)) return;
+      if (!object.layers.test(view.layers)) return;
+      const m = object.material;
+      if (Array.isArray(m) ? !m.some(part => part.visible) : !m.visible) return;
+      if (frustum && object.frustumCulled &&
+          !(object.isSprite ? frustum.intersectsSprite(object) : frustum.intersectsObject(object))) return;
+      selected.push(object);
+    });
+    // The source group supplies only renderables, without reparenting them.
+    // Lights come once from the target scene, including its current shadows.
+    const batch = new THREE.Group();
+    batch.traverse = visit => selected.forEach(visit);
+    r.compile(batch, view, activeScene);
+  };
   if (refl) {
     stage('正在烘焙湿路分区反射…');
     const zonesBake = await bakeStreetZones({ world: worldBase, layout: layoutModule, params: refl, uniforms: station.zones.uniforms,
@@ -403,20 +478,53 @@ async function init() {
       ...createReflControl(station.zones.uniforms) };
     console.info(`[world-base] street zone cubes: ${zonesBake.zones.length} zones x 6 faces @ ${zonesBake.res}px baked in ${zonesBake.ms} ms`);
   }
+  // Neither grass program is visible at spawn. The island shells share a
+  // program, while the hillside uses instancing. Even a distance-culled batch
+  // can select its program before the renderer checks its instance count.
+  if (island.meadow.sward) {
+    stage('正在准备草地材质…');
+    const grass = island.meadow.shells.find(shell => shell.kind === 'grass');
+    const target = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(look.pipeline.sceneRT);
+      const batches = [grass.mesh(0)];
+      if (worldBase.vegetation.hillsideBatch) batches.push(worldBase.vegetation.hillsideBatch);
+      await Promise.all(batches.map(mesh => renderer.compileAsync(mesh, camera, scene)));
+    } finally {
+      renderer.setRenderTarget(target);
+    }
+  }
   stage('场景已就绪');
   document.querySelector('#loading').hidden = true;
   let last = performance.now(), sampleStart = last, samples = 0;
   let shadowFrames = 0;
+  let pendingFrame, pendingCascade;
+  // The offscreen review ends while the world is still drawing. Stop the
+  // page-owned frame loop before releasing materials and render targets.
+  worldBase.dispose = () => {
+    if (!worldBase.ready) return;
+    worldBase.ready = false;
+    cancelAnimationFrame(pendingFrame);
+    if (pendingCascade !== undefined) cancelIdleCallback(pendingCascade);
+    removeEventListener('resize', resize);
+    worldBase.weatheringDecals.dispose();
+    worldBase.weathering.dispose();
+    leaveWalk();
+    station.dispose();
+    look.pipeline.dispose();
+    renderer.dispose();
+  };
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     try {
       renderer.info.reset();
       station.update(dt, now / 1000, walker.worldPosition);
-      walker.update(dt);
+      walker.update(dt, now / 1000);
       island.update(dt, now / 1000);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       look.render(scene, dt);
+      if (!worldBase.ready) pendingCascade = requestIdleCallback(() => prepareCascade(renderer, camera));
       worldBase.ready = true;
       worldBase.cameraMode = walker.view;
       document.querySelector('#camera').textContent = `${walker.view === 'first' ? '第一' : '第三'}人称 · V`;
@@ -433,10 +541,10 @@ async function init() {
         if (shadowFrames === 3) renderer.shadowMap.autoUpdate = false;
         else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
       }
-      requestAnimationFrame(frame);
+      pendingFrame = requestAnimationFrame(frame);
     } catch (error) { fail(error); }
   }
-  requestAnimationFrame(frame);
+  pendingFrame = requestAnimationFrame(frame);
 }
 init().catch(fail);
 

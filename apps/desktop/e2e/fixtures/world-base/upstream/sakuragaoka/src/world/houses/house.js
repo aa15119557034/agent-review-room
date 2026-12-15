@@ -8,11 +8,48 @@ import { slab, poly } from './gb.js';
 export const WALLS = { plaster: ['plaster', 3], paint: ['plaster', 3], siding: ['siding', 1.2], tile: ['tile', 0.96], wood: ['wood', 1.2] };
 const INTERIORS = ['int_lace', 'int_lace', 'int_curtain_pink', 'int_curtain_green', 'int_curtain_blue', 'int_blind', 'int_blind', 'int_dark', 'int_room', 'int_room'];
 
+// The wall plane stays on the original footprint. Sweep across jambs and
+// emit just the solid intervals, keeping siding UVs continuous across bays.
+export function buildWallFace(F, material, tint, repeat, width, bottom, height) {
+  const top = bottom + height, mid = bottom + height / 2;
+  const holes = F.apertures.filter(h => h.top > bottom && h.bottom < top);
+  const edges = new Set([-width / 2, width / 2]);
+  for (const h of holes) {
+    edges.add(h.left);
+    edges.add(h.right);
+  }
+  const sorted = [...edges].sort((a, b) => a - b);
+  const positions = [], normals = [], uv = [], indices = [];
+  function span(x0, x1, y0, y1) {
+    if (y1 - y0 <= 1e-6 || x1 - x0 <= 1e-6) return;
+    const j = positions.length / 3;
+    for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+      positions.push(x, y, 0);
+      normals.push(0, 0, 1);
+      uv.push(x / repeat, (y - mid) / repeat);
+    }
+    indices.push(j, j + 1, j + 2, j, j + 2, j + 3);
+  }
+  holes.sort((a, b) => a.bottom - b.bottom);
+  for (let i = 1; i < sorted.length; ++i) {
+    const x0 = sorted[i - 1], x1 = sorted[i];
+    let y = bottom;
+    for (const h of holes) {
+      if (h.right <= x0 || h.left >= x1) continue;
+      span(x0, x1, y, h.bottom);
+      y = Math.max(y, h.top);
+    }
+    span(x0, x1, y, top);
+  }
+  F.gb.raw(material, tint, positions, normals, uv, indices, F.m);
+}
+
 export function buildHouse(H, F, S) {
   const { M, A } = H;
   const r = S.rng;
   const lod = S.lod ?? 2;
   const fy = S.floorY, gy = S.groundMin, FH = S.fh;
+  const insetWindows = H.ctx.services.homeFittings && lod >= 1;
   const out = { faces: [], vols: [], ridgeY: 0, doorWorld: null, porch: null };
 
   // ------------------------------------------------------------ volumes
@@ -29,18 +66,34 @@ export function buildHouse(H, F, S) {
     F.boxB(M.plainLow, S.flashColor, v.w + 0.035, 0.045, v.d + 0.035, v.cx, fy - 0.03, v.cz);
     const w1 = S.wall, w2 = S.wall2 || S.wall;
     const extra = S.roof.type === 'flat' ? 0.9 : 0;
+    const shell = (wall, bottom, height) => {
+      const [mk, s] = WALLS[wall.kind];
+      F.boxB(M[mk], wall.color, v.w, height, v.d, v.cx, bottom, v.cz,
+        { uv: { world: s }, skip: insetWindows ? 'rlfb' : '' });
+      if (insetWindows) (v.layers ??= []).push({ wall, bottom, height });
+    };
     if (v.floors === 1 || !S.wall2) {
-      const [mk, s] = WALLS[w1.kind];
-      F.boxB(M[mk], w1.color, v.w, v.floors * FH + 0.02 + extra, v.d, v.cx, fy - 0.02, v.cz, { uv: { world: s } });
+      shell(w1, fy - 0.02, v.floors * FH + 0.02 + extra);
     } else {
-      const [mk1, s1] = WALLS[w1.kind], [mk2, s2] = WALLS[w2.kind];
-      F.boxB(M[mk1], w1.color, v.w, FH + 0.02, v.d, v.cx, fy - 0.02, v.cz, { uv: { world: s1 } });
-      F.boxB(M[mk2], w2.color, v.w, (v.floors - 1) * FH + extra, v.d, v.cx, fy + FH, v.cz, { uv: { world: s2 } });
+      shell(w1, fy - 0.02, FH + 0.02);
+      shell(w2, fy + FH, (v.floors - 1) * FH + extra);
     }
     // belt (幕板) at upper floor levels
     if (S.belt && v.floors > 1) for (let f = 1; f < v.floors; f++) F.boxB(M.plain, S.trim, v.w + 0.05, 0.14, v.d + 0.05, v.cx, fy + f * FH - 0.07, v.cz);
     // corner trims for siding / wood houses
-    if (lod >= 1 && (w1.kind === 'siding' || w2.kind === 'siding') && S.cornerTrim) {
+    if (insetWindows && (w1.kind === 'siding' || w2.kind === 'siding' || w1.kind === 'wood')) {
+      // A folded corner cap covers the ends of both runs of boards.
+      const width = S.cornerTrim ? 0.107 : 0.064;
+      const tint = S.cornerTrim || S.traditional ? S.trim : S.fasciaColor;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const x = v.cx + sx * v.w / 2, z = v.cz + sz * v.d / 2;
+        F.boxB(M.plain, tint, width + 0.028, v.top - fy, width + 0.028,
+          x - sx * (width - 0.028) / 2, fy, z - sz * (width - 0.028) / 2, { skip: 'td' });
+        if (S.belt && v.floors > 1) F.boxB(M.plain, S.trim, width + 0.045, 0.167, width + 0.045,
+          x - sx * (width - 0.041) / 2, fy + FH - 0.081, z - sz * (width - 0.041) / 2,
+          { skip: (sx > 0 ? 'l' : 'r') + (sz > 0 ? 'b' : 'f') });
+      }
+    } else if (lod >= 1 && (w1.kind === 'siding' || w2.kind === 'siding') && S.cornerTrim) {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) F.boxB(M.plain, S.trim, 0.09, v.floors * FH, 0.09, v.cx + sx * (v.w / 2 - 0.03), fy, v.cz + sz * (v.d / 2 - 0.03));
     }
     H.col(F, v.cx, v.cz, v.w + 0.05, v.d + 0.05, 0, gy - 1, v.top + 3);
@@ -57,6 +110,7 @@ export function buildHouse(H, F, S) {
     ];
     for (const d of defs) {
       const fr = F.sub(d.x, 0, d.z, d.ry);
+      if (insetWindows) fr.apertures = [];
       const face = { vol: v, side: d.side, F: fr, len: d.len, ry: d.ry, x: d.x, z: d.z, res: [], floors: v.floors };
       // occlusion by other volumes touching this face plane
       for (const o of vols) {
@@ -102,6 +156,10 @@ export function buildHouse(H, F, S) {
       if (face.vol.id === 'wing' && face.side !== 'front' && face.side !== 'left' && face.side !== 'right') continue;
       placeWindows(H, face, fl, S, r, free, reserve, lod);
     }
+    if (insetWindows) for (const { wall, bottom, height } of face.vol.layers) {
+      const [mk, s] = WALLS[wall.kind];
+      buildWallFace(face.F, M[mk], wall.color, s, face.len, bottom, height);
+    }
   }
   // ------------------------------------------------------------ roofs
   const mainV = vols[0];
@@ -120,6 +178,9 @@ export function buildHouse(H, F, S) {
   }
   // ------------------------------------------------------------ utilities
   buildUtilities(H, faces, S, r, free, reserve, lod, out);
+  if (S.floors > 1 && S.shutterStyle !== 'tobukuro') {
+    H.ctx.services.homeFittings?.walls.push({ face: faceOf('main', 'back'), floor: fy + FH });
+  }
   // ------------------------------------------------------------ antenna / solar
   if (S.antenna && lod >= 1) buildAntenna(H, F, mainV, S, out);
   return out;
@@ -182,27 +243,55 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
     if (lod >= 2 && r() < 0.7) H.props.sillPot(FF, cu + (r() - 0.5) * w * 0.5, yb + 0.02, pd * 0.6);
     return;
   }
-  const deep = 0.065;
+  // Only a frame whose wall is built around its apertures can recess glass.
+  const pocket = FF.apertures ? (kind === 'big' ? 0.226 : 0.155) : 0;
+  FF.apertures?.push({ left: cu - w / 2 + 0.023, right: cu + w / 2 - 0.023,
+    bottom: yb + 0.023, top: yb + h - 0.023 });
+  const recessed = H.ctx.services.homeFittings && lod && !(frost && (kind === 'small' || kind === 'mid'));
+  const front = pocket ? 0.054 : recessed ? 0.108 : 0.065;
+  const deep = front + pocket, centre = (front - pocket) / 2;
+  const glassZ = pocket ? -pocket * 0.48 : 0.036;
   // interior (dark room / curtain) — slightly recessed look
   const louver = frost && (kind === 'small' || kind === 'mid') && r() < 0.4;
   const inter = louver ? 'int_louver' : frost ? 'int_frost' : (S.traditional && r() < 0.5 ? 'int_shoji' : (r() < 0.04 ? 'int_warm' : pickInt(r, S)));
   const shut = !frost && (kind === 'std' || kind === 'big' || kind === 'mid') && r() < (S.shutterClosed ?? 0.08);
-  if (!shut) FF.box(M.atlas, '#ffffff', w - 0.04, h - 0.04, 0.01, cu, cy, 0.02, { uv: { rect: A.rects[inter], white: A.white }, skip: 'rltdb' });
+  if (!shut) {
+    const privacy = frost && H.ctx.services.homeFittings;
+    // Use the existing room selection and bay number. Adjacent living
+    // rooms can show a lit table, a bookcase or pulled curtains without
+    // advancing the building generator's random stream.
+    let panel = privacy && !louver && (kind === 'slit' || cu > 0) ? 'int_film' : inter;
+    if (pocket && role === 'balc' && S.apartmentFloor !== undefined && !frost) {
+      const living = ['int_room', 'int_curtain_pink', 'int_curtain_green', 'int_warm'];
+      panel = living[(S.bay + S.apartmentFloor * 2) % living.length];
+    }
+    const tint = privacy ? (kind === 'high' ? '#a0b0b7' : '#9cb5c7') : '#ffffff';
+    FF.box(M.atlas, tint, w - 0.04, h - 0.04, 0.01, cu, cy, 0.02 - pocket,
+      { uv: { rect: A.rects[panel], white: A.white }, skip: 'rltdb',
+        contact: pocket ? [1, 1, panel === 'int_warm' ? 0.92 : 0.54] : null });
+  }
   // frame
   const fw = 0.055;
-  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + h - fw / 2 + 0.01, deep / 2, { skip: 'btrl' });
-  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + fw / 2 - 0.01, deep / 2, { skip: 'bdrl' });
-  FF.box(M.plain, fc, fw, h + 0.02, deep, cu - w / 2 + fw / 2 - 0.01, cy, deep / 2, { skip: 'btd' });
-  FF.box(M.plain, fc, fw, h + 0.02, deep, cu + w / 2 - fw / 2 + 0.01, cy, deep / 2, { skip: 'btd' });
-  if (kind !== 'high' && kind !== 'slit' && w > 0.7 && !louver) FF.box(M.plain, fc, 0.05, h - 0.06, 0.03, cu + 0.012, cy, deep - 0.012, { skip: 'btd' }); // meeting stile
-  if (kind === 'big' || kind === 'std') { if (r() < 0.3) FF.box(M.plain, fc, w - 0.08, 0.03, 0.02, cu, yb + h * 0.62, 0.035, { skip: 'brl' }); }
-  if (!shut) FF.box(frost && !louver ? M.frost : M.glass, null, w - 0.06, h - 0.06, 0.004, cu, cy, 0.036, { shadow: false, skip: 'rltdb' });
-  else FF.box(M.shutter, S.shutterColor, w - 0.04, h - 0.04, 0.02, cu, cy, 0.03, { uv: { world: 0.5 }, skip: 'rltdb' });
+  const contact = pocket ? [2, 0.32, 1] : null;
+  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + h - fw / 2 + 0.01, centre, { skip: 'btrl', contact });
+  FF.box(M.plain, fc, w + 0.02, fw, deep, cu, yb + fw / 2 - 0.01, centre, { skip: 'bdrl', contact });
+  FF.box(M.plain, fc, fw, h + 0.02, deep, cu - w / 2 + fw / 2 - 0.01, cy, centre, { skip: 'btd', contact });
+  FF.box(M.plain, fc, fw, h + 0.02, deep, cu + w / 2 - fw / 2 + 0.01, cy, centre, { skip: 'btd', contact });
+  if (kind !== 'high' && kind !== 'slit' && w > 0.7 && !louver) FF.box(M.plain, fc, 0.05, h - 0.06, 0.03, cu + 0.012, cy, pocket ? glassZ + 0.015 : front - 0.012, { skip: 'btd' });
+  if (kind === 'big' || kind === 'std') { if (r() < 0.3) FF.box(M.plain, fc, w - 0.08, 0.03, 0.02, cu, yb + h * 0.62, glassZ - 0.001, { skip: 'brl' }); }
+  if (!shut) FF.box(frost && !louver ? M.frost : M.glass, null, w - 0.06, h - 0.06, 0.004, cu, cy, glassZ, { shadow: false, skip: 'rltdb' });
+  else FF.box(M.shutter, S.shutterColor, w - 0.04, h - 0.04, 0.02, cu, cy, glassZ - 0.006, { uv: { world: 0.5 }, skip: 'rltdb' });
   // sill (水切り)
-  FF.box(M.plain, S.sillColor || fc, w + 0.1, 0.03, 0.1, cu, yb - 0.02, 0.05, { skip: 'b' });
+  const sill = recessed ? 0.142 : 0.1;
+  FF.box(M.plain, S.sillColor || fc, w + 0.1, 0.03, sill, cu, yb - 0.02, sill / 2, { skip: 'b' });
   // shutter box (戸袋) or roll-shutter box
   const bigish = kind === 'std' || kind === 'big' || kind === 'mid';
   const sb = S.shutterStyle;
+  if (lod && !shut) H.ctx.services.homeFittings?.windows.push({
+    FF, cu, yb, w, h, kind, role, fl: S.apartmentFloor ?? fl, frost, shutter: sb, hood: bigish && S.hoods,
+    style: S.wall.kind, traditional: S.traditional, apartment: S.apartmentFloor !== undefined,
+    bay: S.bay, glassZ, frame: fc,
+  });
   if (bigish && sb === 'tobukuro' && lod >= 1) {
     const side = (cu > 0 ? 1 : -1) * (r() < 0.8 ? 1 : -1);
     const tw = w / 2 + 0.04;
@@ -210,6 +299,10 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
     FF.box(M.plain, S.shutterColor, w + tw + 0.04, 0.05, 0.14, cu + side * tw / 2, yb + h + 0.09, 0.07, { skip: 'b' });
   } else if (bigish && sb === 'roll' && lod >= 1) {
     FF.box(M.plain, S.shutterColor, w + 0.12, 0.26, 0.24, cu, yb + h + 0.14, 0.12, { skip: 'b' });
+    if (pocket) {
+      FF.box(M.plain, fc, w + 0.10, 0.021, 0.035, cu, yb + h + 0.043, 0.236, { skip: 'brl' });
+      FF.box(M.plain, S.shutterColor, w + 0.146, 0.044, 0.067, cu, yb + h + 0.259, 0.221, { rx: 0.34, skip: 'b' });
+    }
     for (const s of [-1, 1]) FF.box(M.plain, S.shutterColor, 0.05, h, 0.07, cu + s * (w / 2 + 0.035), cy, 0.035, { skip: 'btd' });
   }
   // hood (霧除け庇) over windows on traditional / older houses
@@ -221,6 +314,7 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
     const n = Math.max(3, Math.round(w / 0.12));
     for (let i = 0; i <= n; i++) FF.box(M.plain, S.grilleColor, 0.022, h + 0.06, 0.03, cu - w / 2 + i * w / n, cy, 0.1, { skip: 'btdb' });
     FF.box(M.plain, S.grilleColor, w + 0.06, 0.035, 0.05, cu, yb + h + 0.03, 0.09);
+    if (pocket) for (const s of [-1, 1]) FF.box(M.plain, S.grilleColor, 0.041, 0.055, 0.089, cu + s * w / 2, yb + h + 0.027, 0.042, { skip: 'bf' });
     FF.box(M.plain, S.grilleColor, w + 0.06, 0.035, 0.05, cu, yb - 0.02, 0.09);
   }
   // window railing (窓手すり) on upper floor big windows without balcony
@@ -238,6 +332,36 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
 function pickInt(r, S) { return (S.interiors || INTERIORS)[Math.floor(r() * (S.interiors || INTERIORS).length)]; }
 
 // =============================================================================================
+// The atlas still supplies the colour, joinery and glass. Build the parts
+// that stand proud of the leaf and the pull's shadow gap at the same UVs.
+function doorJoinery(F, mat, style, w, h, frame) {
+  F.box(mat, '#818383', w, 0.035, 0.138, 0, 0.018, 0.069, { skip: 'bdrl' });
+  if (style === 'door_slide') {
+    for (const s of [-1, 1]) {
+      const x = s * w / 4;
+      F.box(mat, '#644938', w / 2 - 0.012, 0.053, 0.037, x, h * 0.438, 0.053, { skip: 'brl' });
+      F.box(mat, '#674c3e', 0.057, h, 0.055, s * 0.033, h / 2, 0.06, { skip: 'btd' });
+      F.box(mat, '#362e2b', 0.034, 0.174, 0.012, s * 0.033, 1.016, 0.091, { skip: 'b' });
+      for (let i = 1; i < 7; ++i) {
+        F.box(mat, '#775840', 0.025, h * 0.495, 0.028, x + w * (i - 3.5) / 14, h * 0.71, 0.048,
+          { skip: 'btd', contact: [1, 0.97, 0.6] });
+      }
+    }
+    return;
+  }
+  const grey = style === 'door_grey', wood = style === 'door_wood';
+  const pullX = w * (grey ? -0.278 : 0.317);
+  const metal = wood ? '#b99b70' : '#b3b5b3';
+  F.box(mat, '#45434a', 0.076, 0.416, 0.021, pullX, h / 2, 0.044, { skip: 'b' });
+  for (const s of [-1, 1]) F.box(mat, metal, 0.038, 0.049, 0.076, pullX, h / 2 + s * 0.155, 0.09, { skip: 'bf' });
+  F.box(mat, metal, 0.043, 0.389, 0.047, pullX, h / 2, 0.142, { contact: [2, 0.51, 1] });
+  if (grey || wood) {
+    const x = w * (grey ? 0.321 : -0.271);
+    for (const s of [-1, 1]) F.box(mat, frame, 0.024, h * (grey ? 0.87 : 0.64), 0.035,
+      x + s * 0.058, h * (grey ? 0.5 : 0.57), 0.051, { skip: 'b' });
+  }
+}
+
 function buildEntrance(H, face, du, dw, S, out) {
   const { M, A } = H;
   const FF = face.F;
@@ -265,7 +389,9 @@ function buildEntrance(H, face, du, dw, S, out) {
   const fr = S.doorFrame || S.frameColor;
   FF.box(M.plain, fr, dw + 0.14, 0.07, 0.09, du, porchTop + dh + 0.035, 0.045);
   for (const s of [-1, 1]) FF.box(M.plain, fr, 0.07, dh, 0.09, du + s * (dw / 2 + 0.035), porchTop + dh / 2, 0.045);
-  FF.box(M.atlas, '#ffffff', dw, dh, 0.03, du, porchTop + dh / 2, 0.02, { uv: { rect: A.rects[style], white: A.white } });
+  FF.box(M.atlas, '#ffffff', dw, dh, 0.03, du, porchTop + dh / 2, 0.02,
+    { uv: { rect: A.rects[style], white: A.white }, contact: [1, 0.96, 0.71] });
+  if (lod && H.ctx.services.homeFittings) doorJoinery(FF.sub(du, porchTop, 0), M.plain, style, dw, dh, fr);
   out.doorWorld = FF.w(du, porchTop, 0.6);
   // side light (袖) for single doors
   if (style !== 'door_slide' && r() < 0.5 && lod >= 1) {
@@ -276,20 +402,46 @@ function buildEntrance(H, face, du, dw, S, out) {
   // canopy (玄関庇)
   const cT = S.door.canopy || 'slab';
   const cy = porchTop + dh + 0.3;
+  const detail = lod && H.ctx.services.homeFittings;
+  let soffit = cy - (cT === 'posts' ? 0.06 : 0.08);
   if (cT === 'slab') {
     FF.box(M.plain, S.canopyColor, pw + 0.1, 0.12, pd + 0.1, du, cy, (pd + 0.1) / 2);
     FF.box(M.plain, S.soffitColor, pw, 0.02, pd, du, cy - 0.07, pd / 2);
   } else if (cT === 'roof') {
-    buildPent(H, FF, du - pw / 2 - 0.15, du + pw / 2 + 0.15, cy + 0.1, pd + 0.15, 0.45, S.roof, S, false);
+    // Hold the eave above the lintel. Applying a large fixed pitch to a
+    // deep porch used to put its level soffit through the door and lamp.
+    const depth = pd + 0.15, rise = 0.26;
+    soffit = cy - 0.12;
+    buildPent(H, FF, du - pw / 2 - 0.15, du + pw / 2 + 0.15,
+      soffit + 0.11 + rise, depth, rise / depth, S.roof, S, false, { porch: true });
   } else if (cT === 'posts') {
     FF.box(M.plain, S.canopyColor, pw + 0.3, 0.12, pd + 0.2, du, cy, (pd + 0.2) / 2);
-    for (const s of [-1, 1]) FF.boxB(M.plain, S.trim, 0.1, cy - porchTop, 0.1, du + s * (pw / 2 + 0.05), porchTop, pd + 0.05);
+    for (const s of [-1, 1]) {
+      const x = du + s * (pw / 2 + 0.05);
+      FF.boxB(M.plain, S.trim, 0.1, cy - porchTop, 0.1, x, porchTop, pd + 0.05);
+      FF.boxB(M.plain, '#868584', 0.135, porchTop - gFront + 0.15, 0.135, x, gFront - 0.12, pd + 0.05, { skip: 'd' });
+    }
+  }
+  if (detail && cT !== 'none') {
+    const frame = cT === 'slab' ? '#5a6571' : S.trim;
+    const edge = pd + (cT === 'slab' ? 0.1 : cT === 'roof' ? 0.15 : 0.2);
+    const width = pw + (cT === 'slab' ? 0.1 : 0.3);
+    FF.box(M.plain, frame, width, 0.039, 0.052, du, soffit + 0.032, edge + 0.008, { skip: 'b' });
+    for (const s of [-1, 1]) {
+      const x = du + s * (pw / 2 + (cT === 'posts' ? 0.05 : -0.065));
+      FF.box(M.plain, frame, 0.079, 0.071, edge - 0.04, x, soffit - 0.031, (edge - 0.04) / 2,
+        { skip: 'bt', contact: [2, 0.41, 0.9] });
+      if (cT === 'posts') continue;
+      FF.box(M.plain, frame, 0.092, 0.43, 0.067, x, soffit - 0.262, 0.032, { skip: 'bt' });
+      FF.beam(M.plain, frame, [x, soffit - 0.414, 0.043], [x, soffit - 0.043, edge * 0.57],
+        0.059, 0.061, { skip: 'bf', contact: [2, 0.52, 0.94] });
+    }
   }
   // door lamp (warm)
   const ls = (du > 0 ? -1 : 1);
   const lx = du + ls * (dw / 2 + 0.32);
   // 風鈴 hung under the entrance canopy on some houses (away from the lamp)
-  if (lod >= 2 && cT !== 'none' && r() < 0.3) H.laundry.chime(FF, du - ls * (pw / 2 - 0.2), cT === 'roof' ? cy - 0.22 : cy - 0.1, 0.4);
+  if (lod >= 2 && cT !== 'none' && r() < 0.3) H.laundry.chime(FF, du - ls * (pw / 2 - 0.2), soffit - 0.118, 0.4);
   FF.box(M.plain, '#4b4d52', 0.14, 0.24, 0.12, lx, porchTop + 1.95, 0.08);
   FF.box(M.lamp, null, 0.1, 0.16, 0.02, lx, porchTop + 1.95, 0.145, { shadow: false });
   (H.ctx.services.doorLamps ||= []).push({ lamp: FF.w(lx, porchTop + 1.95, 0).toArray(), floor: FF.w(lx, porchTop, 0).y, normal: [Math.sin(FF.ry), 0, Math.cos(FF.ry)], slabDepth: pd, slabSide: [du - pw / 2 - lx, du + pw / 2 - lx], tangent: [Math.cos(FF.ry), 0, -Math.sin(FF.ry)] }); // door lamp on the wall face (station-root space), porch deck below (slabSide = deck ends along the wall relative to the lamp, along `tangent` = frame +x); read by src/door-glow.js
@@ -317,10 +469,13 @@ function buildBalcony(H, face, b, S, out) {
   buildWindow(H, FF, b.u, yF + 0.05, Math.min(1.69, bw - 0.6), 1.9, 'big', { ...S, shutterStyle: S.shutterStyle === 'tobukuro' ? 'none' : S.shutterStyle }, r, lod, 'balc', 0);
   // slab
   FF.box(M.plain, S.balconySlab, bw, 0.18, bd, b.u, yF - 0.06, bd / 2);
-  FF.box(M.plain, S.soffitColor, bw - 0.06, 0.02, bd - 0.06, b.u, yF - 0.155, bd / 2);
+  FF.box(M.plain, S.soffitColor, bw - 0.06, 0.02, bd - 0.06, b.u, yF - 0.155, bd / 2, { contact: [2, 0.39, 0.94] });
   // railing
   const rh = 1.05;
   if (b.rail === 'panel') {
+    H.ctx.services.homeFittings?.balconies.push({
+      FF, u: b.u, y: yF, w: bw, d: bd, h: rh, futon: b.futon, dish: b.dish, wood: S.traditional,
+    });
     const wm = S.wall2 || S.wall;
     FF.boxB(M.plain, S.balconyPanel || wm.color, bw, rh, 0.08, b.u, yF + 0.03, bd - 0.04);
     for (const s of [-1, 1]) FF.boxB(M.plain, S.balconyPanel || wm.color, 0.08, rh, bd - 0.08, b.u + s * (bw / 2 - 0.04), yF + 0.03, (bd - 0.08) / 2);
@@ -400,19 +555,29 @@ function buildRoof(H, F, v, R, S, out, isMain) {
     H.gb.mesh(rm.top, col, sl.p, sl.n, sl.u, sl.i, RF.M(0, 0, 0));
   };
   const trimC = S.fasciaColor, soff = S.soffitColor, gut = S.gutterColor;
+  const collectEave = (x, z, ry, w) => {
+    if (lod >= 1 && o > 0.16) H.ctx.services.homeFittings?.eaves.push({
+      FF: RF.sub(x, yE - tv, z, ry), w, d: o, inset: og,
+      timber: S.traditional, gutter: S.gutters !== false, trim: trimC,
+    });
+  };
   const eaveLine = (x0, x1, z, dir) => { // fascia + soffit + gutter + eave tiles along x at depth z (dir ±1 outward)
     const L = x1 - x0, xm = (x0 + x1) / 2;
+    collectEave(xm, z, dir < 0 ? Math.PI : 0, L);
     RF.box(M.plain, trimC, L, 0.19, 0.04, xm, yE - tv - 0.05, z - dir * 0.02);
     const sz = (Math.abs(z) - D / 2) - 0.04;
-    RF.box(M.plain, soff, L - 0.04, 0.02, sz, xm, yE - tv - 0.12, dir * (D / 2 + sz / 2));
+    RF.box(M.plain, soff, L - 0.04, 0.02, sz, xm, yE - tv - 0.12, dir * (D / 2 + sz / 2),
+      { contact: dir > 0 ? [2, 0.43, 0.93] : [2, 0.93, 0.43] });
     if (rm.edge && lod >= 1) RF.box(rm.edge, col, L, 0.1, 0.07, xm, yE - 0.05, z - dir * 0.02, { uv: { world: 0.3, worldV: 0.1 } });
     if (S.gutters !== false) RF.box(M.plain, gut, L, 0.09, 0.11, xm, yE - tv - 0.06, z + dir * 0.06);
   };
   const eaveLineZ = (z0, z1, x, dir) => {
     const L = z1 - z0, zm = (z0 + z1) / 2;
+    collectEave(x, zm, dir * Math.PI / 2, L);
     RF.box(M.plain, trimC, 0.04, 0.19, L, x - dir * 0.02, yE - tv - 0.05, zm);
     const sx = (Math.abs(x) - W / 2) - 0.04;
-    RF.box(M.plain, soff, sx, 0.02, L - 0.04, dir * (W / 2 + sx / 2), yE - tv - 0.12, zm);
+    RF.box(M.plain, soff, sx, 0.02, L - 0.04, dir * (W / 2 + sx / 2), yE - tv - 0.12, zm,
+      { contact: dir > 0 ? [0, 0.43, 0.93] : [0, 0.93, 0.43] });
     if (rm.edge && lod >= 1) RF.box(rm.edge, col, 0.07, 0.1, L, x - dir * 0.02, yE - 0.05, zm, { uv: { world: 0.3, worldV: 0.1 } });
     if (S.gutters !== false) RF.box(M.plain, gut, 0.11, 0.09, L, x + dir * 0.06, yE - tv - 0.06, zm);
   };
@@ -518,9 +683,18 @@ export function buildPent(H, FF, u0, u1, y, d, p, R, S, gutter, o = {}) {
   const sl = slab(pts, tv, (q) => [q[0] / (1.2 * rm.topS), -(d - q[2]) * Math.sqrt(1 + p * p)]);
   H.gb.mesh(rm.top, R.color, sl.p, sl.n, sl.u, sl.i, FF.M(0, 0, 0));
   const L = u1 - u0, um = (u0 + u1) / 2;
-  FF.box(M.plain, S.fasciaColor, L, 0.17, 0.04, um, yLow - 0.02, d - 0.02);
+  FF.box(M.plain, S.fasciaColor, L, 0.17, 0.04, um, yLow - 0.02, d - (o.porch ? 0.014 : 0.02));
+  if (o.porch) {
+    // Close the wedge between the sloping roof and horizontal soffit.
+    for (const s of [-1, 1]) {
+      const x = um + s * (L / 2 - 0.03);
+      const cheek = poly([[x, yLow - 0.095, 0], [x, y + 0.005, 0],
+        [x, yLow + 0.005, d - 0.02], [x, yLow - 0.095, d - 0.02]], [s, 0, 0]);
+      FF.raw(M.plain, S.fasciaColor, cheek, 0, 0, 0);
+    }
+  }
   if (rm.edge) FF.box(rm.edge, R.color, L, 0.09, 0.07, um, yLow + tv - 0.04, d - 0.02, { uv: { world: 0.3, worldV: 0.09 } });
-  FF.box(M.plain, S.soffitColor, L - 0.06, 0.02, d - 0.06, um, yLow - 0.1, d / 2);
+  FF.box(M.plain, S.soffitColor, L - 0.06, 0.02, d - 0.06, um, yLow - 0.1, d / 2, { contact: [2, 0.43, 0.93] });
   if (gutter && S.gutters !== false) FF.box(M.plain, S.gutterColor, L, 0.08, 0.1, um, yLow - 0.05, d + 0.05);
   // flashing against the wall
   FF.box(M.plain, S.flashColor, L, 0.06, 0.05, um, y + tv + 0.02, 0.02);

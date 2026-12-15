@@ -12,7 +12,7 @@ import { buildFarTown } from './houses/far.js';
 import { buildHouse } from './houses/house.js';
 import { foliageMaterial } from './lib/foliage.js';
 
-export async function build(ctx) {
+export async function build(ctx, { farLots = ctx.L.FAR_TOWN } = {}) {
   const L = ctx.L;
   const tex = makeHouseTextures(ctx);
   const M = makeHouseMaterials(ctx, tex);
@@ -320,7 +320,7 @@ export async function build(ctx) {
 
   // ================================================================== far town
   gb.flush(root, 'houses');
-  const far = buildFarTown(H);
+  const far = buildFarTown({ ...H, L: { ...L, FAR_TOWN: farLots } });
 
   // ================================================================== laundry (dynamic, swaying)
   H.laundry.build();

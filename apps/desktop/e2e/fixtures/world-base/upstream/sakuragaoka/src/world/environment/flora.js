@@ -244,15 +244,17 @@ export function buildFlora(ctx, tx, env) {
   ctx.addStatic(shrubs);
 
   // --------------------------------------------------------------- build instanced meshes
-  const cardGeo = (n) => {
+  const cardGeo = (n, levels = [0, 1]) => {
     const pos = [], uv = [], nrm = [], idx = [];
     for (let q = 0; q < n; q++) {
-      const a = q / n * Math.PI; const c = Math.cos(a) * 0.5, s = Math.sin(a) * 0.5;
-      const b = pos.length / 3;
-      pos.push(-c, 0, -s, c, 0, s, c, 1, s, -c, 1, -s);
-      uv.push(0, 0, 1, 0, 1, 1, 0, 1);
-      for (let v = 0; v < 4; v++) nrm.push(0, 1, 0);
-      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      const a = q / n * Math.PI, c = Math.cos(a) * .5, s = Math.sin(a) * .5;
+      for (const h of levels) {
+        const b = pos.length / 3;
+        pos.push(-c, h, -s, c, h, s);
+        uv.push(0, h, 1, h);
+        nrm.push(0, 1, 0, 0, 1, 0);
+        if (h > 0) idx.push(b - 2, b - 1, b + 1, b - 2, b + 1, b);
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -265,9 +267,25 @@ export function buildFlora(ctx, tx, env) {
     const nr = g.attributes.normal; for (let i = 0; i < nr.count; i++) nr.setXYZ(i, 0, 1, 0);
     return g;
   };
+  // Fold the top half of each flowering stem away from its opposite
+  // neighbour. Keep the original root positions and the same instance batch.
+  const flowering = cardGeo(2, [0, .49, 1]);
+  const blossom = swayFoliage(ctx, tx.flowers, [.25, .5], 'flowers');
+  const sway = blossom.onBeforeCompile;
+  blossom.onBeforeCompile = function (shader, renderer) {
+    sway.call(this, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      if (aCell.y == 0.0 && (aCell.x == 0.0 || aCell.x == 0.5)) {
+        float lift = max(0.0, position.y - 0.49);
+        transformed.xz += position.zx * lift * vec2(-0.72, 0.61);
+        transformed.y -= lift * (0.25 + 0.24 * position.x - 0.16 * position.z);
+        transformed.xz *= 0.92;
+      }`);
+  };
+  blossom.customProgramCacheKey = () => 'paint|envsway2|cupped';
   const kinds = {
     tuft: { geo: cardGeo(3), mat: swayFoliage(ctx, tx.tufts, [0.25, 1], 'tufts'), cells: (c) => [c * 0.25, 0] },
-    flower: { geo: cardGeo(2), mat: swayFoliage(ctx, tx.flowers, [0.25, 0.5], 'flowers'), cells: (c) => [(c % 4) * 0.25, c < 4 ? 0.5 : 0] },
+    flower: { geo: flowering, mat: blossom, cells: (c) => [(c % 4) * 0.25, c < 4 ? 0.5 : 0] },
     mat: { geo: flatGeo(), mat: swayFoliage(ctx, tx.mats, [0.5, 0.5], 'mats', { alphaTest: 0.45 }), cells: (c) => [(c % 2) * 0.5, c < 2 ? 0.5 : 0], flat: true },
     reed: { geo: cardGeo(3), mat: swayFoliage(ctx, tx.reeds, [0.5, 1], 'reeds'), cells: (c) => [c * 0.5, 0] },
   };

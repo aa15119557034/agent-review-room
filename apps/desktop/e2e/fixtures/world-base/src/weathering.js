@@ -152,6 +152,9 @@ function addMask(geometry, [seed, tone], mesh, vehicleBoxes) {
     const area = ab.cross(ac).length() / 2, longest = Math.sqrt(Math.max(ac.lengthSq(), bc.lengthSq(), b.distanceToSquared(a)));
     const thin = longest > 1e-6 ? 2 * area / longest : 0;
     const w = ss(0.11, 0.18, thin) * ss(0.02, 0.08, area);
+    // Keep only positive maxima. The read below treats missing points as zero,
+    // even when a thin face shares a position with an unrelated broad face.
+    if (w <= 0) continue;
     for (const i of [i0, i1, i2]) { const k = keyOf(i); if (w > (weld.get(k) ?? -1)) weld.set(k, w); }
   }
   // Vehicles are never weathered. Their bodies are merged into the static batches (no node name survives), so
@@ -164,8 +167,12 @@ function addMask(geometry, [seed, tone], mesh, vehicleBoxes) {
   }
   const wp = new THREE.Vector3();
   for (let i = 0; i < count; i++) {
-    if (hits?.length) { wp.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld); if (hits.some(v => v.containsPoint(wp))) { mask[i * 3] = 0; mask[i * 3 + 1] = seed; mask[i * 3 + 2] = tone; continue; } }
-    mask[i * 3] = weld.get(keyOf(i)) ?? 0; mask[i * 3 + 1] = seed; mask[i * 3 + 2] = tone;
+    let weight = weld.size ? weld.get(keyOf(i)) ?? 0 : 0;
+    if (weight && hits?.length) {
+      wp.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      for (const v of hits) if (v.containsPoint(wp)) { weight = 0; break; }
+    }
+    mask[i * 3] = weight; mask[i * 3 + 1] = seed; mask[i * 3 + 2] = tone;
   }
   geometry.setAttribute('wxMask', new THREE.BufferAttribute(mask, 3));
   return true;

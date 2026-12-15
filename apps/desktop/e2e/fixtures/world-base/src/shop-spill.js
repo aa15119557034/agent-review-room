@@ -67,29 +67,52 @@ export function groundSpillFronts(fronts, roots, p, offset = new THREE.Vector3()
     meshes.push(o);
   }); }
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), nn = new THREE.Vector3();
-  /** Up-facing triangles (projected to xz, with their plane) near one front, in parent space. */
-  const trianglesNear = (f, depth) => {
-    const reach = f.width / 2 + depth + 1.5, x0 = f.center[0] - reach, x1 = f.center[0] + reach, z0 = f.center[2] - reach, z1 = f.center[2] + reach;
-    const y0 = f.center[1] - 2, y1 = f.center[1] + 1.2, out = [];
-    for (const o of meshes) {
-      const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
-      const bb = new THREE.Box3().copy(g.boundingBox).applyMatrix4(o.matrixWorld);
-      if (bb.max.x - offset.x < x0 || bb.min.x - offset.x > x1 || bb.max.z - offset.z < z0 || bb.min.z - offset.z > z1 || bb.max.y - offset.y < y0 || bb.min.y - offset.y > y1) continue;
-      const pos = g.attributes.position, idx = g.index, count = idx ? idx.count : pos.count, mw = o.matrixWorld;
-      for (let i = 0; i < count; i += 3) {
-        const ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2;
-        a.fromBufferAttribute(pos, ia).applyMatrix4(mw).sub(offset); b.fromBufferAttribute(pos, ib).applyMatrix4(mw).sub(offset); c.fromBufferAttribute(pos, ic).applyMatrix4(mw).sub(offset);
-        if (Math.max(a.x, b.x, c.x) < x0 || Math.min(a.x, b.x, c.x) > x1 || Math.max(a.z, b.z, c.z) < z0 || Math.min(a.z, b.z, c.z) > z1) continue;
-        if (Math.min(a.y, b.y, c.y) > y1 || Math.max(a.y, b.y, c.y) < y0) continue;
-        nn.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a));
-        if (nn.y <= 0.8 * nn.length() || nn.y < 1e-9) continue;       // up-facing only (winding-independent for the common +y case)
-        out.push([a.x, a.z, a.y, b.x, b.z, b.y, c.x, c.z, c.y]);
+  // Transform each mesh's triangles once. A batched mesh can span several
+  // storefronts, so keep the original mesh/triangle order in every bucket.
+  const patches = fronts.map(f => {
+    const depth = f.depth ?? p.depth, reach = f.width / 2 + depth + 1.5;
+    const [x, y, z] = f.center;
+    const stride = Math.floor(2 * reach) + 1; // one-metre XZ buckets
+    return { f, depth, x0: x - reach, x1: x + reach, y0: y - 2, y1: y + 1.2, z0: z - reach, z1: z + reach,
+      stride, bins: new Array(stride * stride) };
+  });
+  const bin = (v, start, stride) => Math.max(0, Math.min(stride - 1, Math.floor(v - start)));
+  const bb = new THREE.Box3();
+  for (const o of meshes) {
+    const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
+    bb.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
+    bb.min.sub(offset); bb.max.sub(offset);
+    const near = patches.filter(q => bb.max.x >= q.x0 && bb.min.x <= q.x1 && bb.max.z >= q.z0 && bb.min.z <= q.z1 &&
+      bb.max.y >= q.y0 && bb.min.y <= q.y1);
+    if (!near.length) continue;
+    const pos = g.attributes.position, idx = g.index, count = idx ? idx.count : pos.count, mw = o.matrixWorld;
+    for (let i = 0; i < count; i += 3) {
+      const ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(pos, ia).applyMatrix4(mw).sub(offset); b.fromBufferAttribute(pos, ib).applyMatrix4(mw).sub(offset); c.fromBufferAttribute(pos, ic).applyMatrix4(mw).sub(offset);
+      nn.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a));
+      if (nn.y < 1e-9 || nn.y <= 0.8 * nn.length()) continue;
+      const minX = Math.min(a.x, b.x, c.x), maxX = Math.max(a.x, b.x, c.x);
+      const minZ = Math.min(a.z, b.z, c.z), maxZ = Math.max(a.z, b.z, c.z);
+      const minY = Math.min(a.y, b.y, c.y), maxY = Math.max(a.y, b.y, c.y);
+      let tri;
+      for (const q of near) {
+        if (maxX < q.x0 || minX > q.x1 || maxZ < q.z0 || minZ > q.z1 || minY > q.y1 || maxY < q.y0) continue;
+        tri ??= [a.x, a.z, a.y, b.x, b.z, b.y, c.x, c.z, c.y];
+        // The hit test accepts two barycentric weights as low as -1e-4.
+        // Include that fringe on either side of a cell boundary.
+        const padX = (maxX - minX) * 2e-4 + 1e-6, padZ = (maxZ - minZ) * 2e-4 + 1e-6;
+        const left = bin(minX - padX, q.x0, q.stride), right = bin(maxX + padX, q.x0, q.stride);
+        const top = bin(minZ - padZ, q.z0, q.stride), bottom = bin(maxZ + padZ, q.z0, q.stride);
+        for (let z = top; z <= bottom; z++) for (let x = left; x <= right; x++) {
+          (q.bins[z * q.stride + x] ??= []).push(tri);
+        }
       }
     }
-    return out;
-  };
-  let tris = [];
-  const hit = (x, y, z) => {
+  }
+  const hit = (patch, x, y, z) => {
+    const { bins, stride, x0, z0 } = patch;
+    const tris = bins[bin(z, z0, stride) * stride + bin(x, x0, stride)];
+    if (!tris) return null;
     let best = null;
     for (const T of tris) {
       const d = (T[3] - T[0]) * (T[7] - T[1]) - (T[6] - T[0]) * (T[4] - T[1]); if (Math.abs(d) < 1e-9) continue;
@@ -101,9 +124,8 @@ export function groundSpillFronts(fronts, roots, p, offset = new THREE.Vector3()
     return best;
   };
   const out = [], cell = p.cell ?? 0.25, lift = 0.020, maxStep = p.maxStep ?? 0.03;
-  for (const f of fronts) {
-    const depth = f.depth ?? p.depth;
-    tris = trianglesNear(f, depth);
+  for (const patch of patches) {
+    const { f, depth } = patch;
     n.fromArray(f.normal); t.set(-n.z, 0, n.x);
     // One regular grid per front (cell m spacing), vertices shared between neighbouring cells so the patch is seamless. Every vertex takes
     // the paving height under it (+ lift). A triangle is kept only if its centroid's paving height matches the triangle's own plane within
@@ -113,7 +135,7 @@ export function groundSpillFronts(fronts, roots, p, offset = new THREE.Vector3()
     const nx = cols + 1, ny = rows + 1, pos = new Float32Array(nx * ny * 3), span = new Float32Array(nx * ny * 2), vv = new Float32Array(nx * ny);
     const ok = new Uint8Array(nx * ny), x0 = f.center[0] - t.x * f.width / 2, z0 = f.center[2] - t.z * f.width / 2;
     for (let j = 0; j < nx; j++) for (let i = 0; i < ny; i++) {
-      const k = j * ny + i, d = i * rd, x = x0 + t.x * j * cw + n.x * d, z = z0 + t.z * j * cw + n.z * d, y = hit(x, f.center[1] + p.rayLift, z);
+      const k = j * ny + i, d = i * rd, x = x0 + t.x * j * cw + n.x * d, z = z0 + t.z * j * cw + n.z * d, y = hit(patch, x, f.center[1] + p.rayLift, z);
       if (y != null) { ok[k] = 1; pos.set([x, y + lift, z], k * 3); }
       span.set([j * cw, f.width], k * 2); vv[k] = i / rows;
     }
@@ -122,7 +144,7 @@ export function groundSpillFronts(fronts, roots, p, offset = new THREE.Vector3()
       if (!ok[A] || !ok[B] || !ok[C]) return;
       const ya = pos[A * 3 + 1], yb = pos[B * 3 + 1], yc = pos[C * 3 + 1];
       const cxm = (pos[A * 3] + pos[B * 3] + pos[C * 3]) / 3, czm = (pos[A * 3 + 2] + pos[B * 3 + 2] + pos[C * 3 + 2]) / 3;
-      const g = hit(cxm, f.center[1] + p.rayLift, czm);
+      const g = hit(patch, cxm, f.center[1] + p.rayLift, czm);
       if (g == null || Math.abs((ya + yb + yc) / 3 - lift - g) > maxStep) return;
       idx.push(A, B, C);
     };

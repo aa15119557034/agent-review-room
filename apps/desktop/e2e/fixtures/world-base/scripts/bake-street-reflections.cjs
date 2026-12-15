@@ -14,15 +14,40 @@ const head = () => cp.execFileSync('git', ['rev-parse', 'HEAD'], {
     windowsHide: true
 }).trim();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The debugger reports cancellations during FileLoader's nested stream reads.
+// In the offline bake consume and verify the entire HTTP body before passing
+// those same bytes to FileLoader. Leave CDP error handling intact.
+function measureModelResponses() {
+    const fetch = window.fetch.bind(window);
+    const models = [];
+    window.fetch = async (...args) => {
+        const response = await fetch(...args);
+        if (!/\.(glb|gltf|bin)$/.test(new URL(response.url).pathname)) return response;
+        const bytes = await response.arrayBuffer();
+        const length = Number(response.headers.get('Content-Length'));
+        if (response.status !== 200 || !length || bytes.byteLength !== length)
+            throw Error('Incomplete model response ' + response.url);
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        models.push({ url: response.url, length, sha256: Array.from(digest, n => n.toString(16).padStart(2, '0')).join('') });
+        return new Response(bytes, { headers: response.headers });
+    };
+    window.finishModelRequests = () => {
+        window.fetch = fetch;
+        return models;
+    };
+}
 function launch() {
     const args = Object.fromEntries(process.argv.slice(2).map(arg => {
-        const m = /^--(electron|output)=(.+)$/.exec(arg);
+        const m = /^--(electron|output|time)=(.+)$/.exec(arg);
         if (!m)
-            throw Error('Usage: node scripts/bake-street-reflections.cjs --electron=<existing executable> --output=<new directory>');
+            throw Error('Usage: node scripts/bake-street-reflections.cjs --electron=<existing executable> --output=<new directory> [--time=evening|afternoon]');
         return [m[1], m[2]];
     }));
     if (!args.electron || !args.output)
         throw Error('Both --electron and --output are required');
+    const time = args.time ?? 'evening';
+    if (!['evening', 'afternoon'].includes(time))
+        throw Error('Expected evening or afternoon for the two street reflection sets');
     const output = path.resolve(args.output);
     if (fs.existsSync(output))
         throw Error('Output exists; preserve the earlier bake');
@@ -32,6 +57,7 @@ function launch() {
         throw Error('Expected all nine pinned prop assets');
     const config = {
         fixture,
+        time,
         output,
         head: head(),
         startedAt: new Date().toISOString(),
@@ -416,7 +442,7 @@ async function host() {
                     width: 1440,
                     height: 900,
                     useContentSize: true,
-                    show: true,
+                    show: false,
                     title: 'Offline street reflection bake',
                     webPreferences: {
                         sandbox: true,
@@ -461,9 +487,10 @@ async function host() {
                 await cdp('Page.enable');
                 await cdp('Runtime.enable');
                 await cdp('Network.enable');
+                await cdp('Page.addScriptToEvaluateOnNewDocument', { source: '(' + measureModelResponses.toString() + ')()' });
                 await cdp('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installGate.toString() + ')()' });
                 stage('loading');
-                await win.loadURL('http://127.0.0.1:' + server.address().port + '/');
+                await win.loadURL('http://127.0.0.1:' + server.address().port + '/?time=' + config.time);
                 const evaluate = x => win.webContents.executeJavaScript(x, true);
                 while (!await evaluate('window.worldBase?.ready===true')) {
                     const errors = await evaluate('window.worldBase?.errors||[]');
@@ -471,6 +498,8 @@ async function host() {
                         throw Error(errors.join('\n'));
                     await pause(100);
                 }
+                report.models = await evaluate('window.finishModelRequests()');
+                if (!report.models.length) throw Error('No models loaded');
                 report.readyClock = await evaluate('({timeOrigin:performance.timeOrigin,now:performance.now()})');
                 stage('preparing');
                 report.preparation = await evaluate('(' + prepareBake.toString() + ')()');

@@ -259,7 +259,14 @@ export class Town {
     for (const c of this.chunks) {
       const d = c.box.distanceToPoint(p);
       const level = d < NEAR ? 2 : d < MID ? 1 : 0;
-      if (level !== c.level) { c.level = level; c.mesh.geometry.setDrawRange(0, c.index[level]); }
+      if (level !== c.level) {
+        c.level = level;
+        const count = c.index[level];
+        // Three selects the shader before it checks the draw range. Exclude
+        // empty LODs from the render list, including the split harbour cart.
+        c.mesh.visible = count > 0;
+        c.mesh.geometry.setDrawRange(0, count);
+      }
     }
     // boats ride the harbour's swell and tug at their moorings
     for (const f of this.floaters) {

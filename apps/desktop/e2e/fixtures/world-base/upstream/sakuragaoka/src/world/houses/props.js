@@ -450,4 +450,4 @@ export function makeProps(H) {
   return P;
 }
 
-export { blobRaw, leafRaw };
+export { blobRaw, leafRaw, dotRaw };

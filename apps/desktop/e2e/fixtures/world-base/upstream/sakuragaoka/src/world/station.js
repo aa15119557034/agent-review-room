@@ -135,7 +135,7 @@ function bakeColors(ctx, root) {
     const key = JSON.stringify(sig);
     let tm = targets.get(key);
     if (!tm) targets.set(key, (tm = ctx.mat.toon('#ffffff', sig)));
-    const g = o.geometry.clone();
+    const g = new THREE.BufferGeometry().copy(o.geometry);
     const n = g.attributes.position.count, a = new Float32Array(n * 3);
     for (let v = 0; v < n; v++) { a[v * 3] = m.color.r; a[v * 3 + 1] = m.color.g; a[v * 3 + 2] = m.color.b; }
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));

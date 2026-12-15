@@ -131,22 +131,80 @@ function fingerprint(targets) {
   return `${targets.length}:${tris}:${sx.toFixed(1)}:${sz.toFixed(1)}`;
 }
 
+// One facade batch can span an entire block. Split large, rigid triangle lists
+// into ordered ranges once per bake. The narrow phase stays with Three, in its
+// original triangle order, so coincident panes and walls keep their tie order.
+function decalRanges(mesh) {
+  const g = mesh.geometry, p = g.attributes.position, index = g.index;
+  const end = Math.min(index?.count ?? p.count, g.drawRange.start + g.drawRange.count);
+  const start = g.drawRange.start, stride = 128 * 3;
+  if (mesh.type !== 'Mesh' || Array.isArray(mesh.material) || mesh.morphTargetInfluences?.length ||
+      start % 3 || end % 3 || end - start < 4 * stride) return null;
+  const point = new THREE.Vector3();
+  function range(a, b) {
+    if (b - a > stride) {
+      const mid = a + 3 * Math.floor((b - a) / 6);
+      const left = range(a, mid), right = range(mid, b);
+      return { box: left.box.clone().union(right.box), left, right };
+    }
+    const box = new THREE.Box3();
+    for (let i = a; i < b; ++i) box.expandByPoint(point.fromBufferAttribute(p, index ? index.getX(i) : i));
+    box.applyMatrix4(mesh.matrixWorld).expandByScalar(1e-6);
+    return { box, start: a, count: b - a };
+  }
+  return range(start, end);
+}
+
+// Reuse the ordered triangle ranges across all rays in a single static scene pass.
+export function makeWallRay() {
+  const ray = new THREE.Raycaster();
+  const segBox = new THREE.Box3(), end = new THREE.Vector3();
+  const ranges = new Map();
+  const inReach = box => box.intersectsBox(segBox) && ray.ray.intersectsBox(box);
+  function cast(mesh, node, hits) {
+    if (!inReach(node.box)) return;
+    if (node.left) {
+      cast(mesh, node.left, hits);
+      cast(mesh, node.right, hits);
+    } else {
+      mesh.geometry.setDrawRange(node.start, node.count);
+      ray.intersectObject(mesh, false, hits);
+    }
+  }
+  return (targets, origin, dir, far) => {
+    ray.far = far; ray.set(origin, dir);
+    // Only meshes whose box meets the ray's reach can be hit: a handful instead of the whole scene.
+    end.copy(origin).addScaledVector(dir, far); segBox.setFromPoints([origin, end]).expandByScalar(0.05);
+    const hits = [];
+    for (const { mesh, box } of targets) {
+      if (!inReach(box)) continue;
+      if (!ranges.has(mesh)) ranges.set(mesh, decalRanges(mesh));
+      const node = ranges.get(mesh);
+      if (!node) {
+        ray.intersectObject(mesh, false, hits);
+        continue;
+      }
+      const { start, count } = mesh.geometry.drawRange;
+      try { cast(mesh, node, hits); }
+      finally { mesh.geometry.setDrawRange(start, count); }
+    }
+    return hits[0];
+  };
+}
+
 export function planWeatheringDecals({ station, wallMaterials, vehicleBoxes = [], roots, explicit = [] }) {
   const o = station.root.position, r = rng(2203), cells = cellTable();
   for (const root of roots) root.updateMatrixWorld(true);
   const targets = collectTargets(roots);
-  const boxes = targets.map(m => { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); return m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld); });
-  const ray = new THREE.Raycaster(); ray.far = 16;
+  const walls = targets.map(mesh => {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    return { mesh, box: mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld) };
+  });
+  const firstHit = makeWallRay();
   const stats = { rejected: 0, rays: 0, explicitAdjusted: [], explicitFailed: [] };
-  const segBox = new THREE.Box3(), end = new THREE.Vector3();
   const hitAt = (origin, dir, far = 16) => {
     stats.rays++;
-    ray.far = far; ray.set(origin, dir);
-    // Only meshes whose box meets the ray's reach can be hit: a handful instead of the whole scene.
-    end.copy(origin).addScaledVector(dir, far); segBox.setFromPoints([origin, end]).expandByScalar(0.05);
-    const near = [];
-    for (let i = 0; i < targets.length; i++) if (boxes[i].intersectsBox(segBox) && ray.ray.intersectsBox(boxes[i])) near.push(targets[i]);
-    const hit = ray.intersectObjects(near, false)[0];
+    const hit = firstHit(walls, origin, dir, far);
     // Batched vehicle panels can share a material with walls. The first hit still occludes the wall behind it.
     if (!hit || !hit.face || vehicleBoxes.some(box => box.containsPoint(hit.point))) return null;
     const mats = [].concat(hit.object.material);

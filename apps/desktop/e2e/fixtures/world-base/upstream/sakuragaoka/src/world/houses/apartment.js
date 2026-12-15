@@ -1,6 +1,6 @@
 // 2-storey wooden apartment (アパート「コーポ桜ヶ丘」): 4 units per floor, rear external corridor with
 // steel stairs (walkable), front balconies with partitions + laundry, bike shelter, mailbox bank.
-import { WALLS, buildWindow } from './house.js';
+import { WALLS, buildWallFace, buildWindow } from './house.js';
 
 /** F: lot frame at the frontage centre (+z toward the lane). Lot local x in [-w/2, w/2], z in [-depth, 0]. */
 export function buildApartment(H, F, w, depth, r) {
@@ -20,7 +20,9 @@ export function buildApartment(H, F, w, depth, r) {
   const S = { rng: r, floorY: fy, fh: FH, groundMin: gmin, lod: 2, frameColor: '#8e949b', sillColor: '#8e949b', grilleColor: '#8e949b', shutterColor: '#b9bcbf', shutterStyle: 'none', trim, interiors: null, roof: { mat: 'metal', color: '#6d7680' }, wall: { kind: 'siding', color: wallC } };
   // foundation + walls
   F.boxB(M.concrete, '#bdbcb5', bw - 0.04, fy - gmin + 0.14, bd - 0.04, bcx, gmin - 0.14, bcz, { uv: { world: 2 } });
-  F.boxB(M.siding, wallC, bw, 2 * FH + 0.02, bd, bcx, fy - 0.02, bcz, { uv: { world: 1.2 } });
+  const detailed = !!H.ctx.services.homeFittings;
+  F.boxB(M.siding, wallC, bw, 2 * FH + 0.02, bd, bcx, fy - 0.02, bcz,
+    { uv: { world: 1.2 }, skip: detailed ? 'f' : '' });
   F.boxB(M.plain, trim, bw + 0.05, 0.16, bd + 0.05, bcx, fy + FH - 0.08, bcz);
   H.col(F, bcx, bcz, bw + 0.05, bd + 0.05, 0, gmin - 1, top + 2);
   // low-pitch metal gable roof (ridge along x)
@@ -33,8 +35,13 @@ export function buildApartment(H, F, w, depth, r) {
     const sl = slabF(pts, tv, (q) => [q[0] / 1.08, -(hz - s * q[2]) * 1.02]);
     H.gb.mesh(M.metal, '#6d7680', sl.p, sl.n, sl.u, sl.i, RF.M(0, 0, 0));
     RF.box(M.plain, '#e9e6df', 2 * hx, 0.2, 0.04, 0, yE - tv - 0.05, s * (hz - 0.02));
-    RF.box(M.plain, '#e9e6df', 2 * hx - 0.04, 0.02, o - 0.04, 0, yE - tv - 0.12, s * (bd / 2 + o / 2));
+    RF.box(M.plain, '#e9e6df', 2 * hx - 0.04, 0.02, o - 0.04, 0, yE - tv - 0.12, s * (bd / 2 + o / 2),
+      { contact: s > 0 ? [2, 0.43, 0.93] : [2, 0.93, 0.43] });
     RF.box(M.plain, '#8e949b', 2 * hx, 0.09, 0.1, 0, yE - tv - 0.06, s * (hz + 0.05));
+    H.ctx.services.homeFittings?.eaves.push({
+      FF: RF.sub(0, yE - tv, s * hz, s < 0 ? Math.PI : 0), w: 2 * hx, d: o,
+      inset: 0.35, gutter: true, trim: '#bec4c7',
+    });
   }
   for (const sx of [-1, 1]) {
     const pg = H.poly([[sx * bw / 2, top - 0.01, bd / 2], [sx * bw / 2, top - 0.01, -bd / 2], [sx * bw / 2, top + bd / 2 * p, 0]], [sx, 0, 0], (q) => [q[2] / 1.2, q[1] / 1.2]);
@@ -50,6 +57,7 @@ export function buildApartment(H, F, w, depth, r) {
   // units
   const n = 4, uw = bw / n;
   const FR = F.sub(bcx, 0, bz1, 0);          // front face frame (+z to the lane)
+  if (detailed) FR.apertures = [];
   const BK = F.sub(bcx, 0, bz0, Math.PI);    // back face frame (+z to the corridor / north)
   for (let fl = 0; fl < 2; fl++) {
     const y0 = fy + fl * FH;
@@ -57,7 +65,7 @@ export function buildApartment(H, F, w, depth, r) {
       const uc = -bw / 2 + uw * (i + 0.5);
       const room = String((fl + 1) * 100 + i + 1);
       // front: balcony door (big window) + small window
-      buildWindow(H, FR, uc - 0.35, y0 + 0.08, 1.69, 1.9, 'big', { ...S, shutterStyle: 'none' }, r, 2, 'balc', 0);
+      buildWindow(H, FR, uc - 0.35, y0 + 0.08, 1.69, 1.9, 'big', { ...S, shutterStyle: 'none', apartmentFloor: fl, bay: i }, r, 2, 'balc', 0);
       // back (corridor side, u mirrored): steel door, frosted kitchen window with grille, meter box, lamp
       const ub = -uc;
       BK.box(M.plain, '#8e949b', 0.98, 2.06, 0.06, ub + 0.55, y0 + 1.03, 0.03);
@@ -70,7 +78,7 @@ export function buildApartment(H, F, w, depth, r) {
       // front 1F: tiny private garden; 2F: balcony
       if (fl === 1) {
         const BF = FR;
-        BF.box(M.plain, '#dcd6c8', uw, 0.16, 0.95, uc, y0 - 0.06, 0.475);
+        BF.box(M.plain, '#dcd6c8', uw, 0.16, 0.95, uc, y0 - 0.06, 0.475, { contact: [2, 0.39, 1] });
         BF.boxB(M.plain, '#d8d2c4', uw, 1.0, 0.07, uc, y0 + 0.03, 0.915);
         BF.box(M.plain, trim, uw, 0.05, 0.1, uc, y0 + 1.06, 0.915);
         if (i < n - 1) BF.boxB(M.plain, '#cfd6da', 0.04, 1.8, 0.9, uc + uw / 2, y0 + 0.03, 0.45); // partition 隔て板
@@ -80,8 +88,13 @@ export function buildApartment(H, F, w, depth, r) {
         for (const s of [-1, 1]) BF.box(M.plain, '#c9ccd1', 0.03, 0.03, 0.6, uc + s * (uw / 2 - 0.25), py + 0.02, 0.3);
         if (r() < 0.75) H.laundry.line(BF, uc - uw / 2 + 0.3, uc + uw / 2 - 0.3, py, 0.55, r, 'apartment');
         if (r() < 0.8) P.acUnit(BF, uc + uw / 2 - 0.55, y0 + 0.03, 0.3, 0);
-        if (r() < 0.3) P.futon(BF, uc - 0.3, y0 + 1.08, 0.915, r);
-        if (r() < 0.4) P.dish(BF, uc - uw / 2 + 0.3, y0 + 0.85, 1.0, 0);
+        const futon = r() < 0.3;
+        if (futon) P.futon(BF, uc - 0.3, y0 + 1.08, 0.915, r);
+        const dish = r() < 0.4;
+        if (dish) P.dish(BF, uc - uw / 2 + 0.3, y0 + 0.85, 1.0, 0);
+        H.ctx.services.homeFittings?.balconies.push({
+          FF: BF, u: uc, y: y0, w: uw, d: 0.95, h: 1, futon, dish, apartment: true, bay: i,
+        });
       } else {
         // 1F garden fence + AC on the ground
         FR.boxB(M.plain, '#8e949b', 0.04, 0.8, 0.04, uc + uw / 2 - 0.05, gy(bcx + uc + uw / 2, bz1 + 1.2), 1.2);
@@ -90,6 +103,7 @@ export function buildApartment(H, F, w, depth, r) {
       }
     }
   }
+  if (detailed) buildWallFace(FR, M.siding, wallC, 1.2, bw, fy - 0.02, 2 * FH + 0.02);
   // 1F front fence line
   H.slopedWall(F, bx0, bx1, bz1 + 1.3, 0.75, 0.05, M.plain, '#8e949b', 0, 0, 0.1);
   // ---------------------------------------------------------------- corridor + stairs (rear)

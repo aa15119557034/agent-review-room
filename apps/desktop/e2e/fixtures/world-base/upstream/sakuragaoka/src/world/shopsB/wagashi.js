@@ -164,6 +164,7 @@ export function buildWagashi(ctx, K, lot) {
   }
   K.wall(g, mPlasterSide, { axis: 'x', a0: X0 + WT, a1: X1 - WT, y0: FL - 0.02, y1: YE, c: ZB + WT / 2, t: WT, holes: [{ a0: 1.6, a1: 2.5, y0: FL, y1: FL + 1.9 }, { a0: -2.6, a1: -1.4, y0: FL + 1.0, y1: FL + 1.8 }, { a0: -1.2, a1: 0.2, y0: Y1 + 0.7, y1: Y1 + 1.7 }], tile: 2.5 });
   B(0.9, 1.9, 0.05, K.mt('#7d6250', T.vboards), [2.05, FL + 0.95, ZB - 0.02]);                       // back door
+  (ctx.services.deliveryDoors ??= []).push({ lot, x: 2.05, z: ZB, floor: FL });
   K.window(g, { x: -2.0, y0: FL + 1.0, z: ZB - 0.03, w: 1.2, h: 0.8, frame: K.m(C.aluDark), glass: mFrost, panes: 2, rotY: Math.PI });
   K.window(g, { x: -0.5, y0: Y1 + 0.7, z: ZB - 0.03, w: 1.4, h: 1.0, frame: K.m(C.aluDark), glass: mGlass, panes: 2, rotY: Math.PI, behind: K.curtain('#e9d9c9') });
   S.box(X0, ZB, X1, ZI, FL - 0.1, YE);                        // back rooms are solid
