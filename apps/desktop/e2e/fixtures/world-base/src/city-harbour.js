@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addCairnwickFacades } from './cairnwick-facades.js';
 import { GB, Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
 
 // Surveyed unobstructed plaster returns in the pinned Larkhaven meshes.
@@ -63,6 +64,11 @@ export function addHarbourFacades(town) {
   }
   // Feed the town's timber texture and lighting with the same packed attributes
   // as its Blender chunks. This mesh is already world-space and never rotates.
+  mountFacade(town, port, gb, 'port-shutters', 3);
+  addCairnwickFacades(town, mountFacade);
+}
+
+function mountFacade(town, district, gb, name, layer) {
   const [{ p, c, n, u, i }] = gb.bins.values();
   const count = p.length / 3, tint = new Uint8Array(count * 4);
   for (let k = 0; k < count; k++) {
@@ -74,13 +80,13 @@ export function addHarbourFacades(town) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
   g.setAttribute('aUv', new THREE.Float32BufferAttribute(u, 2));
   g.setAttribute('aCol', new THREE.BufferAttribute(tint, 4, true));
-  g.setAttribute('aMw', new THREE.Uint8BufferAttribute(new Uint8Array(count).fill(3), 1));
+  g.setAttribute('aMw', new THREE.Uint8BufferAttribute(new Uint8Array(count).fill(layer), 1));
   g.setAttribute('aAo', new THREE.Float32BufferAttribute(new Float32Array(count).fill(0.88), 1));
   g.setIndex(i);
   const mesh = new THREE.Mesh(g, town.material);
-  mesh.name = 'port-shutters';
+  mesh.name = name;
   mesh.renderOrder = 290;
-  port.group.add(mesh);
-  port.casters.push(mesh);
+  district.group.add(mesh);
+  district.casters.push(mesh);
   town.tris += gb.tris;
 }

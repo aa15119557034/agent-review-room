@@ -174,14 +174,33 @@ void main(){
   float tufts = smoothstep(0.37, 0.61, 0.39 * bed.b + 0.39 * wear.b + 0.22 * chip.g);
   vec3 leaf = mix(vec3(0.066, 0.117, 0.045), vec3(0.26, 0.352, 0.067), tufts);
   leaf *= 0.58 + 0.42 * exposure;
-  vec3 stone = vRock * (0.48 + 0.69 * wear.r);
+  // Sloping sediment bands and chipped facets. Project both through the
+  // actual rock so the brush follows adjacent planes across the cap.
+  float face = .36 * wear.r + .27 * bed.a + .19 * chip.g + .18 * bed.b;
+  float dip = level + 2.8 * bed.g + .41 * chip.a
+            + 2.05 * sin(dot(vP, vec3(.048, .066, .069)))
+            + 1.67 * (wear.b - .43);
+  float seam = abs(fract(dip * .205 + .32 * bed.a) - .5);
+  float edge = 1.0 - smoothstep(.012, .039 + .27 * fwidth(dip), seam);
+  float lens = .53 * bed.r + .47 * bed.b + .075 * cut;
+  float layerMask = smoothstep(.42, .535, lens) * smoothstep(.16, .58, wear.g);
+  float fault = layerMask * edge * (1.0 - smoothstep(.25, .63, fwidth(dip)));
+  float facets = smoothstep(.419, .466, face) + smoothstep(.535, .578, face);
+  vec3 stone = vRock * (.39 + .65 * wear.r + .118 * facets);
+  stone *= mix(vec3(1.0), vec3(.652, .706, .78), fault);
   stone *= mix(vec3(1.09, 1.01, 0.97), vec3(0.79, 0.87, 1.01), stain * 0.67);
   stone *= mix(vec3(1.0), vec3(0.43, 0.61, 0.72), wet);
   stone = mix(stone, leaf, moss * 0.93);
   stone = mix(stone, stoneDetail(stone, vP, n.y, damp, moss), nearby * 0.58);
   float baked = texture(uLightTex, worldUV(vP.xz)).r;
   float facing = dot(n, uSunDir);
-  float sun = mix(max(0.0, facing), smoothstep(0.06, 0.35, facing), 0.36);
+  float across = facing + .24 * (face - .5);
+  float sunlight = .58 * smoothstep(.11, .20, across) + .42 * smoothstep(.56, .68, across);
+  float sun = mix(max(0.0, facing), sunlight, .63);
+  // Keep turned faces lavender and soften the warmer wash underwater.
+  float lit = smoothstep(.105, .23, across) * smoothstep(.18, .65, exposure) * baked;
+  vec3 temper = mix(vec3(.81, .89, 1.045), vec3(1.13, 1.035, .948), lit);
+  stone *= mix(vec3(1.0), temper, (1.0 - .74 * wet) * (1.0 - .58 * moss));
   vec3 sky = mix(uAmbGround, uAmbSky, 0.53 + 0.44 * n.y);
   vec3 light = sky * ${day ? 'vec3(0.98, 1.03, 1.16)' : night ? 'vec3(2.9, 3.3, 3.4)' : 'vec3(1.56, 1.64, 1.79)'};
   light += uSunColor * sun * baked * ${day ? '0.32' : night ? '1.75' : '0.63'} * smoothstep(0.10, 0.80, exposure);
@@ -299,24 +318,8 @@ function riverShingle(island, material) {
 }
 
 /** Adds the authored geomorphology as a visual layer over the upstream terrain and collisions. */
-export async function addCascadeRocks(island) {
-  const loader = new GLTFLoader();
-  const [gltf, wall, erosion] = await Promise.all([
-    loader.loadAsync(MODEL_URL.href),
-    loader.loadAsync(new URL('cascade-gorge.glb', MODEL_URL).href),
-    new THREE.TextureLoader().loadAsync(new URL('gorge-erosion.png', MODEL_URL).href),
-  ]);
-  erosion.flipY = false;
-  erosion.wrapS = erosion.wrapT = THREE.RepeatWrapping;
-  const gorge = wall.scene.getObjectByName('cascade-gorge');
-  if (!gorge?.isMesh || !gorge.geometry.hasAttribute('color') || !gorge.geometry.hasAttribute('uv')) {
-    throw new Error('Missing cascade-gorge mesh or bake attributes');
-  }
-  gorge.material.dispose();
-  gorge.material = gorgeMaterial(island, erosion);
-  gorge.userData.walkable = false;
-  const material = paintMaterial(island);
-  const ledgePaint = island.timeOfDay === 'afternoon' ? paintMaterial(island, true) : material;
+// The shoreline bake and the renderer must use the same placed surfaces.
+export function placeCascadeRocks(island, gltf, gorge, material, ledgePaint) {
   const group = new THREE.Group();
   group.name = 'cascade-rock-shelves';
   const { base } = island.river.fall;
@@ -340,6 +343,28 @@ export async function addCascadeRocks(island) {
   ], true);
   rocks.name = 'cascade-bank-stones';
   group.add(rocks);
+  return { group, placed };
+}
+
+export async function addCascadeRocks(island) {
+  const loader = new GLTFLoader();
+  const [gltf, wall, erosion] = await Promise.all([
+    loader.loadAsync(MODEL_URL.href),
+    loader.loadAsync(new URL('cascade-gorge.glb', MODEL_URL).href),
+    new THREE.TextureLoader().loadAsync(new URL('gorge-erosion.png', MODEL_URL).href),
+  ]);
+  erosion.flipY = false;
+  erosion.wrapS = erosion.wrapT = THREE.RepeatWrapping;
+  const gorge = wall.scene.getObjectByName('cascade-gorge');
+  if (!gorge?.isMesh || !gorge.geometry.hasAttribute('color') || !gorge.geometry.hasAttribute('uv')) {
+    throw new Error('Missing cascade-gorge mesh or bake attributes');
+  }
+  gorge.material.dispose();
+  gorge.material = gorgeMaterial(island, erosion);
+  gorge.userData.walkable = false;
+  const material = paintMaterial(island);
+  const ledgePaint = island.timeOfDay === 'afternoon' ? paintMaterial(island, true) : material;
+  const { group, placed } = placeCascadeRocks(island, gltf, gorge, material, ledgePaint);
   riverShingle(island, material);
   island.root.add(group);
   return { group, shelves: placed.slice(0, CASCADE_ROCK_SHELVES.length), ledge: placed.at(-1) };

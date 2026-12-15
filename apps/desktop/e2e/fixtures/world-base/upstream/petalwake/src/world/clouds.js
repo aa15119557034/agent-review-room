@@ -237,8 +237,30 @@ void main(){
     float dusk = (1.0 - day) * smoothstep(0.25, 1.2, uSunColor.r);
     float light = mix(f.r, f.g, day);
     float air = 1.0 - smoothstep(0.015, 0.28, rd.y);
+    // Shape the sunward shoulders and the shadow between towers separately.
+    // Angular brush marks live on the sphere, so they meet across the
+    // panorama seam and stay attached to the cloud in motion and reflection.
+    float split = 0.0;
+    if (day + dusk > 0.0 && f.a > 0.0) {
+      float lobe = vn3(rd * vec3(58.0, 79.0, 58.0)) - 0.5;
+      float bristle = vn3(rd * vec3(216.0, 301.0, 216.0) + 0.73 * lobe) - 0.5;
+      float stroke = 0.19 * lobe + 0.084 * bristle;
+      float side = light + stroke;
+      float middle = smoothstep(0.15, 0.23, side);
+      float top = smoothstep(0.47, 0.56, side);
+      float facing = 0.74 * light + 0.26 * f.b + stroke;
+      split = 1.0 - smoothstep(0.18, 0.42, facing);
+      light = mix(light, 0.29 * middle + 0.53 * top + 0.18 * light, 0.54);
+      float bounce = smoothstep(0.31, 0.39, f.b + stroke)
+                   + smoothstep(0.61, 0.70, f.b + stroke);
+      f.b = mix(f.b, 0.44 * bounce, 0.35);
+      // Preserve the translucent foot at the horizon and the wispy fringe.
+      f.a = mix(f.a, smoothstep(0.20, 0.81, f.a + stroke), 0.52 * (1.0 - air));
+    }
+
     float coverage = clamp(f.a * (0.93 + 0.045 * uCloudP3.z + 0.5 * (uCoverage - 0.50)), 0.0, 1.0);
     vec3 shade = mix(uCloudP1.rgb, uCloudP2.rgb, f.b) * uCloudP1.w;
+    shade *= mix(vec3(1.0), vec3(0.49, 0.66, 0.83), split);
     // Keep the cool recesses between lobes. The thinner edges scatter more
     // warm light, especially in the forward direction around the evening sun.
     float rim = pow(light, uCloudP3.y) * uCloudP3.x;
@@ -248,6 +270,7 @@ void main(){
     float crest = smoothstep(0.54, 0.94, 0.73 * light + 0.27 * f.b);
     vec3 amber = mix(vec3(0.90, 0.48, 0.23), vec3(0.99, 1.23, 1.07), crest);
     amber *= mix(0.67, 1.04, smoothstep(0.19, 0.89, f.b));
+    amber *= mix(vec3(1.02, 0.89, 0.69), vec3(1.0, 1.03, 0.95), crest);
     beam *= mix(vec3(1.0), amber, dusk);
     vec3 S = shade + beam;
     S += dusk * vec3(0.125, 0.041, 0.032) * air * (0.38 + f.b);

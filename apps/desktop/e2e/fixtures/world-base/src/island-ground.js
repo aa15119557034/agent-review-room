@@ -223,7 +223,11 @@ vec3 wbPaving(vec2 xz, float footprint, float flag, float grain, out vec2 bevel)
   vec2 tile = floor(grid);
   vec2 uv = fract(grid);
   float tone = wbPaintHash(tile);
-  float detail = 1.0 - smoothstep(0.10, 0.41, footprint / tileSize.y);
+  // Once narrow gaps are subpixel, keep the wider paver faces and the
+  // broad areas of wear. A single mean colour made the street end abruptly.
+  float extent = footprint / tileSize.y;
+  float detail = 1.0 - smoothstep(0.10, 0.45, extent);
+  float course = 1.0 - smoothstep(.26, .92, extent);
   vec3 low = mix(vec3(0.155, 0.161, 0.171), vec3(0.239, 0.226, 0.205), flag);
   vec3 mid = mix(vec3(0.185, 0.188, 0.191), vec3(0.276, 0.258, 0.229), flag);
   vec3 high = mix(vec3(0.212, 0.210, 0.203), vec3(0.307, 0.280, 0.247), flag);
@@ -247,7 +251,7 @@ vec3 wbPaving(vec2 xz, float footprint, float flag, float grain, out vec2 bevel)
   float stroke = (1.0 - smoothstep(0.010, 0.012 + aa, abs(uv.y - lineY - 0.15*(uv.x - 0.5)))) *
                  smoothstep(0.16, 0.30, uv.x) * (1.0 - smoothstep(0.41, 0.71, uv.x));
   float wear = .12 * stroke * step(.86, tone) + .30 * joint - .091 * rim;
-  return mix(mid, face, detail) * (1. - detail * wear);
+  return mix(mid * .985, face, course) * (1. - detail * wear);
 }
 
 vec3 wbPackedEarth(vec2 xz, float footprint, float stoneHeight) {
@@ -516,6 +520,10 @@ ${SWARD_EXPOSURE}
     vec2 bevel = vec2(0.);
     vec3 stonePaint = vec3(0.);
     if (earth < 1.0) stonePaint = wbPaving(P.xz, footprint, flag, grain, bevel);
+    // The long wash uses the same filtered masks as the ground, in metres.
+    float wash = .41 * nzA.b + .35 * nzB.r + .24 * nzC.a;
+    float slabWear = smoothstep(.36, .43, wash) + smoothstep(.54, .60, wash);
+    stonePaint *= mix(vec3(.77, .81, .89), vec3(1.05, 1.03, 1.01), .5 * slabWear);
     vec3 dirtPaint = earth > 0.0 ? wbPackedEarth(P.xz, footprint, mc.h) : vec3(0.0);
     dirtPaint *= .78 + .40 * grain;
     mp.c = mix(mp.c, mix(stonePaint, dirtPaint, earth), uWbGround);

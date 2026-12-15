@@ -225,26 +225,44 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   const index = await json(`${assetBase}/town/index.json`);
   if (!index.towns.some((town) => town.id === 'larkhaven')) throw new Error('Petalwake assets contain no Larkhaven harbour.');
   await json(`${assetBase}/town/masks.json`);
-  const [terrain, town, marks] = await Promise.all([
+  const [terrain, town, marks, contacts, dressing] = await Promise.all([
     Terrain.load(renderer, assetBase), Town.load(renderer, assetBase),
     loadImage(new URL('./surface-marks.png', import.meta.url)),
+    loadImage(new URL('./pool-contacts.png', import.meta.url)),
+    loadImage(new URL('./dressed-stone.png', import.meta.url)),
   ]);
   // Terrain already uses all 16 fragment samplers. Its normal array only
-  // reads RGB. Pack the three linear masks into spare alpha planes before
+  // reads RGB. Pack the linear masks into spare alpha planes before
   // the first upload, so all ground passes share the same filtered marks.
   const normals = terrain.material.uniforms.uMatN.value.image;
-  const { width, height } = marks;
-  if (width !== normals.width || height !== normals.height) throw Error('Surface bake size differs from terrain');
+  const { width, height } = normals;
   const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(marks, 0, 0);
-  marks.close();
-  const pixels = ctx.getImageData(0, 0, width, height).data;
+  function readMask(image) {
+    if (image.width !== width || image.height !== height) throw Error('Surface bake size differs from terrain');
+    ctx.drawImage(image, 0, 0);
+    image.close();
+    return ctx.getImageData(0, 0, width, height).data;
+  }
+  const pixels = readMask(marks), levels = readMask(contacts);
   const stride = pixels.length;
   for (let i = 0; i < stride; i += 4) {
+    // Rock contacts sampled at the trough, mean water level and crest.
+    normals.data[i + 3] = levels[i];
+    normals.data[stride + i + 3] = levels[i + 1];
+    normals.data[2 * stride + i + 3] = levels[i + 2];
     normals.data[3 * stride + i + 3] = pixels[i];     // ground: dry earth
     normals.data[5 * stride + i + 3] = pixels[i + 1]; // pebbles: wet shingle
     normals.data[4 * stride + i + 3] = pixels[i + 2]; // sand: foam pocket distance
   }
+  // Painted masonry and ashlar skip the source normal map. Install both
+  // 512² relief tiles in that array before its first upload.
+  const stone = town.material.uniforms.uMatN.value.image;
+  if (dressing.width !== stone.width || dressing.height !== 2 * stone.height) {
+    throw new Error('Dressed stone bake does not match town materials');
+  }
+  ctx.drawImage(dressing, 0, 0);
+  stone.data.set(ctx.getImageData(0, 0, dressing.width, dressing.height).data);
+  dressing.close();
   if (!town.towns.some((entry) => entry.id === 'larkhaven')) throw new Error('Larkhaven geometry failed to load.');
   const sunLook = evening ?? night;
   if (sunLook) {

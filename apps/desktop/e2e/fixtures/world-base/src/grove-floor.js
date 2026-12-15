@@ -1,6 +1,7 @@
 import { groundFor } from './island-ground.js';
 import { groveTree } from './grove-tree.js';
 import * as THREE from 'three';
+import { NOISE_TEX } from '../upstream/petalwake/src/shaders/common.js';
 import { fbm, hash32, rngFrom, makeBatch, makeMaterial, TAU } from './scatter-common.js';
 
 const vec = (...args) => new THREE.Vector3(...args);
@@ -75,11 +76,66 @@ function outcrop(rubble) {
   return stone.geometry();
 }
 
+// Keep the meters of strata and fine moss growth independent. The fault
+// coordinates follow each displaced plate; staining spans the instance in
+// world space, so neighbouring copies do not repeat the same patches.
+function bankMaterial(gradientMap, aerial) {
+  const material = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-stone' });
+  const aerialHook = material.onBeforeCompile;
+  material.customProgramCacheKey = () => 'grove-stone-bedding';
+  material.onBeforeCompile = (shader, renderer) => {
+    aerialHook.call(material, shader, renderer);
+    shader.uniforms.uNoiseTex = aerial.island.U.uNoiseTex;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec4 bedding;
+        varying vec4 vBedding;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vBedding = bedding;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec4 vBedding;
+        ${NOISE_TEX}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 bank = vBkPos.xz + vBkPos.y * vec2(0.54, -0.82);
+        vec4 wash = ntex(bank * 21.0);
+        vec4 chip = ntex(bank * 89.0 + 7.0 * wash.ba);
+        vec4 grain = ntex(bank * 263.0 + 6.0 * chip.ba);
+        vec2 cut = vBedding.xy + (wash.rg - 0.5) * 0.074 + (grain.ba - 0.5) * 0.015;
+        vec2 aa = min(fwidth(cut), vec2(0.08));
+        vec2 cracks = 1.0 - smoothstep(vec2(0.002), vec2(0.015, 0.010) + aa, abs(cut));
+        float crossCut = smoothstep(0.19, 0.36, vBedding.z + 0.28 * (chip.g - 0.5));
+        float breakage = max(cracks.x, cracks.y * crossCut) * (1.0 - smoothstep(0.025, 0.075, aa.x));
+        float bevel = 1.0 - smoothstep(0.002, 0.013 + aa.x, abs(cut.x - 0.025));
+        float facets = 0.49 * wash.a + 0.31 * chip.r + 0.20 * grain.g;
+        float side = smoothstep(0.43, 0.48, facets) + smoothstep(0.56, 0.6, facets);
+        vec3 mineral = diffuseColor.rgb * mix(vec3(0.69, 0.83, 1.03), vec3(1.57, 1.48, 1.26), 0.5 * side);
+        mineral *= (1.0 - 0.72 * breakage);
+        mineral += diffuseColor.rgb * vec3(0.64, 0.50, 0.26) * bevel;
+        float shelter = vBedding.z + 0.86 * (wash.b - 0.5) + 0.44 * (chip.a - 0.5)
+                      + 0.24 * (grain.r - 0.5) + 0.12 * crossCut * cracks.y;
+        float green = smoothstep(0.70, 0.80, shelter);
+        float tips = smoothstep(0.48, 0.58, 0.51 * chip.b + 0.29 * wash.g + 0.20 * grain.a);
+        vec3 moss = mix(vec3(0.038, 0.086, 0.039), vec3(0.145, 0.242, 0.068), tips);
+        moss *= 0.52 + 0.46 * smoothstep(0.43, 0.93, vBedding.z);
+        vec3 face = mix(mineral, moss, green * 0.93);
+        diffuseColor.rgb = mix(diffuseColor.rgb, face, vBedding.w);
+      `);
+  };
+  return material;
+}
+
+
 // Split the same facets for the close mesh. Evaluate relief at the shared
 // position, so chips and seams meet even across differently oriented faces.
 function weatheredStone(kind, detail = true) {
   const ledge = kind === 'ledge', rubble = kind === 'chip';
-  const runners = [];
+  const rock = kind === 'rock', bedding = [], runners = [];
+  const blade = [0, 0, 0, 0];
+  function triangle(a, b, c) {
+    stone.triangle(a, b, c);
+    if (rock) bedding.push(...(a[2] ?? blade), ...(b[2] ?? blade), ...(c[2] ?? blade));
+  }
   const source = outcrop(rubble), stone = surface();
   const { position, color } = source.attributes;
   // Rocks share relief and tuft anchors between detail levels. The
@@ -98,8 +154,8 @@ function weatheredStone(kind, detail = true) {
         mix(mossLight, tip, rng())];
       // Keep the first two blades without changing the next tuft's seed.
       if (!detail && i >= 2) continue;
-      stone.triangle(a, b, leaf);
-      stone.triangle(b, a, leaf);
+      triangle(a, b, leaf);
+      triangle(b, a, leaf);
     }
   }
   for (let i = 0; i < position.count; i += 3) {
@@ -119,6 +175,20 @@ function weatheredStone(kind, detail = true) {
         const moss = rubble ? 0 : THREE.MathUtils.smoothstep(p.y + grit * .104 + stain * .33, .64, .84);
         const tint = sample(colours, j / n, k / n).multiplyScalar(1 + grit * .18 + stain * .13 - split * .62);
         p.multiplyScalar(1 + .002 * grit + .013 * stain - .009 * split + .009 * moss);
+        let strata;
+        if (rock) {
+          // The two cuts share coordinates across adjacent triangles
+          // and LODs. The lower foot stays embedded in the same bank.
+          const bed = layer - .62;
+          const joint = p.x + .38 * p.z + .23 * p.y - .51 - .15 * Math.abs(p.y - .41);
+          const seam = 1 - THREE.MathUtils.smoothstep(Math.abs(bed), .01, .12);
+          const cleft = 1 - THREE.MathUtils.smoothstep(Math.abs(joint), .012, .09);
+          const shelf = THREE.MathUtils.smoothstep(bed, -.02, .12);
+          strata = [bed, joint, p.y + .14 * stain, 1];
+          const relief = (.024 * shelf - .038 * seam - .025 * cleft) * THREE.MathUtils.smoothstep(p.y, 0, .34);
+          p.multiplyScalar(1 + relief);
+          tint.multiplyScalar((1.04 + .34 * shelf) * (1 - .26 * seam - .37 * cleft));
+        }
         if (ledge) {
           const fault = Math.abs(p.x - .34 * p.z + .31 * p.y + .023 * grit - .23);
           const seam = 1 - THREE.MathUtils.smoothstep(fault, .014, .09);
@@ -139,7 +209,7 @@ function weatheredStone(kind, detail = true) {
         if (j % stride === 0 && k % stride === 0) {
           const green = ledge ? [.16 + grit * .063, .29 + grit * .09, .052]
             : [.08 + grit * .036, .149 + .069 * grit, .049];
-          row.push([p, mix(tint.toArray(), green, moss * .96)]);
+          row.push([p, mix(tint.toArray(), green, moss * (rock ? .41 : .96)), strata]);
         }
       }
       if (!row.length) continue;
@@ -147,8 +217,8 @@ function weatheredStone(kind, detail = true) {
       if (!j) continue;
       const prev = rows.at(-2);
       for (let k = 0; k < row.length; k++) {
-        stone.triangle(prev[k], row[k], prev[k + 1]);
-        if (k + 1 < row.length) stone.triangle(prev[k + 1], row[k], row[k + 1]);
+        triangle(prev[k], row[k], prev[k + 1]);
+        if (k + 1 < row.length) triangle(prev[k + 1], row[k], row[k + 1]);
       }
     }
   }
@@ -175,7 +245,9 @@ function weatheredStone(kind, detail = true) {
     }
   }
   source.dispose();
-  return stone.geometry();
+  const geometry = stone.geometry();
+  if (rock) geometry.setAttribute('bedding', new THREE.Float32BufferAttribute(bedding, 4));
+  return geometry;
 }
 
 function bracken(detail = false) {
@@ -1300,7 +1372,7 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   for (const [key, geometry, mat, refined] of [
     ['pebble', riverPebble(), material],
     ['ledge', weatheredStone('ledge'), fronds],
-    ['rock', weatheredStone('rock', false), material, weatheredStone('rock')],
+    ['rock', weatheredStone('rock', false), bankMaterial(gradientMap, aerial), weatheredStone('rock')],
     ['chip', outcrop(true), material, weatheredStone('chip')],
     ['fern', bracken(), fronds, bracken(true)], ['contact', contactPatch(), shade],
     ['shrub', undergrowth(), fronds, undergrowth(true)], ['limb', hangingBough(), fronds],

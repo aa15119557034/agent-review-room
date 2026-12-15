@@ -477,11 +477,14 @@ void main(){`, 'cascade rock toes');
     water.fragmentShader = insert(water.fragmentShader, 'float bedH = terrainH(refr);', `float bedH = terrainH(refr);
   float cascade = (1.0 - smoothstep(55.0, 145.0, distance(P.xz, uFallBase.xy))) * uCascadeLod;
   float surfaceDepth = 0.0;
+  // The low camera can see a long way along the gravel line. Resolve the
+  // water/ground intersection independently of the close-up foam texture.
+  float bankRange = cascade * (1.0 - smoothstep(9.0, 16.0, dist));
   float nearPool = cascade * (1.0 - smoothstep(3.0, 8.0, dist)) * (1.0 - smoothstep(.008, .024, wbWaterFootprint));
   if (cascade > 0.0) {
     bedH = mix(bedH, cascadeBed(refr, bedH), uCascadeLod);
     float ground = terrainH(P.xz);
-    if (nearPool > 0.0) ground = mix(ground, beachGround(P.xz), nearPool);
+    if (bankRange > 0.0 && abs(P.y - ground) < 1.5) ground = mix(ground, beachGround(P.xz), bankRange);
     surfaceDepth = max(P.y - cascadeBed(P.xz, ground), 0.0);
   }`, 'cascade region');
     water.fragmentShader = insert(water.fragmentShader, 'vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);', `vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);
@@ -520,6 +523,22 @@ void main(){`, 'cascade rock toes');
       vec2 ripple = ntex(P.xz * 193.0 + N.xz * 4.9 + uTime * vec2(-8.0, 3.0)).bg;
       float edge = 1.0 - smoothstep(.017, .048, abs(surfaceDepth - .027) + (ripple.x - .5) * .047);
       ledgeFoam = mix(ledgeFoam, max(.23 * ledgeFoam, edge * smoothstep(.28, .55, ripple.y)), nearPool);
+    }
+    vec2 local = P.xz - uFallBase.xy;
+    if (max(abs(local.x), abs(local.y)) < 31.) {
+      vec2 uv = .5 + local / 64.;
+      float level = clamp(P.y / .32, -1., 1.);
+      float lod = clamp(log2(max(.001, wbWaterFootprint * 16.)), 0., 5.);
+      float base = textureLod(uMatN, vec3(uv, 1.), lod).a;
+      float edge = textureLod(uMatN, vec3(uv, level < 0. ? 0. : 2.), lod).a;
+      float contact = mix(base, edge, abs(level));
+      vec2 band = ntex(P.xz * 43. + N.xz * 2.1 - uTime * uCascadeFlowDir * 5.).ag;
+      float advance = .055 * sin(uTime * 2.6 + 6.28 * fz2.r) + .13 * (band.x - .5);
+      float rim = smoothstep(.765, .944, contact + advance) * (.35 + .65 * smoothstep(.31, .67, band.y));
+      float recede = 1. - smoothstep(.025, .093, abs(contact - .63 + 1.4 * advance));
+      float strand = recede * smoothstep(.41, .67, band.y + (fz2.b - .5) * .53);
+      ledgeFoam = max(ledgeFoam, max(.85 * rim, .59 * strand));
+      col *= 1. - .24 * smoothstep(.19, .9, contact) * cascade;
     }
     ledgeFoam *= 1.0 - smoothstep(0.85, 3.0, wbWaterFootprint);
     foam = max(cap, mix(wbShoreFoam, ledgeFoam, cascade));
@@ -580,12 +599,20 @@ void main(){`, 'cascade rock toes');
     col = mix(col, vec3(0.028, 0.232, 0.30) * (uSunColor * 0.18 + uAmbSky * 0.61) * ${night ? '3.2' : '1.0'}, washMask * 0.87 * uCascadeLod * (1.0 - nearPool * (1.0 - .47 * smoothstep(.12, .9, surfaceDepth))));`, 'cascade impact lace');
     water.fragmentShader = insert(water.fragmentShader, 'col = mix(col, foamCol, foam);',
       `foamCol *= mix(1.0, ${afternoon ? '0.72' : night ? '3.8' : '1.0'}, cascade);
-  if (nearPool > 0.0 && surfaceDepth < .10) {
-    float shore = smoothstep(.006, .067, surfaceDepth);
+  if (bankRange > 0.0 && surfaceDepth < .23) {
+    vec2 drift = ntex(P.xz * vec2(104., 139.) + uTime * vec2(-3., 4.)).gb;
+    float fillet = surfaceDepth + (drift.y - .5) * .029;
+    float shore = smoothstep(.001, .062, fillet);
+    float seam = 1.0 - smoothstep(.012, .051, abs(fillet - .047));
+    float roll = seam * smoothstep(.34, .59, drift.x + .21 * (drift.y - .5));
+    float sheet = smoothstep(.025, .20, surfaceDepth);
+    foam = mix(foam, max(.74 * roll, foam * (.41 + .59 * sheet)), bankRange);
     float stone = shingle(P.xz, wbWaterDx, wbWaterDy);
-    float dry = (1.0 - shore) * nearPool;
+    float dry = (1.0 - shore) * bankRange;
     foam *= 1.0 - dry * (.4 + .49 * smoothstep(.26, .72, stone));
-    col = mix(col, foamCol * vec3(.084, .112, .104) * (.6 + .84 * stone), .73 * dry);
+    float pebble = mix(.48, stone, .69);
+    vec3 bank = mix(vec3(.082,.093,.107), vec3(.252,.202,.141), smoothstep(.29, .72, pebble));
+    col = mix(col, foamCol * bank * (.63 + .82 * pebble), dry * .92);
   }
   col = mix(col, foamCol, foam);
   // The moving rim brightens dark water and cuts a blue edge into whitewash.

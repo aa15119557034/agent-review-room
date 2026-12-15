@@ -193,7 +193,13 @@ export class River {
               lane -= tuck * (start === 11 ? 0.40 : 0.18);
               distance += tuck * (start === 11 ? 0.48 : 0.57) + opening * 0.17 * (1 - q*q);
             }
-            lane *= 1 + 0.19 * fan;
+            // Bow the broad folds towards the pool as the thin outer streams
+            // pull clear of the cliff. Preserve the surveyed lip and landings.
+            const arch = THREE.MathUtils.smoothstep(k, 0.21, 0.71)
+              * (1 - THREE.MathUtils.smoothstep(k, 0.76, 0.995));
+            const shoulder = Math.sin(1.73 * bank - k * 4.25) + 0.42 * Math.sin(3.85 * bank + 6.4 * k);
+            distance += arch * (0.89 * shoulder - 0.096 * bank * bank + 0.46);
+            lane *= 1 + 0.31 * fan + 0.08 * arch;
             fpos.push(last.x + last.tx * distance - last.tz * lane,
               last.y - 0.5 * G * t * t, last.z + last.tz * distance + last.tx * lane);
             fa.push(u, t, k, L);
@@ -447,6 +453,13 @@ void main(){
               + across * (0.17 * cos(slide + 1.1) + 0.08 * sin(slide * 2.18));
     vWorld.xz = mix(vWorld.xz, position.xz + fold, part);
   } else {
+    // Accelerating frills on the exposed banks. Let the edge neck down
+    // before it curls into the breaker. No motion at the split or impact.
+    float taper = part * (1.0 - smoothstep(.37, .71, aFilament.w))
+      * smoothstep(.8, 3.1, position.y);
+    float lash = sin(1.41 * parcel + 1.17) + .44 * sin(2.1 * parcel + .43 * seed);
+    vWorld.xz += taper * ((.18 * lash + .21 * q * sin(parcel)) * uFlowDir
+                      + (.11 * sin(parcel * 1.4) + .25 * q * aFilament.w * lash) * across);
     vWorld.xz += part * (uFlowDir * (bend + q * min(0.48, 0.73 * aFilament.w) * (0.75 + 1.6 * neck))
                       + across * (q * aFilament.w * neck * 0.79 + 0.10 * sin(1.7 * parcel)));
   }
@@ -502,6 +515,9 @@ void main(){
   float freeEdge = step(0.5, (seed - 2.0) * q);
   edge *= 1.0 - curtain * (1.0 - freeEdge);
   float splitEdge = abs(q) + 0.94 * (fray - 0.46) + 0.33 * (bubbles.x - 0.48);
+  // Shed small beads along the exposed margin. Keep the root intact.
+  splitEdge += smoothstep(.48, .96, opening) * smoothstep(.65, 2.9, vWorld.y)
+             * (.16 + .44 * (folds.r - 0.5) + .67 * (ribbons.r - 0.5));
   edge = max(edge, splitEdge * opening + smoothstep(0.87, 1.0, abs(u)) * opening * (bubbles.g - 0.42));
   // Across the shared fold, aeration follows the exposed bank lip.
   float toe = smoothstep(2.3, 2.8, seed) * smoothstep(0.48, 0.96, q)
@@ -560,6 +576,20 @@ void main(){
   white = max(white, fleck * breakup * (1.0 - 0.28 * apron));
   // Thin banks catch light through the broken margins.
   white = max(white, opening * smoothstep(0.475, 0.61, pockets) * (0.36 + 0.45 * margin));
+  // Alternating light and shade along the cross-section. Vary the broken
+  // edge of each pale patch in flight time so it turns with the water.
+  float caul = sin(vBank * 1.73 - 4.25 * k + 0.53 + 1.4 * (mass - 0.5));
+  float cap = 0.62 * wash.g + 0.25 * folds.x + 0.13 * ribbons.y;
+  float bandLight = smoothstep(0.43, 0.50, cap + 0.059 * caul + 0.024 * plane);
+  float cloud = 1.0 - smoothstep(0.020, 0.060, abs(cap - 0.541 + 0.036 * caul));
+  float tail = smoothstep(0.33, 0.66, k) * (1.0 - smoothstep(0.96, 0.998, k));
+  float body = smoothstep(4.5, 9.7, height + 2.6 * (cap - 0.50));
+  vec3 lee = mix(vec3(0.012, 0.105, 0.232), vec3(0.027, 0.212, 0.349), body);
+  vec3 face = mix(vec3(0.037, 0.265, 0.391), vec3(0.17, 0.565, 0.714), body);
+  vec3 fold = mix(lee, face, bandLight) + cloud * vec3(0.043, 0.084, 0.091);
+  veil = mix(veil, fold, tail * (0.55 + 0.16 * turning));
+  white = max(white, tail * body * smoothstep(0.608, 0.66, cap + 0.040 * caul)
+      * (0.50 + 0.40 * bandLight) * smoothstep(0.31, 0.66, thread));
   // Stagger the pale patches at contact along the advected air pockets.
   veil = mix(veil, vec3(0.135, 0.51, 0.65), roll);
   white = max(white, smoothstep(0.16, 0.65, roll + 1.65 * (pockets - 0.46)) * smoothstep(0.06, 0.78, roll));
