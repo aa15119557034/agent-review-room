@@ -523,7 +523,7 @@ ${SWARD_EXPOSURE}
       vec3 soil = mix(vec3(.245, .156, .108), vec3(.619, .453, .252), ochre);
       soil *= .71 + .60 * relief;
       float wear = tread + (relief - .47) * .62 + (nzA.a - .5) * .23;
-      paintLit = mix(paintLit, soil * light * mix(.58, 1.0, sunlit), smoothstep(.125, .79, wear) * smoothstep(0., .24, tread));
+      paintLit = mix(paintLit, soil * light * mix(.58, 1.0, sunlit) * ${f(paintExposure)}, smoothstep(.125, .79, wear) * smoothstep(0., .24, tread));
     }
     paintLit *= swardDetail(localXZ, lawnPixel);
     paintLit *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));

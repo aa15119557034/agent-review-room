@@ -669,7 +669,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     ctx, trees: keptTrees, bushes: keptBushes, params: T, seed: P.seed, root,
     gradientMap: station.ctx.mat.gradientMap, aerial,
   });
-  const shade = paintedSward && !dryRun ? createSwardShadows(island, keptTrees, model, grove.shadeVolumes) : null;
+  const shade = paintedSward && !dryRun ? createSwardShadows(island, keptTrees, model, grove.shadeVolumes, grove.transmission) : null;
   if (shade) {
     Object.assign(carpetMaterial.uniforms, shade.uniforms);
     island.meadow.setSward({

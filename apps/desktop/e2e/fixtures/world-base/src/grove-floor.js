@@ -79,13 +79,14 @@ function outcrop(rubble) {
 // Keep the meters of strata and fine moss growth independent. The fault
 // coordinates follow each displaced plate; staining spans the instance in
 // world space, so neighbouring copies do not repeat the same patches.
-function bankMaterial(gradientMap, aerial) {
+function bankMaterial(gradientMap, aerial, transmission) {
   const material = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-stone' });
   const aerialHook = material.onBeforeCompile;
   material.customProgramCacheKey = () => 'grove-stone-bedding';
   material.onBeforeCompile = (shader, renderer) => {
     aerialHook.call(material, shader, renderer);
     shader.uniforms.uNoiseTex = aerial.island.U.uNoiseTex;
+    Object.assign(shader.uniforms, transmission.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 bedding;
@@ -95,6 +96,8 @@ function bankMaterial(gradientMap, aerial) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vBedding;
+        uniform sampler2D uWestLight;
+        uniform mat4 uWestProjection;
         ${NOISE_TEX}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 bank = vBkPos.xz + vBkPos.y * vec2(0.54, -0.82);
@@ -120,6 +123,13 @@ function bankMaterial(gradientMap, aerial) {
         moss *= 0.52 + 0.46 * smoothstep(0.43, 0.93, vBedding.z);
         vec3 face = mix(mineral, moss, green * 0.93);
         diffuseColor.rgb = mix(diffuseColor.rgb, face, vBedding.w);
+        float grove = 1. - smoothstep(9., 15., length(vBkPos.xz + vec2(348., 510.)));
+        if (grove > 0.) {
+          vec2 uv = (uWestProjection * vec4(vBkPos, 1.)).xy;
+          float gap = smoothstep(.36, .91, textureLod(uWestLight, uv, 0.).r);
+          vec3 light = mix(vec3(.59,.70,.80), vec3(1.09,1.05,.97), gap);
+          diffuseColor.rgb *= mix(vec3(1.), light, grove);
+        }
       `);
   };
   return material;
@@ -1259,7 +1269,7 @@ function westTransmission(trees, sun) {
       }
     }
   }
-  return { stamp, uniforms: { uWestLight: { value: texture }, uWestProjection: { value: projection } } };
+  return { stamp, pixels, size, span, u: centre.dot(right), v: centre.dot(up), uniforms: { uWestLight: { value: texture }, uWestProjection: { value: projection } } };
 }
 
 // The plateau is outside the station shadow camera. Read just the depth
@@ -1422,10 +1432,10 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
   // Fracture runs across the bank, alternating exposed faces with bracken.
   const rng = rngFrom(5174);
   for (const [x, z, span, rise, yaw] of [
-    [-352.2, -512.65, 1.46, .63, .42], [-348, -513.1, 1.72, 1.04, -.34],
-    [-346.5, -513.4, .88, .53, 1], [-351.4, -505.9, 2.18, 1.27, -.67],
-    [-347.2, -506.8, 1.14, .45, .48], [-343.8, -507.6, .8, .51, .87],
-    [-342, -514, 1.73, .84, 1.5], [-339.1, -505.4, 1.45, .96, -.62],
+    [-352.2, -512.65, 1.46, .63, .42], [-348, -513.1, 1.72, 1.24, -.34],
+    [-346.5, -513.4, .88, .82, 1], [-351.4, -505.9, 2.18, 1.38, -.67],
+    [-347.2, -506.8, 1.14, .88, .48], [-343.8, -507.6, .8, .51, .87],
+    [-342, -514, 1.73, 1.17, 1.5], [-339.1, -505.4, 1.45, .96, -.62],
     [-334.5, -515, 1.2, .42, .6], [-329.6, -505, .95, .46, .23],
     [-325.7, -514, 1.5, .91, .94], [-321.3, -506.4, 1.04, .65, -1.21],
   ]) {
@@ -1500,7 +1510,7 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
     }
   }
   patches.push(shore);
-  return { obstacles, triangles, drawCalls };
+  return { obstacles, triangles, drawCalls, transmission };
 }
 
 // Water-worn shingle. Bake the darker contact edge and the faint warm
@@ -1539,7 +1549,7 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   for (const [key, geometry, mat, refined] of [
     ['pebble', riverPebble(), material],
     ['ledge', weatheredStone('ledge'), fronds],
-    ['rock', weatheredStone('rock', false), bankMaterial(gradientMap, aerial), weatheredStone('rock')],
+    ['rock', weatheredStone('rock', false), bankMaterial(gradientMap, aerial, west.transmission), weatheredStone('rock')],
     ['chip', outcrop(true), material, weatheredStone('chip')],
     ['fern', bracken(), fronds, bracken(true)], ['contact', contactPatch(), shade],
     ['shrub', undergrowth(), fronds, undergrowth(true)], ['limb', hangingBough(), fronds],
@@ -1600,5 +1610,5 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
       }
     }
   }
-  return { update, patches: patches.length, triangles: triangles + west.triangles, drawCalls: batches.length + west.drawCalls, shadeVolumes, obstacles: west.obstacles };
+  return { update, patches: patches.length, triangles: triangles + west.triangles, drawCalls: batches.length + west.drawCalls, shadeVolumes, transmission: west.transmission, obstacles: west.obstacles };
 }

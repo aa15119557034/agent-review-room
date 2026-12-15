@@ -9,6 +9,7 @@ import { toonEnabled, gradeEnabled, setToonLit } from './toon.js';
 const OUTLINES = /* glsl */`
 uniform sampler2D tWorldDepth;
 uniform float uNear, uFar, uReversed, uToon, uHaze;
+uniform vec4 uLandHaze;
 float wbDepth(vec2 uv) {
   float z = texture(tWorldDepth, uv).r;
   return uNear*uFar / mix(uFar+(uNear-uFar)*z, uNear+(uFar-uNear)*z, uReversed);
@@ -226,6 +227,7 @@ export function createLook(renderer, camera) {
   Object.assign(mat.uniforms, {
     tWorldDepth: pipeline.uDepth, uNear: { value: camera.near }, uFar: { value: camera.far },
     uProjScale: { value: 1 }, uAO: { value: 0.55 },
+    uLandHaze: { value: new THREE.Vector4(.8, .83, .88, .55) },
     uReversed: { value: pipeline.reversed ? 1 : 0 }, uToon: toon, uHaze: { value: 1 },
     uLnOn: { value: 0 }, uLn: { value: new THREE.Vector4() }, uLnS: { value: new THREE.Vector4() }, uLnC: { value: 0 }, uLnCol: { value: new THREE.Vector3() }, uLnF: { value: new THREE.Vector4(0,0,0,0.35) }, uLnFl: { value: new THREE.Vector3() }, uLnE: { value: new THREE.Vector4() },
     uShOn: { value: 0 }, uShAO: { value: new THREE.Vector3(1, 1, 1) }, uShMul: { value: new THREE.Vector3(1, 1, 1) },
@@ -269,7 +271,7 @@ export function createLook(renderer, camera) {
     // aerial cameras are left alone.
     float wbD = wbDepth(uv);
     float wbHaze = (1.0-exp(-max(wbD-60.0,0.0)/750.0)) * (1.0-step(uFar*0.9,wbD)) * uHaze * uToon;
-    col = mix(col, vec3(0.80,0.83,0.88)*max(dot(col,vec3(0.2126,0.7152,0.0722))*1.15,0.55), wbHaze*0.72);
+    col = mix(col, uLandHaze.rgb * max(dot(col, vec3(.2126,.7152,.0722)) * 1.15, uLandHaze.a), wbHaze*0.72);
     col *= uExposure;`, 'outline stage');
   // Station soft clip below the knee keeps anime mid-tones bright and saturated;
   // ACES stays for the high aerial view (whole-island HDR) and the toon-off comparison.
@@ -434,6 +436,51 @@ export function createLook(renderer, camera) {
     const { impact, dir } = island.river.fall;
     island.river.material.uniforms.uRiverExposure.value = afternoon ? 0.67 : 1;
     island.river.fallMat.uniforms.uFallExposure.value = afternoon ? 0.50 : night ? 3.5 : 1;
+    if (!night) {
+      const fall = island.river.fallMat;
+      // Bend the front and rear folds in opposite directions. The continuous
+      // bank coordinate keeps the joined vertices coincident across channels.
+      const bank = 'varying float vBank;';
+      const section = bank + '\nvarying float vBend;';
+      fall.vertexShader = insert(fall.vertexShader, bank, section, 'fall bend out');
+      fall.fragmentShader = insert(fall.fragmentShader, bank, section, 'fall bend in');
+      fall.vertexShader = insert(fall.vertexShader, 'float d = distance(position, cameraPosition);', `
+  float fallTime = aFall.y - uTime;
+  float spread = smoothstep(.9, 6.6, position.y) * (1. - smoothstep(7., 24., position.y));
+  float bendPhase = 2.85 * aBank + .095 * (position.y - 6.) + .24 * sin(16. * fallTime + 1.75 * aBank);
+  vBend = mix(cos(bendPhase), .16, smoothstep(4.56, 5.14, abs(aBank)));
+  vWorld.xz += uFlowDir * spread * (.23 + .84 * vBend + .12 * sin(31. * fallTime + 1.5 * aBank));
+  float d = distance(position, cameraPosition);`, 'fall shoulder');
+      // Shorter packets pass across several channels at the speed of the
+      // accelerating sheet. Sample before edge discard for stable mip levels.
+      const flow = 'float travel = t - uTime;';
+      fall.fragmentShader = insert(fall.fragmentShader, flow, flow + `
+  vec2 front = ntex(vec2(12. * vBank + 3.1 * vBend, 493. * travel + 7. * vBend)).rg;`, 'fall packets');
+      // Thin only the exposed edge of a detached stream. Both faces of
+      // the rounded jet share q, so the neck does not unzip its seam.
+      const frill = 'edge += roll * (0.14 + 0.81 * (fray - 0.49));';
+      fall.fragmentShader = insert(fall.fragmentShader, frill, frill + `
+  float jet = opening * smoothstep(3.55, 4.82, abs(vBank)) * smoothstep(1., 3.5, vWorld.y)
+              * (1. - smoothstep(6.5, 11., vWorld.y));
+  float narrow = smoothstep(.37, .65, front.x * .77 + folds.y * .23);
+  edge += jet * smoothstep(.14, .89, abs(q)) * (.34 * narrow + .23 * (bubbles.x - .42));`, 'fall exposed frill');
+      const toe = 'veil = mix(veil, vec3(0.135, 0.51, 0.65), roll);';
+      fall.fragmentShader = insert(fall.fragmentShader, toe, `
+  float crossFlow = smoothstep(.9, 3.2, vWorld.y) * (1. - smoothstep(13., 24., vWorld.y));
+  float shoulder = vWorld.y + 1.04 * vBend + 4.6 * (front.x - .5) + 1.15 * (folds.g - .5);
+  float topFace = smoothstep(4.9, 5.55, shoulder) * (1. - smoothstep(9.8, 14., shoulder));
+  float foamCell = .68 * front.y + .22 * folds.x + .10 * bubbles.x + .053 * vBend;
+  float ridge = smoothstep(.444, .517, foamCell);
+  vec3 recess = mix(vec3(.011,.093,.218), vec3(.032,.252,.404), ridge);
+  vec3 crestFace = mix(vec3(.047,.306,.46), vec3(.202,.577,.714), ridge);
+  veil = mix(veil, mix(recess, crestFace, topFace), crossFlow * (.51 + .22 * topFace));
+  float rimLight = smoothstep(.558, .634, foamCell) * smoothstep(.28, .61, pockets);
+  float glimmer = smoothstep(.39, .57, .59 * front.x + .27 * pockets + .14 * bubbles.y);
+  white *= 1. - (1. - glimmer) * (.76 * crossFlow + .11 * jet);
+  white = max(white, .69 * rimLight * topFace * crossFlow);
+  ` + toe, 'fall cross light');
+      fall.needsUpdate = true;
+    }
     water.uniforms.uFallBase.value.set(impact.x, impact.z, 8.5);
     water.uniforms.uCascadeFlowDir = { value: dir };
     water.uniforms.uMatN = ground.uniforms.uMatN;
@@ -670,6 +717,9 @@ void main(){`, 'cascade rock toes');
   }
 
   function applyIsland(island) {
+    // A daylight luminance floor turns distant silhouettes white against
+    // the night sky. Use a low blue floor for the terrain behind the town.
+    if (island.timeOfDay === 'night') mat.uniforms.uLandHaze.value.set(.54, .72, 1., .055);
     // Quantize terrain's calibrated diffuse, including its grass wrap-lighting.
     // The town's raw-normal bands otherwise lift sunlit terrain straight to 1.
     for (const [material, needle, band] of [

@@ -26,7 +26,14 @@ float swardTreeShade(vec3 p, float dist) {
     under = .9 * (1.0 - smoothstep(.48, 1.29, edge));
   }
   vec3 q = (uSwardProjection * vec4(p, 1.0)).xyz;
-  vec2 occluder = textureLod(uSwardDepth, q.xy, 0.0).rg;
+  vec3 occluder = textureLod(uSwardDepth, q.xy, 0.0).rgb;
+  // Direct light can reach the soil between overlapping fans even when
+  // the low-resolution silhouette is solid. Keep the sheltered sky fill.
+  float gap = smoothstep(.43, .94, occluder.b) * under * smoothstep(.18, .49, uSunDir.y);
+  // Branches are open to the sun on the meadow side. The uphill stand
+  // overlaps another canopy, so hold back its unoccluded sky contribution.
+  gap *= .16 + .76 * smoothstep(-353., -344., p.x);
+  under *= 1. - .83 * gap;
   float falloff = uSwardShade * (1.0 - smoothstep(36.0, 55.0, dist));
   if (occluder.g < 0.01) return under * falloff;
   // Linear filtering interpolates coverage and premultiplied depth together.
@@ -34,7 +41,7 @@ float swardTreeShade(vec3 p, float dist) {
   float shade = smoothstep(q.z + 0.001, q.z + 0.009, depth) * occluder.g;
   // The depth window snaps as we travel. Leaf gaps must stay on the ground.
   float leaf = vnoise(p.xz * vec2(2.7, 3.4));
-  return max(under, shade * (0.50 + 0.50 * smoothstep(0.18, 0.52, leaf))) * falloff;
+  return max(under, shade * (1. - .84 * gap) * (0.50 + 0.50 * smoothstep(0.18, 0.52, leaf))) * falloff;
 }`;
 
 // Each closed leaf mass in build-canopy.cjs's far mesh is a separate
@@ -75,10 +82,10 @@ export function crownVolumes(geometry) {
   });
 }
 
-export function createSwardShadows(island, trees, models, shadeVolumes) {
+export function createSwardShadows(island, trees, models, shadeVolumes, west) {
   const n = 512, span = 128, scale = n / span;
-  const pixels = new Uint8Array(n * n * 2);
-  const depth = new THREE.DataTexture(pixels, n, n, THREE.RGFormat);
+  const pixels = new Uint8Array(n * n * 4);
+  const depth = new THREE.DataTexture(pixels, n, n, THREE.RGBAFormat);
   depth.magFilter = depth.minFilter = THREE.LinearFilter;
   const projection = new THREE.Matrix4();
   const uniforms = island.terrain.material.uniforms;
@@ -119,13 +126,26 @@ export function createSwardShadows(island, trees, models, shadeVolumes) {
       for (let i = x0; i <= x1; i++) {
         const dx = (i - x) / rx;
         if (dx * dx + dy * dy > 1) continue;
-        const k = 2 * (j * n + i);
+        const k = 4 * (j * n + i);
         pixels[k] = Math.max(pixels[k], value);
         pixels[k + 1] = 255;
       }
     }
   }
 
+  // Store the western leaf projection in the blue channel, aligned to
+  // the sun-space texels once. A snapped move then needs only a row copy.
+  const width = west.span * scale - 2;
+  const left = Math.round(west.u * scale) - width / 2;
+  const top = Math.round(west.v * scale) - width / 2;
+  const clear = new Uint8Array(width * width);
+  for (let j = 0; j < width; ++j) for (let i = 0; i < width; ++i) {
+    const x = (left + i + .5 - west.u * scale) * west.size / (scale * west.span) + west.size / 2 - .5;
+    const y = (top + j + .5 - west.v * scale) * west.size / (scale * west.span) + west.size / 2 - .5;
+    const k = Math.floor(x) + Math.floor(y) * west.size;
+    const row = t => west.pixels[t] + (west.pixels[t + 1] - west.pixels[t]) * (x % 1);
+    clear[j * width + i] = Math.round(row(k) * (1 - y % 1) + row(k + west.size) * (y % 1));
+  }
   const snap = v => Math.round(v / 16) * 16;
   let lastU, lastV, lastZ;
   function update(eye) {
@@ -138,6 +158,12 @@ export function createSwardShadows(island, trees, models, shadeVolumes) {
       sun.x / 255, sun.y / 255, sun.z / 255, (128 - z) / 255,
       0, 0, 0, 1);
     pixels.fill(0);
+    const x0 = left - u * scale + n / 2, y0 = top - v * scale + n / 2;
+    if (Math.abs(eye.x + 351) < 72 && Math.abs(eye.z + 510) < 67) {
+      for (let j = Math.max(0, -y0); j < Math.min(width, n - y0); ++j)
+        for (let i = Math.max(0, -x0); i < Math.min(width, n - x0); ++i)
+          pixels[4 * ((y0 + j) * n + x0 + i) + 2] = clear[j * width + i];
+    }
     for (const t of casters) {
       if (Math.abs(t.u - u) > 64 + t.r || Math.abs(t.v - v) > 64 + t.h || Math.abs(t.z - z) > 118) continue;
       const x = (t.u - u) * scale + n / 2 - 0.5, y = (t.v - v) * scale + n / 2 - 0.5;

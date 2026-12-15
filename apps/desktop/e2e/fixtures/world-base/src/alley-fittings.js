@@ -3,6 +3,11 @@ import { RoundedBoxGeometry } from '../upstream/petalwake/vendor/three/examples/
 import { Frame, GB, rawOf } from '../upstream/sakuragaoka/src/world/houses/gb.js';
 import { addAlleyPots, paintCartons } from './alley-props.js';
 
+const cleanupNotes = [
+  { x: .56, y: 1.53, u: 248, title: '日曜 朝８時', ink: '#904635', paper: '#eee5c8' },
+  { x: .32, y: 1.35, u: 330, title: '公園集合', ink: '#285752', paper: '#b4ccca' },
+];
+
 // Left tile of a 1024 by 512 trim sheet. The upper half is a concrete kick
 // course, followed by enamel unit plates, pressed metal and parcel labels.
 export function paintAlleyTrim(g) {
@@ -68,6 +73,15 @@ export function paintAlleyTrim(g) {
     g.fillStyle = '#2b3c41';
     g.font = 'bold 16px sans-serif';
     g.fillText('kWh', 464, y + 46);
+  }
+  // Leave the shipping label and the plain-colour swatch untouched. The
+  // unused lower margin holds two strips for the cleanup time and meeting spot.
+  for (const { u, title, ink } of cleanupNotes) {
+    g.fillStyle = ink;
+    g.fillRect(u - 2, 492, 82, 20);
+    g.fillStyle = '#fff6d9';
+    g.font = 'bold 15px sans-serif';
+    g.fillText(title, u + 39, 507, 72);
   }
 }
 
@@ -263,6 +277,61 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
   for (const x of [-3.53, -2.12, .7, 2.25, 3.68]) {
     tube(wall, '#6d8c8a', .043, .096, x, 2.58, 0, alongX);
     tube(wall, deep, .045, .019, x, 2.58, 0, alongX);
+  }
+
+  // Match city.js's delivery frame and the two tilted paper backs in
+  // addDeliveryCorner. Keep the main neighbourhood placard in its own atlas.
+  const board = rear.sub(-1.80, .14, .02);
+  const oak = '#a18059', edge = '#594537';
+  for (const x of [-.185, .743]) {
+    box(board, edge, .024, .643, .061, x, 1.57, .066);
+    box(board, oak, .014, .643, .019, x, 1.57, .094);
+  }
+  // Stop the rails at the pipe. A short return on the left stile closes
+  // the exposed end without running through the existing riser.
+  for (const y of [1.256, 1.882]) {
+    box(board, edge, .833, .022, .021, .314, y, .091);
+    box(board, oak, .839, .011, .016, .317, y + .003, .098);
+    tube(board, bronze, .005, .012, .714, y, .104, alongZ);
+  }
+  box(board, deep, .868, .027, .072, .332, 1.902, .079, plain, [2, .46, 1]);
+  tube(board, aqua, .006, .866, .332, 1.912, .114, alongX);
+  const disc = rawOf('alley-note-print', () => new THREE.CircleGeometry(1, 20));
+  for (const [i, { x, y, u, ink, paper }] of cleanupNotes.entries()) {
+    const note = board.sub(x, y, 0);
+    note.m.multiply(new THREE.Matrix4().makeRotationZ(.03));
+    // The original backing face is at 94 mm. Curl its bottom edge forward
+    // over the thin contact shadow, turning opposite corners on the two slips.
+    box(note, '#543e34', .207, .166, .002, .003, -.004, .087);
+    const side = i ? 1 : -1;
+    const curl = new THREE.PlaneGeometry(.20, .026, 4, 3);
+    const p = curl.attributes.position;
+    for (let j = 0; j < p.count; j++) {
+      const t = .5 - p.getY(j) / .026;
+      p.setZ(j, t * t * (.006 + side * .05 * p.getX(j)));
+    }
+    curl.computeVertexNormals();
+    note.raw(material, paper, { p: p.array, n: curl.attributes.normal.array,
+      u: curl.attributes.uv.array, i: curl.index.array }, 0, -.067, .0947, { uvx });
+    curl.dispose();
+    box(note, '#ffffff', .174, .038, .002, 0, .033, .095, region(u, 493, 78, 18));
+    const dot = (c, r, x, y, z) => note.raw(material, c, disc, x, y, z, { sx: r, sy: r, uvx });
+    if (i === 0) {
+      dot(ink, .031, 0, -.023, .095);
+      dot('#fffae0', .026, 0, -.023, .0956);
+      box(note, ink, .004, .023, .001, 0, -.013, .0963);
+      note.box(material, ink, .018, .005, .001, -.007, -.027, .0965, { rz: Math.PI / 6, uv: plain });
+      dot(ink, .004, 0, -.023, .0971);
+    } else {
+      dot('#d79850', .012, .033, -.005, .095);
+      dot(ink, .022, -.014, -.014, .095);
+      dot('#518475', .015, .009, -.022, .0956);
+      box(note, ink, .006, .022, .001, -.014, -.041, .095);
+      box(note, ink, .106, .004, .001, 0, -.051, .0957);
+    }
+    tube(board, '#68483a', .013, .007, x, y + .07, .101, alongZ);
+    tube(board, i ? aqua : bronze, .010, .008, x, y + .07, .106, alongZ);
+    tube(board, enamel, .0025, .003, x - .003, y + .074, .11, alongZ);
   }
 
   addAlleyPots(rear, material, uvx);
