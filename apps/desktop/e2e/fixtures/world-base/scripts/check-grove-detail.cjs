@@ -258,6 +258,24 @@ async function main() {
     }
     grove.update(new T.Vector3(57, 65, 225));
     assert.equal(ledge.count, 0);
+    // Keep the new understory above the bank, clear of the western walking line.
+    grove.update(new T.Vector3(-347, groundY(-347, -510) + 1.65, -510));
+    for (const name of ['vegetation-grove-bank', 'vegetation-west-sapling']) {
+      const mesh = group.getObjectByName(name);
+      assert(mesh && mesh.count > 0, name);
+      const vertices = mesh.geometry.attributes.position;
+      for (let k = 0; k < mesh.count; k++) {
+        mesh.getMatrixAt(k, matrix);
+        for (let i = 0; i < vertices.count; i++) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(matrix);
+          const height = point.y - groundY(point.x, point.z);
+          if (name === 'vegetation-grove-bank' && vertices.getY(i) < -.295) {
+            assert(height < 0, 'exposed bank base');
+          }
+          if (height > 0 && height < 2.2) assert(Math.abs(point.z + 510) > 1.25, name + ' in walking line');
+        }
+      }
+    }
     // Coarse leaf tips and rims must be actual fine-mesh corners. Compare against the best of eight views in 67946cda.
     for (const [kind, previous] of [['fern', .421], ['shrub', .805], ['rock', .986]]) {
       const name = 'vegetation-grove-' + kind;

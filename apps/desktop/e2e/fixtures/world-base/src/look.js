@@ -441,7 +441,7 @@ export function createLook(renderer, camera) {
       // Bend the front and rear folds in opposite directions. The continuous
       // bank coordinate keeps the joined vertices coincident across channels.
       const bank = 'varying float vBank;';
-      const section = bank + '\nvarying float vBend;';
+      const section = bank + '\nvarying float vBend;\nvarying float vLipY;';
       fall.vertexShader = insert(fall.vertexShader, bank, section, 'fall bend out');
       fall.fragmentShader = insert(fall.fragmentShader, bank, section, 'fall bend in');
       fall.vertexShader = insert(fall.vertexShader, 'float d = distance(position, cameraPosition);', `
@@ -450,6 +450,19 @@ export function createLook(renderer, camera) {
   float bendPhase = 2.85 * aBank + .095 * (position.y - 6.) + .24 * sin(16. * fallTime + 1.75 * aBank);
   vBend = mix(cos(bendPhase), .16, smoothstep(4.56, 5.14, abs(aBank)));
   vWorld.xz += uFlowDir * spread * (.23 + .84 * vBend + .12 * sin(31. * fallTime + 1.5 * aBank));
+  // Fold the narrow outer tongue back into the spray. Keep the two
+  // halves connected all the way down, including at the thinnest point.
+  float returnFlow = (1. - smoothstep(.19, .26, aFilament.w)) * max(aFilament.y, 0.);
+  float plume = smoothstep(1., 3.4, position.y) * (1. - smoothstep(6.8, 13., position.y));
+  vWorld.xz += uFlowDir * returnFlow * plume * (.68 + .09 * sin(17. * fallTime));
+  // A low, rolling shoulder under the falling sheet. Use the same bank
+  // coordinate for both sides of each seam and leave the contact fixed.
+  float curl = 2.04 + .54 * sin(3.77 * aBank + .55 * sin(uTime * 2.4 + aBank))
+              + .24 * cos(7.82 * aBank - 2.36 * uTime) + .18 * sin(uTime * 4.2 + 2.1 * aBank);
+  float lipY = position.y - curl;
+  float roller = smoothstep(.92, 1.72, position.y) * (1. - smoothstep(-.2, 1.06, lipY));
+  vWorld.xz += uFlowDir * roller * (.39 + .11 * vBend) * (1. - max(aFilament.y, 0.));
+  vLipY = lipY;
   float d = distance(position, cameraPosition);`, 'fall shoulder');
       // Shorter packets pass across several channels at the speed of the
       // accelerating sheet. Sample before edge discard for stable mip levels.
@@ -478,6 +491,23 @@ export function createLook(renderer, camera) {
   float glimmer = smoothstep(.39, .57, .59 * front.x + .27 * pockets + .14 * bubbles.y);
   white *= 1. - (1. - glimmer) * (.76 * crossFlow + .11 * jet);
   white = max(white, .69 * rimLight * topFace * crossFlow);
+  // Use the broad travelling patches of the main sheet on the outer
+  // returns too. Keep only short flashes on their exposed rims.
+  float bankFace = opening * crossFlow;
+  float airPockets = .41 * front.x + .30 * front.y + .17 * folds.y + .12 * pockets;
+  vec3 bankBlue = mix(vec3(.019,.151,.294), vec3(.152,.51,.64), smoothstep(.413, .529, airPockets));
+  veil = mix(veil, bankBlue, .47 * bankFace);
+  float flakes = smoothstep(.555, .636, airPockets + .084 * (ribbons.g - .5));
+  white = mix(white, .38 * white + .58 * flakes, bankFace);
+  // The solid waves on the pool cast cool light onto the folded face.
+  float waveY = vLipY + .48 * (front.g - .5) + .35 * (pockets - .5);
+  float cover = smoothstep(.86, 1.48, vWorld.y) * (1. - smoothstep(.16, .86, waveY));
+  cover *= (1. - .88 * opening) * (.45 + .12 * detail);
+  float crestRim = 1. - smoothstep(.06, .46, abs(waveY + .12));
+  float air = smoothstep(.37, .54, .41 * front.x + .38 * pockets + .21 * wash.g);
+  vec3 foamFace = mix(vec3(.027,.18,.32), vec3(.16,.46,.55), air);
+  veil = mix(veil, foamFace, .72 * cover);
+  white = mix(white, .12 + .40 * air + crestRim * (.22 + .22 * air), cover);
   ` + toe, 'fall cross light');
       fall.needsUpdate = true;
     }

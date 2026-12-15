@@ -39,7 +39,14 @@ function impactFoam(island) {
   // The impact throws a wide outflow and a lower return against the bank.
   // Adjacent grids use exactly the same transverse coordinate at each seam.
   for (const side of [-1, 1]) {
-    for (let x = -9; x < 10; x += 2) fans.push(x, side, 1, 2.5);
+    for (let x = -9; x < 10; x += 2) fans.push(x, side, 1, island.timeOfDay === 'night' ? 2.5 : 2.75);
+    if (island.timeOfDay === 'night') continue;
+    // Return the breaker around each end of the impact. Adjacent grids
+    // follow a common semicircle, including the roll of its crest.
+    for (const arc of [-2, 0, 2]) fans.push(arc, side, 1, 3.5);
+    for (let i = 0; i < 22; ++i) {
+      drops.push(side * (7.4 + 1.88 * random()), 3.37 * random() - 1.98, .023 + .042 * random(), random());
+    }
   }
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
@@ -90,7 +97,17 @@ void main(){
       float travel = v - .53 + .31 * rise + .39 * toe;
       lane.y = front + throwZ * travel + .16 * tongue;
       h = -.26 + edge * (rise * (peak + .32 * spume * rise) + .33 * sin(3.14159 * v));
-      if (side < 0.) {
+      if (aJet.w > 3.) {
+        float a = x * 0.5235988;
+        float bank = 1. - smoothstep(2.13, 3., abs(x));
+        float billow = .29 * sin(4.78 * x + .91 * eddy + 1.16 * side) + .18 * surge + .20 * tongue;
+        float fold = rise * (1.04 + .15 * eddy + .52 * billow + .14 * spume);
+        float radius = 1.39 - .91 * cos(3.14159 * v) + .35 * rise + .19 * billow + .13 * eddy;
+        lane = vec2(side * (7.57 + cos(a) * radius), -.12 + sin(a) * (radius + .32));
+        h = -.24 + bank * (fold + .19 * sin(3.14159 * v));
+      } else if (side > 0. && aJet.w > 2.6) {
+        h += edge * rise * (.29 + .24 * force + .13 * eddy);
+      } else if (side < 0.) {
         float bank = -.83 - .18 * sin(x * 1.34 + .72 * eddy) + .09 * tongue;
         lane.y = bank - (1.32 + .11 * eddy) * (v - .48 + .17 * rise + .33 * toe);
         lane.x -= .16 * rise * surge;
@@ -168,6 +185,21 @@ void main(){
       white = max(lipFoam, smoothstep(.365, .541, froth + .044 * rim - .087 * run));
       white = max(white, web * run * smoothstep(.38, .61, cell));
       white *= .74 + .26 * smoothstep(.26, .58, fleck + .07 * cap);
+      if (vSeed > 2.6) {
+        // A broken, opaque crest rolls above a cooler perforated skirt.
+        float head = 1. - smoothstep(.09, .245, abs(lip - .43 + .11 * (fleck - .5)));
+        float body = head * smoothstep(.26, .416, cell + .072 * web);
+        white = max(white, body * (.86 + .14 * cap));
+        cover = max(cover, body);
+        if (vSeed > 3.) {
+          // The side return thins into a broken wash. Leave small windows
+          // of pool water beneath the curled lip, not a solid vertical skirt.
+          float fringe = smoothstep(.48, .78, lip + .26 * (billow.x - .5));
+          float lace = .52 * cell + .34 * fleck + .14 * web;
+          cover *= 1. - fringe * (1. - smoothstep(.46, .66, lace));
+          white = mix(white, smoothstep(.405, .635, lace), .81 * fringe);
+        }
+      }
     } else if (vSeed > 1.0) {
       cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
       white = smoothstep(0.51, 0.65, cell + 0.10 * rim + 0.075 * web - 0.046 * fringe);

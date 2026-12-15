@@ -127,7 +127,13 @@ function bankMaterial(gradientMap, aerial, transmission) {
         if (grove > 0.) {
           vec2 uv = (uWestProjection * vec4(vBkPos, 1.)).xy;
           float gap = smoothstep(.36, .91, textureLod(uWestLight, uv, 0.).r);
-          vec3 light = mix(vec3(.59,.70,.80), vec3(1.09,1.05,.97), gap);
+          vec3 light = mix(vec3(.67,.78,.94), vec3(1.13,1.08,.98), gap);
+          // Warm the broken lip in the same openings that illuminate the
+          // trail. Crevices and the underside retain the blue sky fill.
+          float crown = smoothstep(.47, .9, shelter) * vBedding.w;
+          float sun = smoothstep(.08, .49, uSunDir.y);
+          float rim = smoothstep(.29, .54, .64 * gap + .36 * chip.g);
+          light *= mix(vec3(1.), vec3(1.82, 1.62, .98), crown * rim * sun);
           diffuseColor.rgb *= mix(vec3(1.), light, grove);
         }
       `);
@@ -140,7 +146,8 @@ function bankMaterial(gradientMap, aerial, transmission) {
 // position, so chips and seams meet even across differently oriented faces.
 function weatheredStone(kind, detail = true) {
   const ledge = kind === 'ledge', rubble = kind === 'chip';
-  const rock = kind === 'rock', bedding = [], runners = [];
+  const bank = kind === 'bank', rock = kind === 'rock' || bank;
+  const bedding = [], runners = [];
   const blade = [0, 0, 0, 0], panels = [];
   function triangle(a, b, c) {
     stone.triangle(a, b, c);
@@ -251,7 +258,7 @@ function weatheredStone(kind, detail = true) {
         }
         // Each side has two triangles per tier. Save a joint along
         // the upper edge of the second tier after displacing it.
-        if (ledge && i >= 8 * 6 && i < 16 * 6 && i % 6 === 3 && j + k === n && k < n)
+        if ((ledge || bank) && i >= 8 * 6 && i < 16 * 6 && i % 6 === 3 && j + k === n && k < n)
           runners.push(p);
         if (moss > .63 && j && k && j + k < n && rng() < .19) tuft(p, .048 + .087 * rng());
         if (j % stride === 0 && k % stride === 0) {
@@ -277,9 +284,9 @@ function weatheredStone(kind, detail = true) {
     const normal = vec(top.x, 0, top.z).normalize();
     const tangent = vec(-normal.z, 0, normal.x);
     let last = top;
-    const count = 3 + Math.floor(7 * rng());
+    const count = (bank ? 5 : 3) + Math.floor(7 * rng());
     for (let j = 1; j <= count; ++j) {
-      const anchor = top.clone().addScaledVector(normal, .041 + .008 * j)
+      const anchor = top.clone().addScaledVector(normal, (bank ? .065 : .041) + .008 * j)
         .addScaledVector(tangent, .034 * Math.sin(8 * top.x + j * 1.15));
       anchor.y -= .053 * j;
       anchor.z -= .006 * j;
@@ -290,12 +297,20 @@ function weatheredStone(kind, detail = true) {
       dir.y = -.035 - .079 * rng();
       const tint = mix([.078, .181, .03], [.56, .67, .089], rng() * (1 - .051 * j));
       saplingLeaf(stone, anchor, dir, .023 + .031 * rng(), tint);
+      if (bank && j % 3 !== 0) {
+        const pair = dir.clone().addScaledVector(tangent, -1.74 * dir.dot(tangent));
+        pair.y *= .61;
+        saplingLeaf(stone, anchor, pair, .018 + .019 * rng(), mix(tint, [.074, .213, .063], .47));
+      }
     }
   }
   source.dispose();
   const geometry = stone.geometry();
   if (rock) {
-    geometry.setAttribute('bedding', new THREE.Float32BufferAttribute(bedding, 4));
+    // Vines follow the last stone vertex. Leave their mineral mask at zero.
+    const layers = new Float32Array(geometry.attributes.position.count * 4);
+    layers.set(bedding);
+    geometry.setAttribute('bedding', new THREE.BufferAttribute(layers, 4));
     // Retain the small chisel cuts, particularly along a bedding seam.
     const normal = geometry.attributes.normal, local = vec();
     panels.forEach((facing, i) => {
@@ -1454,6 +1469,67 @@ function vergeButtress(ctx, t, socket, arm) {
 }
 
 
+// Catches of light sit along the outer shoots. Each shoot grows from
+// one of the actual branch joints, and also supplies one shadow sample.
+function bankSapling() {
+  const mesh = surface(true), rng = rngFrom(9017), sprays = [];
+  const stem = [vec(0, -.16, 0), vec(-.024, .043, .006), vec(-.052, .18, .02),
+    vec(-.095, .34, .033), vec(.008, .61, -.024), vec(.146, .98, -.107)];
+  saplingStem(mesh, stem, true);
+  const shade = [.023, .078, .064], green = [.099, .228, .079], sun = [.436, .533, .102];
+  underwood.forEach(([x, y, z, r, h], tier) => {
+    const start = stem[[3, 5, 4][tier]], centre = vec(x, y, z);
+    const knee = start.clone().lerp(centre, .55);
+    knee.y += tier === 1 ? -.092 : .14;
+    saplingShoot(mesh, [start, knee, centre, centre.clone().add(vec(.03, .08, .02))],
+      [.046, .036, .024, 0], 8);
+    let joint;
+    for (let j = 0; j < 15; ++j) {
+      const group = Math.floor(j / 3), forkIndex = j % 3;
+      const a = group * 2.4 + tier + (forkIndex - 1) * .55 + .28 * rng(), out = ring(a);
+      const len = r * (.33 + .55 * rng()), droop = j % 4 === 1;
+      if (!forkIndex) {
+        const root = knee.clone().lerp(centre, .46 + .46 * rng());
+        joint = root.clone().lerp(centre, .6).addScaledVector(ring(a + .47), r * (.2 + .08 * rng()));
+        joint.y += h * (.14 + .21 * rng());
+        saplingShoot(mesh, [root, root.clone().lerp(joint, .42).add(vec(.024, .033, .036)), joint,
+          joint.clone().addScaledVector(out, .04)], [.022, .019, .011, 0], 6);
+      }
+      const base = joint;
+      const end = centre.clone().addScaledVector(out, len);
+      end.y += h * (1.13 - len / r + .54 * rng() - (droop ? .59 : 0));
+      const bend = base.clone().lerp(end, .48);
+      bend.addScaledVector(ring(a + 1.57), .095 * (rng() - .5));
+      bend.y += .032 + .067 * rng();
+      saplingShoot(mesh, [base, bend, end, end.clone().addScaledVector(out, .041)],
+        [.011, .008, .004, 0]);
+      for (let k = -1; k <= 1; ++k) {
+        const fork = bend.clone().lerp(end, k ? .19 + .51 * rng() : .96);
+        const yaw = a + k * (.67 + .47 * rng());
+        const tip = fork.clone().addScaledVector(ring(yaw), .17 + .115 * rng());
+        tip.y += .058 + .164 * rng() - (droop ? .267 : 0);
+        twig(mesh, fork, tip, .007, .002);
+        const light = (tip.y - y) / h + (tier === 1 ? .11 : -.13) + .31 * (rng() - .5);
+        const colour = light < .1 ? mix(shade, green, rng() * .53) : mix(green, sun, Math.min(.88, .68 * light));
+        let area = 0;
+        for (let i = 0; i < 11; ++i) {
+          const t = (i + 1) / 11, bud = fork.clone().lerp(tip, t);
+          const angle = yaw + (i % 2 ? 1 : -1) * (.41 + rng() * 1.18);
+          const blade = ring(angle).multiplyScalar(.094 + .083 * rng());
+          blade.y = .095 * t - .102 * rng() - (droop ? .101 : 0);
+          const width = .036 + .022 * rng();
+          const tone = .49 + .43 * t + .27 * rng();
+          const tint = colour.map(c => c * tone);
+          saplingLeaf(mesh, bud, blade, width, tint);
+          area += 1.22 * width * blade.length();
+        }
+        sprays.push({ centre: fork.clone().lerp(tip, .71), area });
+      }
+    }
+  });
+  return { geometry: mesh.geometry(), sprays };
+}
+
 // West plateau. The gap between the two stands follows the existing
 // walkable saddle. Keep the branch geometry continuous through the clearing.
 function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
@@ -1548,6 +1624,51 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
     }
     patches.push(patch);
   }
+  // Stagger the banks. The higher ledge stops short of the open meadow
+  // and the lower return leaves a gap towards the water on the right.
+  for (const [x, z, yaw, width, height, depth, tint] of [
+    [-346.2, -515.1, -.18, 1.98, 2.66, 1.27, .83],
+    [-345.3, -513.78, .65, 1.32, 1.87, 1.15, .91],
+    [-343.84, -514.55, 2.3, 1.05, 1.26, .95, .99],
+    [-344.74, -506.03, -1.27, 1.63, 2.05, 1.31, .9],
+    [-345.82, -506.83, 2.1, .95, 1.4, .92, .82],
+  ]) {
+    const matrix = settle(ctx, x, z, yaw, width, height, depth);
+    const shadow = matrix.clone().scale(vec(1.32, 1, 1.32));
+    shadow.elements[13] += .028;
+    patches.push({ x, z, bank: [{ matrix, tint }], contact: [{ matrix: shadow }] });
+    shadeVolumes.push({ x, z, y: matrix.elements[13] + .39 * height, r: .43 * (width + depth), h: .47 * height });
+    obstacles.push({ x, z, r: .86 * depth, h: height, fans: [] });
+  }
+  const sapling = bankSapling(), clumps = [];
+  // Sheltered saplings use the same crown centres for the camera and
+  // the sun. Keep the root collars outside the winding trail.
+  for (const [x, z, yaw, width, height, tint] of [
+    [-352.6, -514.7, .78, 1.39, 1.64, .86],
+    [-350.8, -513.82, -2.7, 1.11, 1.04, .8],
+    [-347.85, -514.04, -2.25, 1.42, 1.51, .94],
+    [-344.03, -512.94, .56, .93, .91, .95],
+    [-342.35, -514.88, 2.2, 1.31, 1.47, .78],
+    [-339.2, -513.66, -1.67, 1.16, 1.05, 1.08],
+    [-352.84, -505.05, 1.47, 1.3, 1.37, .83],
+    [-349.04, -506.67, 2.61, 1.22, 1.32, .84],
+    [-346.4, -505.72, -.65, 1.07, 1.75, .92],
+    [-343.51, -506.53, 1.29, 1.1, 1.27, 1.04],
+    [-341.09, -506.75, -2.71, 1.04, .99, .87],
+  ]) {
+    const matrix = settle(ctx, x, z, yaw, width, height, width);
+    clumps.push({ matrix, tint });
+    transmission.stamp(sapling.sprays, matrix);
+    const fans = underwood.map(([a, b, c, r, h]) => {
+      const centre = vec(a, b, c).applyMatrix4(matrix);
+      return { x: centre.x, y: centre.y, z: centre.z, r: r * width, h: h * height };
+    });
+    shadeVolumes.push(...fans);
+    obstacles.push({ x, z, r: .135 * width, h: height, fans });
+  }
+  root.add(makeBatch({ name: 'vegetation-west-sapling', model: sapling, material: leaf, items: clumps }));
+  triangles += clumps.length * sapling.geometry.index.count / 3;
+  drawCalls++;
   // Partially buried chips collect at the edge of the tread.
   const ground = groundFor(ctx.groundY, ctx.terrain.cell);
   const gravel = { x: -335, z: -510, chip: [] };
@@ -1626,11 +1747,14 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
   const fronds = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-fern' });
   fronds.side = THREE.DoubleSide;
   const shade = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  const bank = bankMaterial(gradientMap, aerial, west.transmission);
+  bank.side = THREE.DoubleSide;
   const batches = [];
   let triangles = 0;
   for (const [key, geometry, mat, refined] of [
     ['pebble', riverPebble(), material],
     ['ledge', weatheredStone('ledge'), fronds],
+    ['bank', weatheredStone('bank'), bank],
     ['rock', weatheredStone('rock', false), bankMaterial(gradientMap, aerial, west.transmission), weatheredStone('rock')],
     ['chip', outcrop(true), material, weatheredStone('chip')],
     ['fern', bracken(), fronds, bracken(true)], ['contact', contactPatch(), shade],
