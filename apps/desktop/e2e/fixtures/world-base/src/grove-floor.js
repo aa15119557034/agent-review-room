@@ -10,8 +10,8 @@ const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 // Build in linear colour. Separate facets keep fracture planes crisp, with
 // blocked light baked at the base, between pinnules and below the moss lip.
-function surface(joinLeaves = false) {
-  // Only interior blade rows share normals. Preserve sharp tips and bark.
+function surface(joinLeaves = false, grainAngles) {
+  // Share normals only inside blades or along the continuous fork.
   const ids = joinLeaves ? new Map() : null, indices = [];
   const positions = [], colours = [];
   return {
@@ -29,6 +29,7 @@ function surface(joinLeaves = false) {
         }
         positions.push(...p);
         colours.push(...colour);
+        if (grainAngles) grainAngles.push(vertex[3]);
       }
     },
     geometry() {
@@ -545,7 +546,7 @@ function pendentShoot(mesh, start, direction, length, detail, tint) {
 
 // Carry a single ring through each elbow, instead of crossing two open
 // tubes. The side axis follows the previous ring to avoid spinning at a fork.
-function saplingShoot(mesh, path, widths, sides = 5) {
+function saplingShoot(mesh, path, widths, sides = 5, carve) {
   let side, previous;
   const bark = [.062, .035, .03], sun = [.21, .143, .072];
   for (let i = 0; i < path.length; ++i) {
@@ -564,8 +565,8 @@ function saplingShoot(mesh, path, widths, sides = 5) {
     for (let j = 0; j < sides; ++j) {
       const a = TAU * j / sides;
       const outward = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(cross, Math.sin(a));
-      const colour = mix(bark, sun, .49 + .42 * outward.y);
-      row.push([here.clone().addScaledVector(outward, widths[i]), colour]);
+      if (carve) row.push(carve(here, outward, widths[i], a));
+      else row.push([here.clone().addScaledVector(outward, widths[i]), mix(bark, sun, .49 + .42 * outward.y)]);
     }
     if (previous) for (let j = 0; j < sides; ++j) {
       const k = (j + 1) % sides;
@@ -928,7 +929,7 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks)
       .scale(vec(1.06, .89, 1.06)).setPosition(socket);
     const side = [];
     add(side, arm, lateral, 1.06, 1.08);
-    patches.push({ x: verge.x, z: verge.z, side, y: verge.y, buttress: vergeButtress(ctx, verge, socket, arm) });
+    patches.push({ x: verge.x, z: verge.z, side, y: verge.y, ...vergeButtress(ctx, verge, socket, arm) });
   }
   // Four protected groups per 24 m cell, each culled as one unit. This also
   // leaves an open side even where several close trees share the same cell.
@@ -1411,37 +1412,41 @@ function westMaterial(gradientMap, aerial, transmission, name) {
 // taper independently, leaving the original grooved stem between them.
 // Heights below the fork follow the first three rings of canopy D.
 function vergeButtress(ctx, t, socket, arm) {
-  const mesh = surface(), foot = vec(t.x, t.y, t.z);
+  const angles = [], mesh = surface(true, angles), foot = vec(t.x, t.y, t.z);
   const transform = (x, y, z) => vec(t.sx * x, t.sy * y, t.sx * z)
     .applyAxisAngle(vec(0, 1, 0), t.yaw).add(foot);
   const knee = transform(-.03, .5, .05), shoulder = transform(-.2, 1.65, .11);
   const high = transform(-.22, 3.1, -.2);
   const roots = [[1.73, 1.35, .88], [2.48, 2.02, 1.04], [3.17, 1.58, .87],
     [3.79, 2.49, .99], [4.68, 1.27, .81], [5.92, 1.86, .94]];
-  const bark = [.161, .087, .054], moss = [.077, .123, .048];
+  const bark = [.284, .156, .111], moss = [.077, .123, .048];
   for (const [angle, height, reach] of roots) {
     const toe = foot.clone().addScaledVector(ring(angle - .19), reach);
     const buried = ctx.groundY(toe.x, toe.z) - t.y - .22;
     let previous;
-    for (let j = 0; j <= 17; ++j) {
-      const a = j / 17, y = buried + (t.sy * height - buried) * a;
+    for (let j = 0; j <= 26; ++j) {
+      const a = j / 26, y = buried + (t.sy * height - buried) * a;
       const h = y / t.sy;
       const base = h < .5 ? foot.clone().lerp(knee, h * 2) : h < 1.65
         ? knee.clone().lerp(shoulder, (h - .5) / 1.15) : shoulder.clone().lerp(high, (h - 1.65) / 1.45);
       const r = t.sx * (h < .5 ? .342 - h * .214 : .235 - .037 * Math.min(h - .5, 1.15) - .018 * Math.max(0, h - 1.65));
       const flare = Math.max(0, 1 - y / .98) ** 2;
-      const axis = angle + .18 * Math.sin(4 * h + angle) - .19 * flare;
+      const axis = angle + .19 * Math.sin(4 * h + angle) - .19 * flare
+        + .066 * Math.cos(9 * h + 3 * angle) + .031 * Math.sin(16 * h + angle);
       const rise = (.14 + .06 * Math.cos(h * 6 + angle)) * (1 - a) + .34 * reach * flare;
+      const seam = .10 * Math.sin(11 * h + 3 * angle), open = .5 + .5 * Math.cos(7 * angle - 15 * h);
       const row = [];
-      for (const [u, rib, tone] of [[-1, -.9, .74], [-.51, .52, .92], [-.23, .67, 1.24],
-        [-.09, .39, .46], [.06, .83, 1.44], [.33, 1, 1.1], [.72, .44, .95], [1, -.9, .7]]) {
+      for (const [u, rib, tone] of [[-1, -.9, .74], [-.63, .43, .92], [-.29 + seam, .73, 1.11],
+        [-.12 + seam, .67 - .33 * open, .86 - .42 * open], [.02 + seam, .84, 1.08 + .21 * open],
+        [.29, 1, 1.08], [.46, .77, .79], [.72, .44, .95], [1, -.9, .7]]) {
         const width = .36 - .18 * a + .067 * Math.cos(4.3 * h + angle);
         const dir = ring(axis + u * width);
         const depth = r + rib * rise - .083 * (a ** 7 + Math.abs(u) ** 4);
         const p = base.clone().addScaledVector(dir, depth);
         const green = y < .8 + .32 * Math.sin(4 * angle) && Math.sin(7 * angle + 11 * h + u * 2) > -.18;
-        const light = tone * (.86 + .15 * Math.cos(angle + 5.8 * h + u)) * (1 - .4 * flare);
-        row.push([p, (green ? moss : bark).map(c => c * light)]);
+        const plate = Math.sin(27 * h + 9 * u + 4 * angle);
+        const light = tone * (.94 + .18 * Math.cos(angle + 5.8 * h + u) + .18 * plate) * (1 - .4 * flare);
+        row.push([p, (green ? moss : bark).map(c => c * light), false, axis + u * width]);
       }
       if (previous) for (let i = 1; i < row.length; ++i) {
         mesh.triangle(previous[i - 1], row[i - 1], previous[i]);
@@ -1458,14 +1463,74 @@ function vergeButtress(ctx, t, socket, arm) {
   saplingShoot(mesh, [start, start.clone().lerp(socket, .55).add(vec(-.12, 0, .14)),
     socket.clone().lerp(throat, .44).add(vec(-.086, -.12, 0)), throat, bend],
   [.152, .183, .152, .09, 0], 12);
+  // The opposite leader emerges from inside the bole below the live fork.
+  // Only the outer shoots turn over the path, well above the walking line.
+  const point = (x, y, z) => foot.clone().add(vec(x, y, z));
+  // Run the collar along the bole before lifting the fork away. The low
+  // ridges emerge individually and continue up the sloping limb.
+  const spine = [point(.022, .47, -.29), point(.038, 1.14, -.297), point(.11, 1.76, -.34),
+    point(.19, 2.34, -.45), point(.34, 2.86, -.64), point(.38, 3.17, -.99),
+    point(.52, 3.46, -1.28), point(.74, 3.94, -1.48), point(.99, 4.18, -1.63)];
+  const curve = new THREE.CatmullRomCurve3(spine);
+  const widths = [.076, .148, .175, .182, .155, .115, .081, .046, .019];
+  const leader = curve.getPoints(48);
+  saplingShoot(mesh, [...leader, point(1.08, 4.26, -1.7)], [...leader.map((_, i) => {
+    const a = Math.min(7, Math.floor(i / 6));
+    return THREE.MathUtils.lerp(widths[a], widths[a + 1], i / 6 - a);
+  }), 0], 36, (centre, outward, radius, angle) => {
+    const y = centre.y - foot.y;
+    const grain = angle + .12 * Math.sin(y * 3.7 + angle) + .042 * Math.cos(y * 9 - 3 * angle);
+    const ridge = Math.sin(7 * grain + .62 * Math.cos(y * 5 + angle));
+    const split = Math.max(0, Math.cos(12 * grain - y * 2.3)) ** 3;
+    const plate = Math.sin(13 * y + 5 * angle) * Math.cos(4 * grain - y);
+    const depth = radius * (1 + .051 * ridge - .054 * split + .026 * plate);
+    const seam = THREE.MathUtils.smoothstep(y, .9, 1.63);
+    const light = 1.11 - .11 * seam + (.44 + .56 * seam) * (.19 * ridge + .14 * plate - .35 * split) + .21 * outward.y;
+    const tone = mix([.339, .182, .128], [.14, .087, .052], THREE.MathUtils.smoothstep(y, 2.24, 3.93));
+    return [centre.clone().addScaledVector(outward, depth), tone.map(c => c * light), true, grain];
+  });
+  // Each crownlet has a bare basal length and a few pairs of terminal
+  // shoots. Their open gaps and projected areas also enter the sun bake.
+  const leaves = surface(true), sprays = [], rng = rngFrom(889);
+  for (const [i, x, y, z, size] of [
+    [4, -.64, 3.72, -.97, .60], [5, .11, 3.56, -2.14, .47],
+    [6, 1.55, 3.89, -1.19, .54], [7, .53, 4.62, -1.32, .49],
+    [8, 1.41, 4.34, -2.03, .55],
+  ]) {
+    const base = spine[i], tip = point(x, y, z);
+    const elbow = base.clone().lerp(tip, .46).add(vec(-.06, .16, .035));
+    const bud = elbow.clone().lerp(tip, .68);
+    saplingShoot(mesh, [base, elbow, bud, tip, tip.clone().add(vec(.05, .05, -.03))],
+      [.074 - .005 * i, .035, .021, .013, 0], 9);
+    let area = 0;
+    for (let k = 0; k < 7; ++k) {
+      const a = 2.4 * k + i, axis = ring(a), across = ring(a + Math.PI / 2);
+      const foot = k < 3 ? bud : tip;
+      const end = tip.clone().addScaledVector(axis, size * (.57 + .39 * rng()));
+      end.y += size * (.46 * Math.sin(a * 2.6) + .18 * rng());
+      const arch = foot.clone().lerp(end, .46).add(vec(0, .08, 0));
+      saplingShoot(mesh, [foot, arch, end], [.012, .008, 0]);
+      for (let j = 0; j < 7; ++j) {
+        const from = j < 2 ? foot.clone().lerp(arch, .32 + .41 * j) : arch.clone().lerp(end, (j - 2) / 4);
+        const shoot = axis.clone().multiplyScalar(.11 + .16 * rng())
+          .addScaledVector(across, (j % 2 ? 1 : -1) * (.12 + .097 * rng()));
+        shoot.y = .11 * Math.cos(3 * a) + .14 * rng() - .029 * j;
+        const width = .041 + .035 * rng();
+        const value = THREE.MathUtils.clamp(.42 + .69 * (end.y - tip.y) + .24 * rng(), .1, .93);
+        saplingLeaf(leaves, from, shoot, width, mix([.027, .104, .058], [.324, .519, .078], value));
+        area += width * shoot.length() * 1.21;
+      }
+    }
+    sprays.push({ centre: tip.clone().sub(foot), area, r: size, h: size * .63 });
+  }
   const g = mesh.geometry().translate(-t.x, -t.y, -t.z);
   const pos = g.attributes.position;
   const grain = new THREE.BufferAttribute(new Int16Array(pos.count * 2), 2, true);
   for (let i = 0; i < pos.count; ++i) {
-    const angle = Math.atan2(pos.getZ(i), pos.getX(i));
-    grain.setXY(i, .83 * Math.cos(angle), .83 * Math.sin(angle));
+    const angle = angles[i] ?? Math.atan2(pos.getZ(i), pos.getX(i));
+    grain.setXY(i, .98 * Math.cos(angle), .98 * Math.sin(angle));
   }
-  return g.setAttribute('uv', grain);
+  return { buttress: g.setAttribute('uv', grain), tips: leaves.geometry().translate(-t.x, -t.y, -t.z), sprays };
 }
 
 
@@ -1560,8 +1625,16 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
     const geometry = verge.buttress;
     const items = [{ x: verge.x, y: verge.y, z: verge.z }];
     root.add(makeBatch({ name: 'vegetation-west-buttress', model: { geometry }, material: wood, items }));
-    triangles += geometry.attributes.position.count / 3;
-    drawCalls++;
+    const tips = makeBatch({ name: 'vegetation-west-leader', model: { geometry: verge.tips }, material: leaf, items });
+    root.add(tips);
+    tips.getMatrixAt(0, matrix);
+    transmission.stamp(verge.sprays, matrix);
+    for (const { centre, r, h } of verge.sprays) {
+      const { x, y, z } = centre.clone().applyMatrix4(matrix);
+      shadeVolumes.push({ x, y, z, r, h });
+    }
+    triangles += (geometry.index.count + verge.tips.index.count) / 3;
+    drawCalls += 2;
   }
   for (const seed of [63, 1]) {
     const model = groveTree(seed);

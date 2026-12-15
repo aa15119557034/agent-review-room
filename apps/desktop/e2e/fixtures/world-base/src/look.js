@@ -375,6 +375,12 @@ export function createLook(renderer, camera) {
   }
   vec3 Nw;`, 'cascade exposed gravel');
     ground.fragmentShader = insert(ground.fragmentShader, 'rockAmt = hblend(rockW, m.h, rh, 0.9);', `
+    // The near path looks past the cascade's radial fade onto this west
+    // face. Confine the rock treatment to that wall, below the grass rim.
+    float westWall = smoothstep(30., 53., P.y) * smoothstep(.27, .52, slope)
+      * (1. - smoothstep(18., 36., abs(P.x + 189.)))
+      * smoothstep(-684., -651., P.z) * (1. - smoothstep(-587., -548., P.z));
+    gorge = max(gorge, westWall * uCascadeLod);
     if (gorge > 0.0){
       // A skewed fracture field in cliff space. Vary both dip and slab
       // length, so joints expire locally instead of tracing elevation.
@@ -408,6 +414,31 @@ export function createLook(renderer, camera) {
       vec3 wallNormal = normalize(N + vec3(facet.x, facet.y, -facet.x * 0.54) * 0.39);
       stone = mix(stone, stone * vec3(0.48, 0.54, 0.56), tide * 0.63);
       stone = mix(stone, vec3(0.16, 0.20, 0.086), moss * 0.58);
+      if (westWall > 0.) {
+        // Broad dipping beds die out along the wall. The chipped upper
+        // face receives the sun and the undercut retains cool sky light.
+        mat2 dip = mat2(1., .17, -.18, 1.);
+        vec2 bedUv = dip * vec2(P.z + 610., P.y) + vec2(.31, -.23) * (P.x + 189.);
+        vec2 scale = vec2(1.06, 2.73) / 256.;
+        vec2 dx = (dip * dPx.zy + vec2(.31, -.23) * dPx.x) * scale;
+        vec2 dy = (dip * dPy.zy + vec2(.31, -.23) * dPy.x) * scale;
+        vec4 beds = textureGrad(uNoiseTex, bedUv * scale, dx, dy);
+        vec4 chips = textureGrad(uNoiseTex, bedUv * scale * 4.2 + .017 * beds.rb, dx * 4.2, dy * 4.2);
+        float split = beds.r - .5 + .22 * (beds.g - .5) + .12 * (chips.a - .5);
+        float broken = smoothstep(.30, .56, .71 * beds.b + .29 * chips.r);
+        float cut = (1. - smoothstep(.006, .042, abs(split))) * broken;
+        float lip = smoothstep(.004, .043, split) * (1. - smoothstep(.048, .125, split)) * broken;
+        float plane = smoothstep(.39, .55, beds.a + .19 * (chips.g - .5));
+        vec3 face = stone * mix(vec3(.80,.82,.88), vec3(1.12,1.05,.94), plane);
+        face *= 1. + .17 * lip - .39 * cut;
+        float soil = smoothstep(.49, .62, .61 * beds.g + .39 * chips.b)
+                   * smoothstep(.18, .52, N.y + .38 * lip) * smoothstep(73., 109., P.y);
+        face = mix(face, vec3(.107,.146,.054), soil * .86);
+        stone = mix(stone, face, westWall);
+        vec3 relief = vec3(.0, .33 * lip - .23 * cut + .18 * (plane - .5), .35 * (beds.b - .5));
+        wallNormal = normalize(wallNormal + westWall * relief);
+        seam = max(seam, westWall * cut);
+      }
       rc = mix(rc, stone, gorge);
       rh = mix(rh, 0.70 - 0.28 * seam, gorge);
       rr = mix(rr, mix(0.84, 0.52, tide), gorge);
@@ -468,7 +499,8 @@ export function createLook(renderer, camera) {
       // accelerating sheet. Sample before edge discard for stable mip levels.
       const flow = 'float travel = t - uTime;';
       fall.fragmentShader = insert(fall.fragmentShader, flow, flow + `
-  vec2 front = ntex(vec2(12. * vBank + 3.1 * vBend, 493. * travel + 7. * vBend)).rg;`, 'fall packets');
+  vec2 front = ntex(vec2(14. * vBank + 3.1 * vBend, 463. * travel + 5.5 * vBend)).rg;
+  vec2 pen = ntex(vec2(74. * vBank + 3.4 * vBend + 1.8 * front.r, 116. * travel + 3.7 * front.g)).br;`, 'fall packets');
       // Thin only the exposed edge of a detached stream. Both faces of
       // the rounded jet share q, so the neck does not unzip its seam.
       const frill = 'edge += roll * (0.14 + 0.81 * (fray - 0.49));';
@@ -479,26 +511,40 @@ export function createLook(renderer, camera) {
   edge += jet * smoothstep(.14, .89, abs(q)) * (.34 * narrow + .23 * (bubbles.x - .42));`, 'fall exposed frill');
       const toe = 'veil = mix(veil, vec3(0.135, 0.51, 0.65), roll);';
       fall.fragmentShader = insert(fall.fragmentShader, toe, `
-  float crossFlow = smoothstep(.9, 3.2, vWorld.y) * (1. - smoothstep(13., 24., vWorld.y));
-  float shoulder = vWorld.y + 1.04 * vBend + 4.6 * (front.x - .5) + 1.15 * (folds.g - .5);
-  float topFace = smoothstep(4.9, 5.55, shoulder) * (1. - smoothstep(9.8, 14., shoulder));
-  float foamCell = .68 * front.y + .22 * folds.x + .10 * bubbles.x + .053 * vBend;
-  float ridge = smoothstep(.444, .517, foamCell);
-  vec3 recess = mix(vec3(.011,.093,.218), vec3(.032,.252,.404), ridge);
-  vec3 crestFace = mix(vec3(.047,.306,.46), vec3(.202,.577,.714), ridge);
-  veil = mix(veil, mix(recess, crestFace, topFace), crossFlow * (.51 + .22 * topFace));
-  float rimLight = smoothstep(.558, .634, foamCell) * smoothstep(.28, .61, pockets);
-  float glimmer = smoothstep(.39, .57, .59 * front.x + .27 * pockets + .14 * bubbles.y);
-  white *= 1. - (1. - glimmer) * (.76 * crossFlow + .11 * jet);
-  white = max(white, .69 * rimLight * topFace * crossFlow);
-  // Use the broad travelling patches of the main sheet on the outer
-  // returns too. Keep only short flashes on their exposed rims.
-  float bankFace = opening * crossFlow;
-  float airPockets = .41 * front.x + .30 * front.y + .17 * folds.y + .12 * pockets;
-  vec3 bankBlue = mix(vec3(.019,.151,.294), vec3(.152,.51,.64), smoothstep(.413, .529, airPockets));
-  veil = mix(veil, bankBlue, .47 * bankFace);
-  float flakes = smoothstep(.555, .636, airPockets + .084 * (ribbons.g - .5));
-  white = mix(white, .38 * white + .58 * flakes, bankFace);
+  // Compose a light-facing shelf, a broken cyan lip and a darker hanging
+  // face. All three use flight time, including the thin exposed jets.
+  float apronY = vWorld.y + 1.09 * vBend + 4.3 * (front.x - .5) + 1.43 * (folds.g - .5) + 1.76 * (pen.g - .5);
+  float crossFlow = smoothstep(.65, 2.9, vWorld.y) * (1. - smoothstep(12., 23., vWorld.y));
+  float faceLit = smoothstep(4.7, 5.32, apronY);
+  float hook = 1. - smoothstep(.08, .54, abs(apronY - 5.24));
+  float foamCell = .47 * front.y + .16 * folds.x + .09 * bubbles.x + .10 * wash.g + .18 * pen.r + .053 * vBend;
+  float ridge = smoothstep(.464, .497, foamCell);
+  float shelfPatch = smoothstep(.545, .577, foamCell);
+  vec3 recess = mix(vec3(.009,.102,.215), vec3(.024,.207,.322), ridge);
+  vec3 crestFace = mix(vec3(.048,.345,.503), vec3(.177,.532,.661), ridge);
+  vec3 faceBlue = mix(recess, crestFace, faceLit);
+  faceBlue = mix(faceBlue, vec3(.30,.645,.726), (.58 * shelfPatch + .40 * hook) * faceLit);
+  veil = mix(veil, faceBlue, crossFlow * (.76 + .105 * faceLit));
+  // Tapered strokes split the reflected sky into flowing strands. Keep
+  // their width in bank coordinates across the front and rear folds.
+  float fork = .57 * pen.r + .26 * pen.g + .09 * ribbons.y + .08 * front.x;
+  float dash = smoothstep(.545, .57, fork + .035 * (front.g - .5));
+  float chalk = smoothstep(.591, .645, fork) * smoothstep(.3, .53, .58 * pen.g + .42 * folds.y);
+  float streakMask = smoothstep(.1, .47, k) * smoothstep(1., 4.7, vWorld.y);
+  float cobalt = smoothstep(.407, .49, .44 * wash.r + .18 * front.g + .22 * pen.g + .16 * mass + .077 * vBend);
+  vec3 sky = mix(vec3(.024,.206,.337), vec3(.132,.467,.621), cobalt);
+  float upper = streakMask * (1. - crossFlow);
+  veil = mix(veil, sky, .52 * upper);
+  float rimLight = smoothstep(.562, .599, foamCell) * smoothstep(.38, .57, pockets);
+  float flake = smoothstep(.592, .653, .63 * front.x + .25 * pockets + .12 * bubbles.y);
+  float reflected = max(.77 * rimLight * faceLit, .61 * flake);
+  float glazing = crossFlow * (.89 - .34 * opening) + .52 * upper;
+  white = mix(white, reflected * (.58 + .42 * faceLit), glazing);
+  veil = mix(veil, vec3(.203,.531,.694), .42 * dash * streakMask);
+  white = max(white, streakMask * max(.86 * chalk, dash * (.22 + .34 * shelfPatch)));
+  white = max(white, crossFlow * hook * smoothstep(.495, .587, foamCell) * .51);
+  // Shorter flecks on exposed edges preserve the return behind the sheet.
+  white = max(white, .65 * jet * smoothstep(.56,.63,pockets) * (.42 + .58 * margin));
   // The solid waves on the pool cast cool light onto the folded face.
   float waveY = vLipY + .48 * (front.g - .5) + .35 * (pockets - .5);
   float cover = smoothstep(.86, 1.48, vWorld.y) * (1. - smoothstep(.16, .86, waveY));
@@ -864,6 +910,8 @@ void main(){`, 'cascade rock toes');
       new THREE.Vector3(base.x - 145, base.y - 50, base.z - 145),
       new THREE.Vector3(base.x + 145, top.y + 30, base.z + 145),
     );
+    // The far end of the west face lies outside the spray bounds.
+    const westFace = new THREE.Box3(new THREE.Vector3(-225, 30, -684), new THREE.Vector3(-153, top.y + 30, -548));
     const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4(), eye = new THREE.Vector3();
     const before = scene.onBeforeRender;
     scene.onBeforeRender = function onBeforeRender(activeRenderer, activeScene, view, target) {
@@ -873,8 +921,9 @@ void main(){`, 'cascade rock toes');
       const visible = distance < 550 && frustum
         .setFromProjectionMatrix(viewProjection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
         .intersectsBox(bounds);
-      if (visible) lod.value = 1 - THREE.MathUtils.smoothstep(distance, 400, 550);
-      terrainMesh.material = visible ? cascadeTerrain : terrain;
+      const showTerrain = visible || (distance < 550 && frustum.intersectsBox(westFace));
+      if (showTerrain) lod.value = 1 - THREE.MathUtils.smoothstep(distance, 400, 550);
+      terrainMesh.material = showTerrain ? cascadeTerrain : terrain;
       waterMesh.material = visible ? cascadeWater : water;
       rocks.group.visible = visible;
       mist.visible = visible;

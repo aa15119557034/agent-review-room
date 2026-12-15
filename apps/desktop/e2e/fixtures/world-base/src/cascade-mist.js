@@ -39,7 +39,8 @@ function impactFoam(island) {
   // The impact throws a wide outflow and a lower return against the bank.
   // Adjacent grids use exactly the same transverse coordinate at each seam.
   for (const side of [-1, 1]) {
-    for (let x = -9; x < 10; x += 2) fans.push(x, side, 1, island.timeOfDay === 'night' ? 2.5 : 2.75);
+    const kind = island.timeOfDay === 'night' ? 2.5 : side < 0 ? 2.25 : 2.75;
+    for (let x = -9; x < 10; x += 2) fans.push(x, side, 1, kind);
     if (island.timeOfDay === 'night') continue;
     // Return the breaker around each end of the impact. Adjacent grids
     // follow a common semicircle, including the roll of its crest.
@@ -107,6 +108,17 @@ void main(){
         h = -.24 + bank * (fold + .19 * sin(3.14159 * v));
       } else if (side > 0. && aJet.w > 2.6) {
         h += edge * rise * (.29 + .24 * force + .13 * eddy);
+      } else if (side < 0. && aJet.w < 2.5) {
+        // The bank return runs sideways. Broad crests stretch across
+        // neighbouring grids, then tip into the outflow at different times.
+        float sweep = sin(1.24 * x + 2.17 * uTime + .59 * eddy);
+        float rush = sin(2.73 * x + 3.15 * uTime + .74 * sweep);
+        float spilling = smoothstep(-.52, .36, sweep + .32 * rush);
+        float crestH = .49 + .17 * force + .24 * spilling + .083 * rush + .049 * tongue;
+        float run = v - .46 + .18 * rise + .24 * toe;
+        lane.x = x + rise * (.39 + .15 * sweep + .051 * rush);
+        lane.y = -.88 - .14 * eddy - (1.45 + .14 * sweep) * run;
+        h = -.21 + edge * (rise * crestH + .122 * sin(3.14159 * v));
       } else if (side < 0.) {
         float bank = -.83 - .18 * sin(x * 1.34 + .72 * eddy) + .09 * tongue;
         lane.y = bank - (1.32 + .11 * eddy) * (v - .48 + .17 * rise + .33 * toe);
@@ -134,6 +146,11 @@ void main(){
     if (aJet.w < 2.0) {
       float forward = smoothstep(.28, 2.25, abs(lane.y));
       h = mix(h, (h + .16) * (.88 - .68 * forward) - .16, .82 + .18 * vRoll);
+      // Short sheets behind the return should feed the crest, rather
+      // than standing up as a second row of independent arches.
+      float wash = (1. - smoothstep(.05, 1.21, aJet.y)) * ${island.timeOfDay === 'night' ? '0.' : '1.'};
+      lane.x += wash * r * (.41 * u + .36 * sin(3.14159 * v));
+      h /= 1. + wash * 1.69 * max(h, 0.);
     }
   } else {
     float speed = 4.7 + seed * 6.0;
@@ -167,6 +184,8 @@ void main(){
   } else {
     vec2 uv = vSheet * vec2(114.0, 132.0) + vec2(vSeed * 118.0, -uTime * 61.0);
     if (vSeed > 2.0) uv = vec2(753.0 * vSheet.x - 14.0 * uTime, 175.0 * vSheet.y - 87.0 * uTime);
+    bool returning = vSeed > 2. && vSeed < 2.5;
+    if (returning) uv = vec2(285. * vSheet.x + 28. * uTime + 14. * vSheet.y, 182. * vSheet.y - 78. * uTime);
     vec2 billow = ntex(uv).rg;
     float cell = billow.x * 0.69 + ntex(uv * 2.24).a * 0.31;
     float lip = vSheet.y + (billow.y - 0.5) * 0.29;
@@ -185,7 +204,16 @@ void main(){
       white = max(lipFoam, smoothstep(.365, .541, froth + .044 * rim - .087 * run));
       white = max(white, web * run * smoothstep(.38, .61, cell));
       white *= .74 + .26 * smoothstep(.26, .58, fleck + .07 * cap);
-      if (vSeed > 2.6) {
+      if (returning) {
+        // Long foam tongues and short gaps follow the same sideways roll.
+        // Expose the water between them instead of shading a solid skirt.
+        float film = .54 * cell + .26 * fleck + .20 * billow.g;
+        float head = 1. - smoothstep(.06, .187, abs(lip - .428 + .06 * (fleck - .5)));
+        float broken = smoothstep(.271, .456, film + .032 * web);
+        float lace = smoothstep(.48, .624, film + .11 * web - .065 * run);
+        cover = max(head * broken, lace);
+        white = max(head * (.78 + .22 * broken), smoothstep(.426, .605, film + .094 * web - .052 * run));
+      } else if (vSeed > 2.6) {
         // A broken, opaque crest rolls above a cooler perforated skirt.
         float head = 1. - smoothstep(.09, .245, abs(lip - .43 + .11 * (fleck - .5)));
         float body = head * smoothstep(.26, .416, cell + .072 * web);
@@ -212,6 +240,7 @@ void main(){
     // splashes overlap. Anchor its foot to the pool, independent of fan UVs.
     vec2 current = ntex(vWorld.xz * 64.0 - uFlow * (uTime * 44.0)).ra;
     float foot = 1.0 - smoothstep(0.27, 0.82, vWorld.y + (current.x - 0.5) * 0.58);
+    if (returning) foot *= 1. - .61 * rim;
     float nearFoam = 1.0 - smoothstep(2.5, 7.0, distance(cameraPosition, vWorld));
     white *= 1.0 - (0.77 - .27 * nearFoam) * foot * smoothstep(0.35, 0.58, current.y);
     white = mix(white, .69 + .31 * white, nearFoam * .56 * (1.0 - vRoll));

@@ -1,6 +1,7 @@
 // Original three-building composition. Geometry/atlas helpers retain Sakuragaoka
 // MIT provenance; photo-source PBR maps are pinned separately in apartment-assets.json.
 import * as THREE from 'three';
+import { GB, Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
 import { buildWindow } from '../upstream/sakuragaoka/src/world/houses/house.js';
 import { PAL } from '../upstream/sakuragaoka/src/world/houses/lot.js';
 import { addLaundryRail } from './neighborhood-props.js';
@@ -293,6 +294,130 @@ function roofscape(H, F, { width: w, depth: d, floors }, wall, trim, steel) {
     maxY: top + Math.max(2.36, roomHeight + .31), sourceGeometry: 'Actual caps, rails, room, louvres, tank bands and connecting pipe; no scaled proxy' };
 }
 
+// Spin the door section around its own axis. The original steel sleeve ends
+// at z=-.3175, the blue insert at -.28. The new rolled lip seats over both.
+function washerDoor(machine) {
+  // Keep the return curved, with a narrow picked-out fold separating the
+  // broad brushed-metal face from the dark recessed gasket.
+  const radius = .189;
+  const section = [
+    [.318, .374, '#9da9a9', '#798891'],
+    [.308, .370, '#586774', '#384657'],
+    [.298, .340, '#71858f', '#455668'],
+    [.288, .300, '#859598', '#506171'],
+    [.286, .297, '#b0bfc0', '#71818d'],
+    [.270, .274, '#c1c9c6', '#7a8d9d'],
+    [.268, .272, '#f2f1df', '#9eabae'],
+    [.263, .267, '#e8e9de', '#aab9bb'],
+    [.262, .266, '#98a9af', '#778894'],
+    [.240, .259, '#98a9af', '#778894'],
+    [.238, .259, '#566572', '#3c5368'],
+    [.230, .260, '#536773', '#566f7c'],
+    [.228, .262, '#142538', '#192a42'],
+    [.211, .274, '#172539', '#213246'],
+    [.205, .274, '#314958', '#637e8a'],
+    [.198, .271, '#425f6d', '#8da8ae'],
+    [.196, .270, '#102333', '#203144'],
+    [radius, .270, '#102333', '#203144'],
+  ];
+  const segments = 48;
+  const shape = new THREE.LatheGeometry(section.map(([r, d]) => new THREE.Vector2(r, -d)), segments);
+  shape.rotateX(Math.PI / 2);
+  const { position, normal, uv } = shape.attributes;
+  const p = Array.from(position.array), n = Array.from(normal.array), u = Array.from(uv.array);
+  const i = Array.from(shape.index.array), c = [];
+  const paint = section.map(([, , hi, lo]) => [new THREE.Color(hi), new THREE.Color(lo)]);
+  for (let j = 0; j < position.count; j++) {
+    const k = j % section.length;
+    const upper = position.getY(j) + position.getX(j) * .35 > -.06;
+    paint[k][upper ? 0 : 1].toArray(c, c.length);
+  }
+  shape.dispose();
+
+  // Cut the shallow dome into oblique chords. The chord ends coincide with
+  // the lathed rim. Split colours at the chords but keep continuous normals.
+  const step = Math.PI * 2 / segments, quarter = segments / 4;
+  const cos = Math.cos(3 * step), sin = Math.sin(3 * step);
+  const bow = .021 / (radius * radius);
+  const point = (row, t, tint) => {
+    const a = row * step, dx = radius * Math.cos(a) * t, dy = radius * Math.sin(a);
+    const x = cos * dx - sin * dy, y = sin * dx + cos * dy;
+    p.push(x, y, -.249 - bow * (x * x + y * y));
+    n.push(2 * bow * x, 2 * bow * y, 1);
+    u.push(.5 + x / (2 * radius), .5 + y / (2 * radius));
+    tint.toArray(c, c.length);
+  };
+  // The ceiling strip crosses the four domes at slightly different places.
+  const highlight = [6, 7, 6, 7][machine], offset = [1, 3, 2, 4][machine];
+  const tint = new THREE.Color();
+  for (let row = -quarter; row < quarter; row++) {
+    const tone = row < -8 ? '#6c8b95' : row < -5 ? '#406377' :
+      row < 3 ? '#1b3149' : row < 8 ? '#3c576d' : '#24394f';
+    for (let k = 0; k < 12; k++) {
+      const strip = row === highlight && (k >= offset && k < offset + 4 || k === offset + 5);
+      tint.set(strip ? '#c1dbd9' : tone);
+      const a = k / 6 - 1, b = (k + 1) / 6 - 1, base = p.length / 3;
+      point(row, a, tint);
+      point(row, b, tint);
+      point(row + 1, b, tint);
+      point(row + 1, a, tint);
+      if (row !== -quarter) i.push(base, base + 1, base + 2);
+      if (row !== quarter - 1) i.push(base, base + 2, base + 3);
+    }
+  }
+  return { p, n, u, i, c };
+}
+
+// One non-decal interior batch in the same local frame as the washer bodies.
+// Reuse the city's vertex-colour material and its normal disposal path.
+function addWasherFronts(H, F, front, centers) {
+  const gb = new GB(H.ctx), frame = new Frame(gb, F.m), m = H.M.plain;
+  for (const [machine, x] of centers.entries()) {
+    const f = frame.sub(x, 0, front);
+    f.raw(m, null, washerDoor(machine), 0, .77, 0);
+    // Hinge, short recessed grip, console seam and kick plate.
+    f.box(m, '#687d88', .043, .115, .066, -.282, .77, -.318);
+    f.box(m, '#546d79', .047, .107, .048, .267, .77, -.277);
+    f.box(m, '#d3dfda', .027, .115, .025, .281, .77, -.247);
+    f.box(m, '#8d9da0', .753, .014, .01, 0, 1.128, -.372);
+    f.box(m, '#b2bdba', .734, .081, .014, 0, .214, -.372);
+    f.box(m, '#5f7780', .70, .018, .018, 0, .26, -.371);
+    // Seven-segment minute display and small printed controls. Only the
+    // front faces carry ink, with no separate texture or lighting pass.
+    const ink = '#1f3949', mint = '#a7e4d8';
+    const mark = (x, y, w, h, color, z) =>
+      f.box(m, color, w, h, .002, x, y, z, { skip: 'rltdb' });
+    f.box(m, '#142638', .153, .073, .014, -.148, 1.24, -.353);
+    const minutes = ['08', '24', '15', '32'][machine];
+    const strokes = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgecd', 'abc', 'abcdefg', 'abcdfg'];
+    const bars = [[0, .020], [.013, .010], [.013, -.010], [0, -.020],
+      [-.013, -.010], [-.013, .010], [0, 0]];
+    for (let digit = 0; digit < 2; digit++) {
+      for (const id of strokes[minutes[digit]]) {
+        const [dx, dy] = bars[id.charCodeAt(0) - 97];
+        mark(-.19 + digit * .045 + dx, 1.24 + dy, dx ? .006 : .023, dx ? .017 : .006, mint, -.343);
+      }
+    }
+    mark(-.101, 1.225, .015, .007, '#f0b76e', -.343);
+    for (let j = 0; j < 3; j++) {
+      f.box(m, j === 2 ? '#edaf59' : '#d4dfda', .041, .036, .015, -.017 + j * .056, 1.24, -.352);
+    }
+    for (const x of [-.017, .039]) mark(x, 1.24, .022, .005, ink, -.342);
+    mark(.039, 1.24, .005, .022, ink, -.342);
+    f.raw(m, ink, { p: [-.008, -.011, 0, .011, 0, 0, -.008, .011, 0],
+      n: [0, 0, 1, 0, 0, 1, 0, 0, 1], u: [0, 0, 1, .5, 0, 1], i: [0, 1, 2] }, .095, 1.24, -.341);
+    f.cyl(m, '#243d48', .053, .02, .188, 1.24, -.354, { seg: 24, rx: Math.PI / 2 });
+    f.cyl(m, '#c6cec9', .037, .036, .188, 1.24, -.349, { seg: 24, rx: Math.PI / 2 });
+    const angle = [0, -.7, .7, 0][machine];
+    f.box(m, ink, .007, .025, .004, .188 - .020 * Math.sin(angle), 1.24 + .020 * Math.cos(angle),
+      -.329, { rz: angle });
+  }
+  const [mesh] = gb.flush(H.ctx, 'laundry-washer-fronts');
+  mesh.userData.noDecal = true;
+  H.ctx.noOutline(mesh);
+  return gb.tris;
+}
+
 function buildLaundryShop(H, F, front) {
   const { M, gb } = H, start = gb.tris;
   const teal = '#326e70', dark = '#274e54', cream = '#eee9d9', brass = '#c8ac79';
@@ -303,12 +428,14 @@ function buildLaundryShop(H, F, front) {
   // Warm ceiling strips make the shop read as open and lit from the street.
   for (const z of [front - .6, front - 1.6]) F.box(M.lamp, null, 4.6, .04, .16, 0, 2.3, z, { shadow: false });
   // Visible front-load machines identify the small shop without a new text atlas.
-  for (const x of [-2.1, -1.2, 1.2, 2.1]) {
+  const centers = [-2.1, -1.2, 1.2, 2.1];
+  for (const x of centers) {
     F.boxB(M.plain, '#e9e9e2', .76, 1.25, .65, x, .14, front - .7);
     F.cyl(M.metal, '#8e949b', .265, .055, x, .77, front - .345, { seg: 12, rx: Math.PI / 2 });
     F.cyl(M.plain, '#43586b', .205, .06, x, .77, front - .31, { seg: 12, rx: Math.PI / 2 });
     F.box(M.plain, teal, .5, .10, .02, x, 1.24, front - .365);
   }
+  const washerFrontTriangles = addWasherFronts(H, F, front, centers);
   for (const x of [-3, -.6, .6, 3]) F.boxB(M.metal, '#8e949b', .055, 2.25, .07, x, .14, front + .035);
   F.box(M.metal, '#8e949b', 6, .055, .07, 0, 2.36, front + .035);
   // The city owns this clear-glass clone; shared house glass stays unchanged.
@@ -346,7 +473,7 @@ function buildLaundryShop(H, F, front) {
     glass: [-1.8, 1.8].map(x => ({ position: [x, 1.76, front + .034], size: [1.06, .28] })),
     servicePanel: { position: [3.5, 1.47, front + .081], size: [.50, .78] },
     canopy: { width: 6.25, projection: 1.05, fasciaHeight: .46, top: 2.825 },
-    entryWidth: 1.14, machineCount: 4, atlasRegions: 3, extraTexturePages: 0 };
+    entryWidth: 1.14, machineCount: centers.length, washerFrontTriangles, atlasRegions: 3, extraTexturePages: 0 };
 }
 
 function atlasCard(F, reg, w, h, x, y, z) {

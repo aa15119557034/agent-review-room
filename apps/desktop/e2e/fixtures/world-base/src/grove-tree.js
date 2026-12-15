@@ -83,7 +83,7 @@ export function groveTree(seed = 63) {
     const axis = path.map((_, i) => path[Math.min(i + 1, path.length - 1)].clone()
       .sub(path[Math.max(i - 1, 0)]).normalize());
     for (let j = 1; j < path.length; j++) {
-      const count = j === 4 || j === 5 ? 10 : j < 9 ? 7 : 3;
+      const count = j === 4 || j === 5 ? 13 : j < 9 ? 7 : 3;
       const span = path[j].distanceTo(path[j - 1]);
       for (let step = j === 1 ? 0 : 1; step <= count; step++) {
         const t = step / count;
@@ -129,6 +129,18 @@ export function groveTree(seed = 63) {
             if (Math.abs(scar) < .17 && Math.cos(3 * a + .5) > -.1) {
               radius += .009 - .019 * Math.max(0, 1 - Math.abs(scar) / .09);
               k *= Math.abs(scar) < .043 ? .29 : scar > 0 ? 1.5 : .68;
+            }
+            // A healed side shoot leaves a cupped knot, with a wider roll
+            // of live wood below it. Break the grooves locally at its rim.
+            if (p.y > .77 && p.y < 2.72) {
+              const high = p.y > 1.73;
+              const dy = p.y - (high ? 2.31 : 1.18);
+              const da = a - (high ? 1.72 : 2.36) - .52 * dy + (spreading ? 0 : 1.38);
+              const d = Math.hypot(2 * Math.sin(.5 * da) / .31, dy / .197);
+              const roll = 1 - THREE.MathUtils.smoothstep(Math.abs(d - .92), .11, .63);
+              const bud = 1 - THREE.MathUtils.smoothstep(d, .13, .82);
+              radius += roll * (.021 - .041 * dy) - .013 * bud;
+              k *= 1 + .18 * roll - .43 * bud;
             }
             const flare = Math.max(0, 1 - Math.max(0, p.y)) * (.5 + .5 * Math.sin(8 * a + p.y));
             const q = p.clone().addScaledVector(n, radius + .125 * flare);
@@ -269,10 +281,13 @@ export function groveTree(seed = 63) {
     [11, 1.04, 1.92, 1.4], [11, 3.04, 2.32, 1.35], [12, -1.04, 1.61, 1.07],
     [12, 2.24, 1.52, 1.47], [13, .19, .92, 1.03], [13, -2.32, .76, 1.25],
   ]) {
-    const start = trunk[joint], a = angle + between(-.27, .27) + .38 * lean * Math.sin(joint), bend = between(-.42, .42);
+    // On the upright trees the two low leaders turn away from one
+    // another before climbing. Carry their shoots and shadows with them.
+    const bearing = spreading ? angle : angle + .39 * Math.sin(2.2 * joint + angle);
+    const start = trunk[joint], a = bearing + between(-.27, .27) + .38 * lean * Math.sin(joint), bend = between(-.42, .42);
     const reach = length * (.94 + lean * .18 * Math.cos(angle + .5))
       * (spreading ? 1 + .14 * Math.sin(2 * a) : .91 + .19 * Math.cos(a * 3));
-    const rise = height * (spreading ? 1 + .24 * Math.sin(2 * a + 1) : 1.26 + .21 * Math.cos(3 * a));
+    const rise = height * (spreading ? 1 + .24 * Math.sin(2 * a + 1) : 1.34 + .39 * Math.cos(3 * a));
     const collar = offset(start, a + bend, .18 * reach, rise * .36);
     const path = [start, start.clone().lerp(collar, .49), collar,
       offset(start, a + bend, .42 * reach, rise * .6), offset(start, a + .4 * bend, .69 * reach, rise * .71),

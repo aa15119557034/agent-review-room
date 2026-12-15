@@ -346,6 +346,98 @@ export function placeCascadeRocks(island, gltf, gorge, material, ledgePaint) {
   return { group, placed };
 }
 
+// The western escarpment is one surface. The worn spurs overlap
+// on the face, and the toe, ends and back slope all return into the bank.
+function westLedges(terrain, material) {
+  const positions = [], colors = [], weather = [], indices = [];
+  function vertex(x, y, z, r, g, b, moisture, light, cut) {
+    positions.push(x, y, z);
+    colors.push(r, g, b, moisture);
+    weather.push(light, cut);
+    return positions.length / 3 - 1;
+  }
+  const { smoothstep } = THREE.MathUtils;
+  // Centre (z, y), half widths, projection, and the dip of each broken bed.
+  const spurs = [
+    [-644, 108, 10, 10, 3.1, -0.42], [-630, 104, 13, 7, 3.8, 0.28],
+    [-639, 93, 15, 8, 4.2, -0.21], [-624, 84, 11, 12, 3.8, 0.52],
+    [-619, 110, 8, 9, 4.6, 0.56], [-610, 97, 13, 12, 3.2, -0.34],
+    [-602, 106, 8, 8, 7.1, -0.47], [-596, 94, 10, 10, 4.3, 0.65],
+    [-586, 107, 13, 8, 4.2, 0.18], [-590, 80, 14, 10, 3.8, -0.26],
+  ];
+  // Trace the first rising flank at each station. Sampling the crest from
+  // below avoids jumping over the narrow saddle to a higher plateau.
+  const rows = 36;
+  for (let i = 0; i <= 52; ++i) {
+    const z = -654 + 1.5 * i;
+    const end = smoothstep(Math.min(z + 654, -576 - z), 0, 7);
+    const crown = 112.4 + 1.38 * Math.sin(0.24 * z) + 0.65 * Math.sin(0.72 * z);
+    let bank = -212, front;
+    for (let j = 0; j <= rows; ++j) {
+      const t = j / (rows - 2);
+      const y = j <= rows - 2 ? 61 + (crown - 62.2) * t : j === rows - 1 ? crown : 103.5;
+      const h = Math.min(y, 109);
+      while (bank < -160 && terrain.heightAt(bank, z) < h) bank += 0.25;
+      const across = z + 0.26 * y + 1.4 * Math.sin(0.22 * y + 0.16 * z);
+      const dip = y - 0.17 * z + 1.3 * Math.sin(0.31 * z + 0.08 * y);
+      let relief = 0;
+      for (const [cz, cy, width, height, reach, slope] of spurs) {
+        const u = (z - cz) / width, v = (y - cy - (z - cz) * slope) / height;
+        // A broad exposed plane with a shorter rolled shoulder above it.
+        const d = 1 - u * u - v * v * (v > 0 ? 1.5 : 0.82);
+        relief = Math.max(relief, reach * smoothstep(d, 0, 0.77));
+      }
+      const joint = smoothstep(Math.sin(across * 0.72) + 0.39 * Math.cos(dip * 0.48), 0.72, 1.28);
+      const chip = Math.sin(across * 1.17) * Math.cos(dip * 1.42);
+      const blend = end * smoothstep(y, 61, 76);
+      const depth = (6.4 + relief - 0.96 * joint + 0.36 * chip) * blend - 4;
+      const x = j === rows ? bank + 5 : j === rows - 1 ? front + 1.52 : bank - depth;
+      front = x;
+      const green = smoothstep(y, 106, 114) * smoothstep(Math.sin(0.33 * z) + chip * 0.43, 0.12, 0.83);
+      const value = (0.31 + 0.024 * Math.sin(dip * 0.42) + 0.018 * chip) * (1 - 0.21 * joint);
+      const k = vertex(x, y, z, value * (1 - 0.54 * green), value * 0.82,
+        value * (0.61 - 0.38 * green), 0.7 + 0.3 * green, 0.95 - 0.24 * joint, joint * 0.45);
+      if (i && j) {
+        const a = k - rows - 1;
+        indices.push(a - 1, k - 1, a, a, k - 1, k);
+      }
+    }
+  }
+
+  // Scrub grows in drifts on the shoulder. Root each spray in the actual
+  // crown vertex. Leave the long bare faces between the drifts open.
+  let seed = 3124;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (const [station, size] of [[9, 1.2], [11, 2.5], [12, 2.0], [13, 1.3], [23, 1.3], [24, 2.9], [25, 2.1], [27, 1.1], [38, 1.5], [39, 1.1]]) {
+    const index = 3 * (station * (rows + 1) + rows - 1);
+    const [x, y, z] = positions.slice(index, index + 3);
+    for (let lobe = 0; lobe < 6; ++lobe) {
+      const r = size * Math.sqrt(lobe / 6), angle = 2.4 * lobe;
+      const dx = Math.sin(angle) * r * 0.76, dz = Math.cos(angle) * r;
+      const h = size * (0.85 - 0.08 * lobe + 0.32 * random());
+      const low = vertex(x, y - 0.47, z, 0.033, 0.085, 0.023, 0, 0.48, 0);
+      const high = vertex(x + dx, y + h, z + dz, 0.25, 0.40, 0.053, 0, 1, 0);
+      for (let j = 0; j < 8; ++j) {
+        const a = angle + j * Math.PI / 4, radius = size * (j % 2 ? 0.34 : 0.6);
+        const p = vertex(x + dx + Math.sin(a) * radius, y + h * (0.33 + 0.58 * random()),
+          z + dz + Math.cos(a) * radius, 0.091, 0.20, 0.03, 0, 0.87, 0);
+        const q = j === 7 ? high + 1 : p + 1;
+        indices.push(p, q, high, q, p, low);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(weather, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'west-cliff-ledges';
+  mesh.userData.walkable = false;
+  return mesh;
+}
+
 export async function addCascadeRocks(island) {
   const loader = new GLTFLoader();
   const [gltf, wall, erosion] = await Promise.all([
@@ -366,6 +458,7 @@ export async function addCascadeRocks(island) {
   const ledgePaint = island.timeOfDay === 'afternoon' ? paintMaterial(island, true) : material;
   const { group, placed } = placeCascadeRocks(island, gltf, gorge, material, ledgePaint);
   riverShingle(island, material);
-  island.root.add(group);
+  // The western tip lies outside the spray bounds. Cull against its own sphere.
+  island.root.add(group, westLedges(island.terrain, gorge.material));
   return { group, shelves: placed.slice(0, CASCADE_ROCK_SHELVES.length), ledge: placed.at(-1) };
 }

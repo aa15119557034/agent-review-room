@@ -258,18 +258,25 @@ void main(){
   float hollow = glade * (1. - crest);
   hgt *= (mix(.62, 1.86, crest) + hollow * (.40 + .45 * sweep.a)) * (1.0 - .35 * swardMeadow(xz));
   float tread = westTread(xz);
-  float verge = westWood(xz) * (1. - smoothstep(.0, .22, tread));
+  float verge = westWood(xz) * (1. - smoothstep(.09, .48, tread));
   float spring = 0.;
   if (verge > 0.) {
     vec2 tuft = westTuft(xz);
     float fan = tuft.x * (1. - .24 * tuft.y);
-    float low = (1. - glade) * (1. - crest);
+    // Short shoots in the glade are clustered around flower stems.
+    // Keep a continuous fan there even in a trough between two swathes.
+    float low = (1. - .36 * glade) * (1. - crest);
     // Release the clipped shoulders without lengthening the flattened
     // trail. A fine, taller centre rises out of a denser basal fan.
     float growth = hgt * mix(.78 * fan - .25, .30 + .87 * fan, low);
     hgt += verge * min(growth, max(0., 1.75 * uBlade.y - hgt));
-    wid *= 1. - verge * (.08 + .17 * fan);
+    // A tiny curved shoot can otherwise stay below the terrain after
+    // the root offset. Lift the tips without lifting the actual roots.
+    float basal = glade * verge * (.76 + .52 * fan + .35 * rnd.z);
+    hgt = max(hgt, uBlade.y * basal);
+    wid *= 1. - verge * (.12 + .09 * fan + .14 * glade * low);
     spring = verge * (.12 + .24 * low + .11 * fan);
+    spring += .27 * verge * glade * (1. - crest);
     hollow += verge * low * (.33 + .40 * fan);
   }
   hgt *= mix(1.0, .086 + .11 * rnd.w, smoothstep(.1, .75, tread));
@@ -287,7 +294,7 @@ void main(){
   #ifdef PAINTED_SWARD
   lean += vec2(1.07, .21 * rdir.y) * tread;
   // Flattened stems lie in the soil stain instead of showing as dark pins.
-  root.y -= .035 * smoothstep(.22, .76, tread);
+  root.y -= .035 * smoothstep(.32, .76, tread);
   lean += (sweep.rg - .5) * 1.28 + wdir * (.14 + .36 * gust) * crest;
   #endif
   vec4 wk = wakeAt(xz);
@@ -306,13 +313,20 @@ void main(){
   if (sprout > 0.) {
     float arc = (rnd.y < .5 ? -1.0 : 1.0) * (.52 + .62 * rnd.x);
     ldir = mat2(cos(arc), sin(arc), -sin(arc), cos(arc)) * ldir;
-    hgt *= .46 + .42 * rnd.z;
+    hgt *= .46 + .42 * rnd.z + .13 * verge * glade;
     tilt = min(1.46, .34 + tilt * .94 + .16 * cl.z);
     wid *= .63 + .23 * rnd.w;
   }
   // Keep the breeze azimuth and wake response. A shorter arch leaves
   // the last segment visible even at the crest of a gust.
-  tilt *= 1. - spring * (.50 + .34 * tilt) * (1. - min(wk.z, 1.));
+  float passing = min(wk.z, 1.);
+  tilt *= 1. - min(spring, .68) * (.50 + .34 * tilt) * (1. - passing);
+  // Blades pointing straight away from the path can lose the entire tip
+  // in perspective. Let the basal fan turn across the verge in light wind.
+  float fanSpine = glade * verge * (1. - passing);
+  float sideSweep = fanSpine * (.24 + .29 * cl.z) * (rnd.x < .48 ? -1. : 1.);
+  ldir = normalize(ldir + sideSweep * vec2(-ldir.y, ldir.x) + vec2(1e-5, 0.));
+  tilt = mix(tilt, min(tilt, .57 + .24 * rnd.w), fanSpine);
   #endif
   // ---- bezier blade in the plane of its lean
   float t = position.y;
@@ -347,6 +361,8 @@ void main(){
   float bladeLight = smoothstep(-.16, .39, dot(ldir, uSunDir.xz));
   tint *= mix(vec3(.90, .95, 1.01), vec3(1.12, 1.08, .96), bladeLight * t);
   tint *= 1. - sprout * (.17 - .17 * t);
+  float rim = smoothstep(.42, .75, t) * glade * verge;
+  tint += rim * uBladeExposure * vec3(.026,.048,.013) * (.35 + .65 * bladeLight);
   tint *= 1. + hollow * vec3(.34, .34, .24) * (.62 + .38 * t);
   tint += vec3(.012, .022, .009) * uBladeExposure * hollow * t * (.65 + .55 * sweep.r);
   #else
