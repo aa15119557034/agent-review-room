@@ -146,7 +146,8 @@ ${NOISE_TEX}
 ${STONE_DETAIL}
 void main(){
   vec3 n = normalize(vN);
-  float nearby = 1.0 - smoothstep(21.0, 72.0, distance(cameraPosition, vP));
+  float rangeToEye = distance(cameraPosition, vP);
+  float nearby = 1.0 - smoothstep(21.0, 72.0, rangeToEye);
   float exposure = vWeather.x, cut = vWeather.y;
   vec3 w = pow(abs(n), vec3(4.0));
   w /= dot(w, vec3(1.0));
@@ -193,6 +194,22 @@ void main(){
   stone *= mix(vec3(1.0), vec3(0.43, 0.61, 0.72), wet);
   stone = mix(stone, leaf, moss * 0.93);
   stone = mix(stone, stoneDetail(stone, vP, n.y, damp, moss), nearby * 0.58);
+  // From the path the broad rock still fills a few hundred pixels.
+  // Group the limestone into warm planes and chipped blue recesses,
+  // with a thinner exposed lip where the bedding catches the light.
+  float upperBank = smoothstep(64., 101., vP.y) * (1. - smoothstep(89., 176., rangeToEye));
+  vec2 lap = vec2(dot(vP.xz, vec2(.56, -.81)) + .28 * vP.y, level);
+  vec2 ledge = lap * vec2(.074, .138) + .037 * (bed.rg - .5);
+  vec3 wash = texture(uErosion, ledge).rgb;
+  float tuff = .46 * wash.r + .33 * wear.r + .21 * chip.g;
+  float plateMask = smoothstep(.395, .451, tuff) + smoothstep(.52, .575, tuff);
+  float recess = (1. - smoothstep(.26, .43, wash.g)) * smoothstep(.37, .54, chip.b);
+  float mineral = smoothstep(.46, .56, wash.b + .14 * (chip.r - .5));
+  vec3 planeColor = mix(vec3(.70, .81, .98), vec3(1.08, 1.02, .94), .5 * plateMask);
+  planeColor *= 1.02 + .105 * mineral - .36 * recess;
+  float bud = smoothstep(.40, .67, chip.r + .29 * (wash.g - .5));
+  vec3 leafColor = mix(vec3(.53, .64, .81), vec3(1.05, 1., .92), bud);
+  stone *= mix(vec3(1.), mix(planeColor, leafColor, moss), upperBank);
   // The low bedding by the river is cropped within arm's reach. The
   // cliff texture spans 34 metres, so sample it again at hand-stone scale.
   // Carry the same chipped line through the damp band and the pale faces.
@@ -686,6 +703,7 @@ export async function addCascadeRocks(island) {
     loader.loadAsync(new URL('cascade-gorge.glb', MODEL_URL).href),
     new THREE.TextureLoader().loadAsync(new URL('gorge-erosion.png', MODEL_URL).href),
   ]);
+  erosion.anisotropy = 4;
   erosion.flipY = false;
   erosion.wrapS = erosion.wrapT = THREE.RepeatWrapping;
   const gorge = wall.scene.getObjectByName('cascade-gorge');

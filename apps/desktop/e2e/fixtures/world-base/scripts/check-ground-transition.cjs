@@ -118,6 +118,7 @@ async function main() {
     const material = mesh.material, samplerCount = m => (m.fragmentShader.match(/uniform\s+sampler/g) || []).length;
     const count = samplerCount(actualEdge.material);
     const lawn = addStationLawn({
+      time: { value: 0 },
       station: { root: actualRoot, bounds, groundBlend: actualBlend, ctx: { mat: { toon: () => new THREE.MeshToonMaterial() } } },
       groundMaterials: [material], paintAt: () => 0.5, shadeAt: () => 0.5,
       canGrow: () => true, random: () => 0.5, heightAt: () => 0,
@@ -156,6 +157,22 @@ async function main() {
     // Matrices are still in station space after compaction. Move within the
     // four metre halo and across it, including a long-distance teleport.
     const blades = actualRoot.getObjectByName('station-lawn-short-grass');
+    const { position: vertices, bladeLength } = blades.geometry.attributes;
+    assert.equal(vertices.count, bladeLength.count);
+    for (let i = 0; i < vertices.count; i++) {
+      const t = bladeLength.getX(i);
+      assert(t >= 0 && t <= 1);
+      assert.equal(t === 0, vertices.getY(i) === 0, 'wind must leave both root corners anchored');
+    }
+    const index = blades.geometry.index;
+    const triangle = new THREE.Triangle();
+    for (let i = 0; i < index.count; i += 3) {
+      triangle.a.fromBufferAttribute(vertices, index.getX(i));
+      triangle.b.fromBufferAttribute(vertices, index.getX(i + 1));
+      triangle.c.fromBufferAttribute(vertices, index.getX(i + 2));
+      assert(triangle.getArea() > 1e-6, 'degenerate blade span');
+    }
+    console.log('PASS anchored grass blades and nondegenerate strips', index.count / 3);
     const points = () => {
       const m = blades.instanceMatrix.array;
       return Array.from({ length: blades.count }, (_, i) => [m[16*i+12], m[16*i+14]]);

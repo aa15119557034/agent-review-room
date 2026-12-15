@@ -22,7 +22,7 @@ export function stationGroundGrassWeight(name, x, z) {
 
 
 /** A short sward on the station's open lawn. Its ground and blades share the same map. */
-export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, groundMaterials = [] }) {
+export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, groundMaterials = [] }) {
   // A single field covers both sides of the railway. The land-use mask,
   // not an east-only rectangle, determines which parts really are grass.
   const { x0, x1, z0, z1 } = station.bounds;
@@ -54,6 +54,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   const uniforms = {
     uWbStationSwardField: { value: field },
     uWbStationSwardRect: { value: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) },
+    uLawnTime: time,
     uLawnCool: { value: new THREE.Color(SWARD_COOL) },
     uLawnWarm: { value: new THREE.Color(SWARD_WARM) },
   };
@@ -138,7 +139,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   }
 
   // Vary leaf width, height and curvature so a close view reads as a soft edge.
-  const positions = [], indices = [];
+  const positions = [], indices = [], lengths = [];
   const blades = [
     { x: -0.06, z: 0.02, height: 0.09, halfWidth: 0.012, bend: 0.051, angle: 0.27 },
     { x: 0.035, z: -0.05, height: 0.125, halfWidth: 0.014, bend: 0.063, angle: 1.98 },
@@ -146,33 +147,54 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     { x: 0.062, z: 0.037, height: 0.105, halfWidth: 0.013, bend: 0.074, angle: 2.64 },
     { x: -0.022, z: -0.027, height: 0.115, halfWidth: 0.012, bend: 0.060, angle: 5.35 },
     { x: 0.006, z: 0.014, height: 0.064, halfWidth: 0.016, bend: 0.058, angle: 0.94 },
+    { x: -0.048, z: -0.065, height: 0.116, halfWidth: 0.012, bend: 0.079, angle: 1.33 },
+    { x: -0.016, z: 0.052, height: 0.093, halfWidth: 0.015, bend: 0.061, angle: 4.81 },
   ];
   for (const { x: rootX, z: rootZ, height, halfWidth: baseWidth, bend, angle } of blades) {
-    // Keep a close tuft at the foot and a fuller shoulder halfway up.
-    const x = rootX * 1.85, z = rootZ * 1.85, halfWidth = baseWidth * 1.27;
-    const sx = Math.cos(angle), sz = Math.sin(angle), start = positions.length / 3;
-    const mx = x - bend * 0.3 * sz, mz = z + bend * 0.3 * sx, midWidth = halfWidth * 0.65;
-    positions.push(x - halfWidth*sx, 0, z - halfWidth*sz, x + halfWidth*sx, 0, z + halfWidth*sz,
-      mx + midWidth*sx, height*0.62, mz + midWidth*sz, mx - midWidth*sx, height*0.62, mz - midWidth*sz,
-      x - bend*sz, height, z + bend*sx);
-    indices.push(start, start + 1, start + 2, start, start + 2, start + 3, start + 3, start + 2, start + 4);
+    // A narrow base opens into a broader curved shoulder.
+    // Twist the last span a little so the tip survives oblique views.
+    const x = rootX * 1.89, z = rootZ * 1.89, width = baseWidth * 1.32;
+    const sx = Math.cos(angle), sz = Math.sin(angle);
+    for (const [t, spread] of [[0, .39], [.39, .95], [.72, .59], [1, 0]]) {
+      const arc = bend * t * t * 1.32;
+      const dx = width * spread * Math.cos(angle + .42 * t);
+      const dz = width * spread * Math.sin(angle + .42 * t);
+      const y = height * (1.45 - .19 * t) * t;
+      const u = x - arc * sz, v = z + arc * sx;
+      const k = positions.length / 3;
+      positions.push(u - dx, y, v - dz);
+      lengths.push(t);
+      if (t > 0) indices.push(k - 2, k - 1, k);
+      if (spread > 0) {
+        positions.push(u + dx, y, v + dz);
+        lengths.push(t);
+        if (t > 0) indices.push(k, k - 1, k + 1);
+      }
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('bladeLength', new THREE.Float32BufferAttribute(lengths, 1));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({length: positions.length / 3}, () => [0,1,0]).flat(), 3));
   geometry.setIndex(indices);
   const material = station.ctx.mat.toon('#ffffff', { name: 'station-lawn-blades', paint: 0, side: 'double' });
   patchMaterial(
-    material, 'x51-lawn-blades', 'varying float vLawnTip;\n', [
+    material, 'x51-lawn-blades', 'uniform float uLawnTime; attribute float bladeLength; varying float vLawnTip;\n', [
       'vec4 lawnRoot=instanceMatrix*vec4(0.0,0.0,0.0,1.0);',
       'vLawnXZ=lawnRoot.xz;',
       'vec3 lawnWorld=(modelMatrix*lawnRoot).xyz;',
       'float lawnFade=1.0-smoothstep(10.0,25.0,distance(cameraPosition.xz,lawnWorld.xz));',
-      'vLawnTip=min(1.0,position.y/0.10)*lawnFade;',
+      'float wind=sin(dot(vLawnXZ,vec2(.78,.43))-uLawnTime*1.7);',
+      'float flutter=sin(dot(vLawnXZ,vec2(2.1,-1.3))+uLawnTime*3.1);',
+      'float sway=(.021*wind+.008*flutter)*bladeLength*bladeLength;',
+      'transformed.xz+=vec2(dot(instanceMatrix[0].xz,vec2(1.,.44)),dot(instanceMatrix[2].xz,vec2(1.,.44)))*sway;',
+      'vLawnTip=bladeLength*lawnFade;',
       'transformed.xyz*=lawnFade;',
     ].join('\n'),
     'varying float vLawnTip;\n',
-    'vec2 stationLawn=readLawn(vLawnXZ); diffuseColor.rgb=lawnColor(stationLawn)*mix(vec3(0.82,0.86,0.89),vec3(2.06,1.72,1.18),vLawnTip);',
+    `vec2 stationLawn = readLawn(vLawnXZ);
+    vec3 bladeColor = mix(vec3(.90, .96, .99), vec3(2.16, 1.78, 1.16), smoothstep(.06, .95, vLawnTip));
+    diffuseColor.rgb = lawnColor(stationLawn) * bladeColor;`,
     'normal*=faceDirection;',
   );
   material.addEventListener('dispose', () => field.dispose());
@@ -230,7 +252,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     // above the root, leaving each foot where the path and height tests put it.
     const across = z - .55 * x + 1.35 * Math.sin(.32 * x + .24 * z);
     const crest = smoothstep(.33, .66, shadeAt(.56 * x, 2.9 * across));
-    const rise = height * (1.05 + .95 * crest);
+    const rise = height * (1.24 + 1.09 * crest);
     rotation.makeRotationY(turn * 2 * Math.PI).scale(scale.set(width, rise, width));
     rotation.elements[4] += rise * (.15 + .39 * crest);
     rotation.elements[6] += rise * (.12 + .28 * crest);

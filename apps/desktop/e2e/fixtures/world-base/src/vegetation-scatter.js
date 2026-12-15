@@ -386,6 +386,45 @@ function orientCrowns(trees, species, [sunX, , sunZ]) {
   });
 }
 
+// Break the long clipped silhouette into low banks under groups of taller
+// shoots. Only the two sides facing the south-east lawn take this treatment.
+function lawnBorder({ rows, x1, z1, seed, bushes, models, ctx, addShrub, room, nearProp, onRoad }) {
+  for (const row of rows) {
+    const { x, y, z, matrix } = row;
+    const east = x === x1 && z > z1 - 36;
+    const south = z === z1 && x > x1 - 23;
+    if (!east && !south) continue;
+    // Independent of the island scatter stream, including its hedge gaps.
+    const random = rngFrom(hash32(seed, 915, x * 100, z * 100));
+    const outward = east ? Math.PI / 2 : 0;
+    const sweep = smooth(.31, .68, noise2(x, z, 4.7, seed + 73));
+    const rise = matrix.elements[5] * .34 + .21 + sweep * .29;
+    const yaw = outward + (random() < .5 ? Math.PI : 0) + .37 * (random() - .5);
+    const offset = .32 * (random() - .5);
+    matrix.makeRotationY(yaw).scale(new THREE.Vector3(.99 + .18 * random(), rise, .81 + .35 * random()));
+    matrix.setPosition(x + (east ? offset : 0), y - .047, z + (south ? offset : 0));
+    row.tint *= .87 + .18 * random();
+
+    // Let some stretches show just the low, darker leaves. Broad sprays
+    // are seated at different depths, not at the centre of each module.
+    const count = sweep > .64 ? 2 : random() < .41 ? 0 : 1;
+    for (let i = 0; i < count; i++) {
+      const along = (i ? .72 : -.47) + .88 * (random() - .5);
+      const behind = i ? .18 + .68 * random() : .22 * random() - .17;
+      const px = x + (east ? behind : along), pz = z + (south ? behind : along);
+      const kind = pickWeighted(random, bushes.models);
+      const size = models[kind].size, scale = .58 + .26 * random() + .11 * sweep;
+      const r = Math.hypot(size[0], size[2]) * scale / 2;
+      const h = ctx.groundY(px, pz);
+      if (Math.abs(h - y) > .3 || ctx.isWater(px, pz, 1) || ctx.slope(px, pz) > .5) continue;
+      if (room(px, pz, r, { corr: 1.5 }) || onRoad(px, pz, r + 1.2) || nearProp(px, pz, r + .4)) continue;
+      const sy = .66 + .53 * sweep + .33 * random() - .18 * i;
+      addShrub({ x: px, y: h - .046, z: pz, r, kind, yaw: random() * Math.PI * 2,
+        sx: scale, sz: scale, sy, tint: .86 + .29 * random(), tr: 1.05, tb: .90 });
+    }
+  }
+}
+
 export async function createVegetation({ scene, worldBase, island, station, flowerBeds = [], dryRun = false }) {
   const t0 = performance.now(), P = PARAMS, T = P.tree, rng = rngFrom(hash32(P.seed, 1));
   const ctx = await getContext({ worldBase, island, station, scene });
@@ -534,6 +573,11 @@ export async function createVegetation({ scene, worldBase, island, station, flow
         }
       }
     }
+    lawnBorder({ rows: items[hk] ?? [], x1, z1, seed: P.seed, bushes: SP.bush, models: model,
+      ctx, room, nearProp, onRoad, addShrub(shrub) {
+        hedgeBushes.push(shrub);
+        push(shrub.kind, shrub);
+      } });
   }
 
   // ---- grass: tuft rings at tree feet and clusters along roads and walls ----
@@ -648,6 +692,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   const stationLawn = dryRun ? null : addStationLawn({
     station,
     groundMaterials: paintedSward ? [island.terrain.material, island.transition.material] : [],
+    time: island.U.uTime,
     random: rngFrom(hash32(P.seed, 51)),
     heightAt: (x, z) => ctx.groundY(x + ctx.ox, z + ctx.oz) - ctx.oy,
     canGrow: (x, z) => {
@@ -688,6 +733,16 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     ctx, trees: keptTrees, bushes: keptBushes, params: T, seed: P.seed, root,
     gradientMap: station.ctx.mat.gradientMap, aerial,
   });
+  // In the cell above the south-east lawn the steep shoulder otherwise
+  // selects a cedar. Change just the rendered specimen after the seeded
+  // planting passes, before canopy shadows and all three LODs are built.
+  const corner = items.conifer?.findIndex(t => t.x >= 375 && t.x < 384 && t.z >= 1032 && t.z < 1041);
+  if (corner >= 0) {
+    const [tree] = items.conifer.splice(corner, 1);
+    tree.kind = 'broadleafD';
+    tree.r = model[tree.kind].radius * tree.sx;
+    push(tree.kind, tree);
+  }
   const shade = paintedSward && !dryRun ? createSwardShadows(island, keptTrees, model, grove.shadeVolumes, grove.transmission) : null;
   if (shade) {
     Object.assign(carpetMaterial.uniforms, shade.uniforms);
