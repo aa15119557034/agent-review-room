@@ -28,6 +28,23 @@ export function applyBlocksParams(params) {
 // ---- templates -------------------------------------------------------------------------------------------------------------
 const ROLE = { wall: 'wall', podium: 'podium', pilaster: 'pilaster', trim: 'trim', terracotta: 'core' };
 const ATLAS_PARTS = new Set(['windows', 'storefront', 'canopy', 'roof-ac', 'wall-ac']);
+const ROW_TRIM = new Set(['podium', 'pilasters', 'cornice', 'parapet']);
+
+// Use the exported normals before faceStreet reverses the compact modules.
+// All four GLBs swap the axes on the same face of each window box.
+function alignWindowUV(uv, nrm) {
+  for (let i = 0, j = 0; i < nrm.length; i += 3, j += 2) {
+    if (nrm[i + 2] < -.5) {
+      const u = uv[j];
+      uv[j] = CELL - uv[j + 1];
+      uv[j + 1] = CELL - u;
+    } else if (nrm[i + 2] < .5) {
+      // The four narrow returns sample the unlit outer frame in every cell.
+      uv[j] = CELL * (5 / 128);
+      uv[j + 1] = CELL * .5;
+    }
+  }
+}
 
 // The compact four-bay modules export the six faces of each solid box
 // inward. From street level that exposes the far wall and the back of the
@@ -89,6 +106,7 @@ async function loadTemplates(loader) {
       const uv = g.attributes.uv ? g.attributes.uv.array.slice() : null;
       g.computeBoundingBox();
       const name = o.name, box = g.boundingBox.clone();
+      if (name === 'windows') alignWindowUV(uv, nrm);
       if (/^sign-slot-v-/.test(name)) { t.vslots.push({ name, box }); return; }
       if (/^sign-slot-\d+$/.test(name)) { t.slots.push({ name, box }); return; }
       if (name === 'body') { t.width = box.max.x - box.min.x; t.depth = box.max.z - box.min.z; }
@@ -149,7 +167,7 @@ function composeRow(rng, width, widths) {
 
 // Shallow balconies on the four-bay walk-ups. Use the same flat-colour
 // bucket and placement frame as the source shell, including mirrored rows.
-function dressWalkup(bucket, F, part, t, colors, seed) {
+function dressWalkup(bucket, F, part, t, colors, seed, trimX) {
   const pale = colors.wall.clone().lerp(colors.trim, .42);
   const steel = new THREE.Color('#546477'), recess = new THREE.Color('#495268');
   const cool = pale.clone().lerp(steel, .56);
@@ -195,7 +213,8 @@ function dressWalkup(bucket, F, part, t, colors, seed) {
     }
   }
   // Parapet coping and the service room's louvres on the stepped roof.
-  box(cool, 0, t.top + .83, 0, 16.28, .12, 10.35);
+  const left = trimX(-8.14), right = trimX(8.14);
+  box(cool, (left + right) / 2, t.top + .83, 0, right - left, .12, 10.35);
   if (t.n === 3) {
     box(cool, 2.88, t.top + 2.46, 0, 8.36, .17, 7.28);
     box(recess, 4.9, t.top + 1.65, 3.53, 2.35, .91, .1);
@@ -261,13 +280,25 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
         trim: trimC.clone().multiplyScalar(L.trim), core: color(L.core),
       };
       const plinthColor = color(L.plinth);
-      addPlinth(cl.flat, F, 0, 0.2, t.width + 0.76, t.depth + 0.36, gmin - B.sink, y0 + 0.02, plinthColor);
+      // Stop projecting trim at the party wall. Keep both free ends intact
+      // and account for modules mirrored in their own placement frame.
+      const half = t.width / 2;
+      const minX = (mir > 0 ? k === 0 : k === row.length - 1) ? -Infinity : -half;
+      const maxX = (mir > 0 ? k === row.length - 1 : k === 0) ? Infinity : half;
+      const trimX = x => Math.min(maxX, Math.max(minX, x));
+      const trimEnd = (x, y, z) => [trimX(x), y, z];
+      const left = trimX(-half - .38), right = trimX(half + .38);
+      addPlinth(cl.flat, F, (left + right) / 2, 0.2, right - left, t.depth + 0.36, gmin - B.sink, y0 + 0.02, plinthColor);
       stats.plinth.max = Math.max(stats.plinth.max, y0 - (gmin - B.sink)); stats.plinth.count++;
       const canopyTint = new THREE.Color(1, 1, 1).lerp(color(pick(mrng, palette.signs)), L.canopyTint);
       const litBase = L.litChance * (0.55 + mrng() * 0.9);
       let wBox = 0;
       for (const part of t.parts) {
-        if (part.kind === 'flat') { const col = roleColors[part.role]; addPart(cl.flat, F, part, () => col); continue; }
+        if (part.kind === 'flat') {
+          const col = roleColors[part.role];
+          addPart(cl.flat, F, part, () => col, null, ROW_TRIM.has(part.name) ? trimEnd : null);
+          continue;
+        }
         if (part.name === 'windows') {
           const n = part.pos.length / 3 / 24, shifts = [];
           for (let b = 0; b < n; b++) {
@@ -289,7 +320,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
         const tint = part.name === 'canopy' ? canopyTint : WHITE;
         addPart(cl.atlas, F, part, () => tint);
       }
-      if (t.n === 1 || t.n === 3) dressWalkup(cl.flat, F, solid, t, roleColors, hash32(params.seed, si, k));
+      if (t.n === 1 || t.n === 3) dressWalkup(cl.flat, F, solid, t, roleColors, hash32(params.seed, si, k), trimX);
       // Sign boards: horizontal slots (front) and the vertical blade (both faces), seeded word + colour scheme.
       const schemes = B.signs.schemes.length, hWords = B.signs.h.words.length, vWords = B.signs.v.words.length;
       // Sign boards are built in the module frame AFTER the mirror (x' = mir * x), so the lettering always reads left to right.
