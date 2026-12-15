@@ -122,6 +122,9 @@ function gorgeMaterial(island, erosion) {
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uWorld', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uNoiseTex']
     .map(name => [name, island.U[name]]));
   uniforms.uErosion = { value: erosion };
+  const { top, impact, dir } = island.river.fall;
+  uniforms.uGorgeAxis = { value: new THREE.Vector4(impact.x, impact.z, dir.x, dir.y) };
+  uniforms.uGorgeDrop = { value: new THREE.Vector2(top.y, Math.hypot(impact.x - top.x, impact.z - top.z)) };
   const day = island.timeOfDay === 'afternoon';
   const night = island.timeOfDay === 'night';
   return new THREE.ShaderMaterial({
@@ -140,6 +143,8 @@ void main(){
 varying vec3 vP, vN, vRock;
 varying vec3 vWeather;
 uniform sampler2D uErosion;
+uniform vec4 uGorgeAxis;
+uniform vec2 uGorgeDrop;
 ${ATMOSPHERE}
 ${TERRAIN_LOOKUP}
 ${NOISE_TEX}
@@ -241,7 +246,40 @@ void main(){
   float lit = smoothstep(.105, .23, across) * smoothstep(.18, .65, exposure) * baked;
   vec3 temper = mix(vec3(.81, .89, 1.045), vec3(1.13, 1.035, .948), lit);
   stone *= mix(vec3(1.0), temper, (1.0 - .74 * wet) * (1.0 - .58 * moss));
-  vec3 sky = mix(uAmbGround, uAmbSky, 0.53 + 0.44 * n.y);
+${night ? '' : `
+  // Spray reaches farther down the cut as the sheet fans out. Measure
+  // the lee wall from the ballistic centreline, not from the viewer.
+  vec2 offset = vP.xz - uGorgeAxis.xy;
+  vec2 axis = vec2(dot(offset, vec2(-uGorgeAxis.w, uGorgeAxis.z)), dot(offset, uGorgeAxis.zw));
+  float flight = sqrt(clamp(1. - vP.y / uGorgeDrop.x, 0., 1.));
+  vec2 toFall = axis + vec2(0., (1. - flight) * uGorgeDrop.y);
+  float envelope = length(toFall / mix(vec2(16., 12.), vec2(27., 22.), flight));
+  float wall = (1. - smoothstep(1.08, 1.65, envelope)) * smoothstep(.06, .29, flight)
+             * smoothstep(1.2, 5.4, vP.y);
+  // Deep blue-grey pools beneath the shoulders. Let the fissures gather
+  // run-off in broken, upright strokes across the pale horizontal beds.
+  vec2 grainUV = vec2(axis.x - .28 * axis.y + .045 * vP.y, vP.y) * vec2(8.6, 1.52);
+  vec2 runnel = ntex(grainUV + 3.8 * bed.ra).gb;
+  float fold = .43 * runnel.x + .26 * bed.g + .22 * wear.b + .09 * chip.a;
+  float spray = 1. - smoothstep(.46, 1.31, envelope - .61 * (fold - .50));
+  float recessWet = smoothstep(.43, .53, fold + .21 * cut + .13 * (1. - exposure));
+  float ledgeDry = smoothstep(.19, .78, n.y + .31 * (wear.r - .5));
+  float soak = wall * (1. - .78 * ledgeDry) * (.36 + .64 * spray)
+             * (.31 + .47 * recessWet + .22 * spray);
+  stone *= mix(vec3(1.), vec3(.36, .56, .76), soak * (1. - .63 * moss));
+  float fissure = smoothstep(.55, .66, .71 * runnel.y + .29 * wear.b);
+  stone *= 1. - .24 * soak * fissure * (1. - .64 * lit);
+  // Let a thin forest-green margin hang below each moist shelf, with a
+  // warmer broken rim where the sun catches its upper bevel.
+  float peat = colony + .31 * (runnel.y - .5) + .16 * (wear.b - .5);
+  float fringe = smoothstep(.28, .38, peat) * smoothstep(.35, .57, fold);
+  float carpet = wall * fringe * (1. - moss) * smoothstep(.26, .64, exposure) * (.38 + .48 * spray);
+  vec3 underleaf = mix(vec3(.042, .093, .044), leaf, .21 + .63 * tufts);
+  stone = mix(stone, underleaf * (.72 + .43 * wear.g), carpet);
+  float lip = smoothstep(.24, .54, n.y + .34 * (bed.b - .5));
+  float rim = wall * lip * lit * smoothstep(.40, .54, .63 * runnel.g + .37 * bed.b);
+  stone *= mix(vec3(1.), vec3(1.24, 1.12, .91), rim);
+`}  vec3 sky = mix(uAmbGround, uAmbSky, 0.53 + 0.44 * n.y);
   vec3 light = sky * ${day ? 'vec3(0.98, 1.03, 1.16)' : night ? 'vec3(2.9, 3.3, 3.4)' : 'vec3(1.56, 1.64, 1.79)'};
   light += uSunColor * sun * baked * ${day ? '0.32' : night ? '1.75' : '0.63'} * smoothstep(0.10, 0.80, exposure);
   // Leave a cool reflected fill low in the gorge.

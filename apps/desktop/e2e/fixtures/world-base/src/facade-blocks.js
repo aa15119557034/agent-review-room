@@ -62,6 +62,98 @@ function faceStreet(part) {
   }
 }
 
+// Three unused cells in the last row of the local canvas. Keep the returns
+// and rear louvred, with one intake on the wall units and two on the roof.
+const WALL_AC = 2, ROOF_AC = 3, AC_SIDE = 4;
+function paintCondensers(ctx, cell) {
+  for (const tile of [WALL_AC, ROOF_AC, AC_SIDE]) {
+    ctx.save();
+    ctx.translate(tile * cell, 7 * cell);
+    ctx.scale(cell / 128, cell / 128);
+    const strip = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+    strip('#bdbeb7', 0, 0, 128, 128);
+    strip('#e3dfcf', 0, 11, 128, 5);
+    strip('#929799', 0, 16, 128, 2);
+    strip('#858d91', 0, 110, 128, 7);
+    if (tile === AC_SIDE) {
+      for (let y = 32; y < 100; y += 9) {
+        strip('#737e87', 24, y, 80, 5);
+        strip('#d6d4c7', 24, y + 5, 80, 2);
+      }
+    } else {
+      if (tile === WALL_AC) {
+        strip('#878d91', 88, 18, 2, 92);
+        strip('#607687', 95, 33, 16, 6);
+        for (let i = 0; i < 4; i++) strip('#858e93', 95, 78 + i * 6, 16, 3);
+      }
+      for (const x of tile === WALL_AC ? [50] : [37, 91]) {
+        ctx.save();
+        ctx.translate(x, 64);
+        ctx.scale(tile === WALL_AC ? .78 : .52, 1);
+        const disk = (color, r) => {
+          ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        };
+        disk('#e6e1cd', 43);
+        disk('#747f88', 40);
+        disk('#48576a', 35);
+        ctx.fillStyle = '#798692';
+        for (let i = 0; i < 3; i++) {
+          ctx.rotate(Math.PI * 2 / 3);
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-29, -27, 2, -33);
+          ctx.quadraticCurveTo(22, -31, 0, 0); ctx.fill();
+        }
+        for (let y = -28; y <= 28; y += 8) {
+          const half = Math.sqrt(35 * 35 - y * y);
+          strip('#acb3b3', -half, y - 1, half * 2, 2);
+        }
+        disk('#455467', 10); disk('#a9aca8', 7);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// Roll the front edge inwards inside each source box. The original shelf,
+// pipe, roof level and mirroring frame remain the placement references.
+function shapeCondensers(part) {
+  const pos = [], nrm = [], uv = [], idx = [];
+  const front = part.name === 'wall-ac' ? WALL_AC : ROOF_AC;
+  const box = new THREE.Box3();
+  for (let offset = 0; offset < part.pos.length; offset += 24 * 3) {
+    const { min, max } = box.setFromArray(part.pos.subarray(offset, offset + 24 * 3));
+    const w = max.x - min.x, h = max.y - min.y, r = h * .096, lip = h * .036;
+    const base = pos.length / 3;
+    const vertex = (x, y, z, nx, ny, nz, tile, u, v) => {
+      pos.push(x, y, z); nrm.push(nx, ny, nz);
+      uv.push((tile + (8 + u * 112) / 128) * CELL, (7 + (8 + v * 112) / 128) * CELL);
+    };
+    // Twelve points per loop, counter-clockwise from the upper right.
+    // Duplicate the wrap's leading loop for the UV seam at the bevel.
+    for (let loop = 0; loop < 5; loop++) for (let i = 0; i < 12; i++) {
+      const corner = Math.floor(i / 3), angle = (corner * 2 + i % 3) * Math.PI / 4;
+      const nx = Math.cos(angle), ny = Math.sin(angle), radius = loop === 4 ? r - lip : r;
+      const x = (corner === 0 || corner === 3 ? max.x - r : min.x + r) + nx * radius;
+      const y = (corner < 2 ? max.y - r : min.y + r) + ny * radius;
+      const u = (x - min.x) / w, v = (max.y - y) / h;
+      if (loop === 0) vertex(x, y, min.z, 0, 0, -1, AC_SIDE, u, v);
+      else if (loop === 4) vertex(x, y, max.z, 0, 0, 1, front, u, v);
+      else if (loop === 3) vertex(x, y, max.z - lip, nx, ny, 0, front, u, v);
+      else vertex(x, y, loop === 1 ? min.z : max.z - lip, nx, ny, 0, AC_SIDE, loop - 1, v);
+    }
+    for (let i = 0; i < 12; i++) {
+      for (const loop of [12, 36]) {
+        const a = base + loop + i, b = base + loop + (i + 1) % 12;
+        idx.push(a, b, b + 12, a, b + 12, a + 12);
+      }
+      if (i > 0 && i < 11) {
+        idx.push(base, base + i + 1, base + i, base + 48, base + 48 + i, base + 49 + i);
+      }
+    }
+  }
+  Object.assign(part, { pos, nrm, uv, idx });
+}
+
 // Keep the original frame, sill and central mullion. All sixteen printed
 // daytime cells originally had the same glass. Paint only the two panes,
 // leaving the evening lamp masks and the rest of the shared atlas intact.
@@ -115,6 +207,7 @@ async function loadTemplates(loader) {
     });
     templates.push(t);
     if (n === 1 || n === 3) t.parts.forEach(faceStreet);
+    for (const part of t.parts) if (part.name === 'wall-ac' || part.name === 'roof-ac') shapeCondensers(part);
     gltf.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); } } });
   }
   return { templates, image };
@@ -144,6 +237,7 @@ function classifyAtlas(image, evening) {
   }
   ectx.putImageData(out, 0, 0);
   if (!evening) dayGlass(ctx, cell);
+  paintCondensers(ctx, cell);
   const color = new THREE.CanvasTexture(canvas), emissive = new THREE.CanvasTexture(em);
   for (const t of [color, emissive]) { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
   return { lit, day, color, emissive };

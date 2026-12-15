@@ -73,25 +73,57 @@ function sapling(ctx, material, kind) {
   function bough(points, radii, sides = 7) {
     const base = P.length / 3;
     const seam = V(0, 0, 1);
-    points.forEach((p, i) => {
-      const axis = points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(0, i - 1)]).normalize();
+    const bole = sides > 10;
+    const woody = bole || radii[0] >= .035;
+    const path = woody && new THREE.CatmullRomCurve3(points);
+    const segments = (points.length - 1) * (woody ? 4 : 1);
+    const around = woody ? 4 * sides : sides;
+    // Only sample the authored sectors. Refining the stem must not
+    // change the seeded distribution of the attached twigs or leaves.
+    const pigments = woody && points.map(() => Array.from({ length: sides }, () => r()));
+    for (let step = 0; step <= segments; step++) {
+      const at = step * (points.length - 1) / segments;
+      const i = Math.floor(at), next = Math.min(i + 1, points.length - 1);
+      const p = woody ? path.getPoint(step / segments) : points[i];
+      const axis = woody ? path.getTangent(step / segments) :
+        points[next].clone().sub(points[Math.max(0, i - 1)]).normalize();
+      const radius = THREE.MathUtils.lerp(radii[i], radii[next], at - i);
       if (Math.abs(axis.dot(seam)) > .99) seam.set(1, 0, 0);
       const u = V().crossVectors(axis, seam).normalize();
       seam.crossVectors(u, axis).normalize();
-      for (let j = 0; j < sides; j++) {
-        const t = 2 * Math.PI * j / sides;
+      for (let j = 0; j < around; j++) {
+        const t = 2 * Math.PI * j / around;
         const n = u.clone().multiplyScalar(Math.cos(t)).addScaledVector(seam, Math.sin(t));
-        const relief = Math.cos(5 * t + .42 * i);
-        const thick = radii[i] * (1 + relief * (i < 2 && sides > 10 ? .14 : .043));
-        vertex(p.clone().addScaledVector(n, thick), n, bark, .86 + relief * .12 + .15 * r());
-        if (!i) continue;
-        const a = base + (i - 1) * sides + j, b = base + (i - 1) * sides + (j + 1) % sides;
-        I.push(a,a+sides,b, b,a+sides,b+sides);
+        const relief = Math.cos(5 * t + .42 * at);
+        const flare = bole ? 1 - THREE.MathUtils.smoothstep(at, 1, 2) : 0;
+        let thick = radius * (1 + relief * (.043 + .097 * flare));
+        let tint;
+        let grainNormal = n;
+        if (woody) {
+          const y = p.y - points[0].y, sector = Math.floor(j / 4);
+          const pigment = THREE.MathUtils.lerp(pigments[i][sector], pigments[next][sector], at - i);
+          const ridge = Math.cos(9 * t + 1.7 * Math.sin(2 * t + 3 * y) + .8 * Math.sin(t - 6 * y));
+          const score = Math.cos(17 * t - 1.4 * Math.sin(5 * y + 3 * t) + 1.7 * relief);
+          const furrow = Math.max(0, ridge - .49) * (1.24 - .61 * pigment);
+          thick *= 1 - .071 * furrow + .015 * score * THREE.MathUtils.smoothstep(y, .16, .29);
+          const strip = THREE.MathUtils.smoothstep(pigment + .17 * score - .37 * furrow, .59, .88);
+          tint = .66 + .29 * pigment + .18 * relief - .57 * furrow + .12 * score + .43 * strip;
+          // The side of a groove turns away from the sun. Vary its normal
+          // across the ring while keeping the narrow joints smooth.
+          const slope = Math.sin(9 * t + 1.7 * Math.sin(2 * t + 3 * y) + .8 * Math.sin(t - 6 * y));
+          const roll = -.22 * slope * THREE.MathUtils.smoothstep(ridge, .24, .71);
+          grainNormal = n.clone().addScaledVector(u, -Math.sin(t) * roll)
+            .addScaledVector(seam, Math.cos(t) * roll).normalize();
+        } else tint = .86 + relief * .12 + .15 * r();
+        vertex(p.clone().addScaledVector(n, thick), grainNormal, bark, Math.max(.16, tint));
+        if (!step) continue;
+        const a = base + (step - 1) * around + j, b = base + (step - 1) * around + (j + 1) % around;
+        I.push(a, a+around, b, b, a+around, b+around);
       }
-    });
+    }
     if (sides > 3) {
-      const end = P.length / 3 - sides;
-      for (let j = 1; j < sides - 1; j++) I.push(end, end + j + 1, end + j);
+      const end = P.length / 3 - around;
+      for (let j = 1; j < around - 1; j++) I.push(end, end + j + 1, end + j);
     }
   }
 
@@ -158,7 +190,86 @@ function sapling(ctx, material, kind) {
     mesh.name = 'station-' + kind + '-branches';
     ctx.addStatic(mesh);
   }
-  return { bough, plume, finish };
+
+  // Four low shrubs behind the SEBB-7 wall. Buds emerge from the existing
+  // upper faces, leaving the kerb, parking apron and ground contacts alone.
+  function dressHedge(houses, foliage) {
+    const cool = new THREE.Color('#456744');
+    const trailing = [];
+    for (const mesh of houses.children) {
+      if (mesh.material !== foliage) continue;
+      const { position, normal, color } = mesh.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), z = position.getZ(i);
+        if (x < 45.30 || x > 45.92 || z < 79.35 || z > 83.16) continue;
+        const y = position.getY(i);
+        if (y < 2.21 || y > 2.79) continue;
+        const n = V().fromBufferAttribute(normal, i);
+        const end = z < 79.54, wall = x < 45.45;
+        const crest = n.y > .82 && !end && !wall;
+        const patch = Math.sin(10 * z - 3 * x) * .5 + .5;
+        if (crest && r() < .25 + .52 * patch) continue;
+        if (!end && !crest && (n.y < .25 || (n.z > .55 && !wall))) continue;
+
+        // Recess the exposed face behind its trailing tips. The lower ring,
+        // flower sockets and original footprint remain fixed.
+        const p = V(x, y, z);
+        if (end && z < 79.5) {
+          p.z += (79.5 - z) * .76;
+          position.setZ(i, p.z);
+          const folded = V(n.x, n.y, n.z / .24).normalize();
+          normal.setXYZ(i, folded.x, folded.y, folded.z);
+        }
+        const tint = new THREE.Color().fromBufferAttribute(color, i);
+        const recess = tint.clone().lerp(cool, (.12 + .37 * patch) * (crest ? .6 : 1));
+        color.setXYZ(i, recess.r, recess.g, recess.b);
+        const start = p.clone().addScaledVector(n, -.036);
+        const length = (end ? .086 : wall ? .12 : .104) + .035 * r() + (crest ? .025 : 0);
+        const head = p.clone().addScaledVector(n, crest ? .026 + .04 * r() : .046 + .025 * r());
+        if (end) head.z = Math.max(79.412, Math.min(head.z, z + .02));
+        if (wall) {
+          head.x = Math.max(head.x, 45.326);
+          head.y += .018 + .043 * patch;
+        }
+        if (end && y > 2.25 && z < 79.49) trailing.push({ head, tint });
+        bough([start, head], [.007,.003], 4);
+        const direction = Math.atan2(n.z, n.x);
+        const count = end ? 7 : crest ? 3 : wall ? 7 : 5;
+        for (let k = 0; k < count; k++) {
+          const tip = head.clone().lerp(start, .07 * k);
+          const shade = tint.clone().lerp(k < 2 ? sun : shadow, .22 + .32 * r());
+          const pitch = (crest ? .68 : end ? -.23 : wall ? .60 : .30) + .36 * r() - k * .19;
+          let angle = direction + 2.4 * k + .55 * r();
+          if (end && tip.x < 45.40) angle = .08 + .64 * r();
+          else if (end) angle = (k % 2 ? Math.PI : 0) + .23 * (r() - .5);
+          else if (wall) angle = (k % 2 ? 1 : -1) * (1.46 + .24 * r());
+          leaf(tip, angle, pitch, length * (.73 + .41 * r()), shade);
+        }
+        if ((z < 80.31 || (z > 81.4 && z < 82.25)) && n.y > .5 && r() < .18) {
+          const pink = new THREE.Color(r() < .5 ? '#ee93ab' : '#f6c9c4');
+          for (let k = 0; k < 5; k++) leaf(head, direction + k * 1.257, .71, .052, pink);
+        }
+      }
+    }
+    // Short, off-centre side shoots trail down the entry face.
+    for (const { head, tint } of trailing) {
+      const side = head.x < 45.4 ? 1 : -1;
+      const tip = head.clone().add(V(side * (.052 + .035 * r()), -.036 - .05 * r(), .003));
+      bough([head, tip], [.004,.002], 4);
+      for (let j = 0; j < 4; j++) {
+        const angle = (j % 2 ? 0 : Math.PI) + .14 * (r() - .5);
+        leaf(tip, angle, -.3 * j + .25 * r(), .078 + .043 * r(), tint.clone().lerp(shadow, .3 * r()));
+      }
+    }
+    // Keep the blush sparse on the end nearest the gate.
+    for (const { head } of trailing) {
+      if (head.y < 2.46 || head.x < 45.46) continue;
+      const petal = new THREE.Color(head.x > 45.7 ? '#e980a1' : '#f0b8b8');
+      for (let k = 0; k < 5; k++) leaf(head, k * 1.257, .64, .039, petal);
+    }
+    if (P.length) finish();
+  }
+  return { bough, plume, finish, dressHedge };
 }
 
 export function refineStationTrees(ctx) {
@@ -240,4 +351,5 @@ export function refineStationTrees(ctx) {
     }
   });
   maple.finish();
+  sapling(ctx, M.plain, 'azalea').dressHedge(houses, M.foliage);
 }

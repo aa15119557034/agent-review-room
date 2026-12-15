@@ -520,6 +520,10 @@ export function createLook(renderer, camera) {
       const flow = 'float travel = t - uTime;';
       fall.fragmentShader = insert(fall.fragmentShader, flow, flow + `
   vec2 front = ntex(vec2(14. * vBank + 3.1 * vBend, 463. * travel + 5.5 * vBend)).rg;
+  // Small pieces of broken sky. Anchor broad gaps to the curled face;
+  // within them individual streaks move with the accelerating water.
+  vec2 facetUV = vec2(31. * vBank, 17. * vWorld.y);
+  vec2 pieces = ntex(facetUV + 4.8 * front + vec2(6., 1.5) * vBend).gr;
   vec2 pen = ntex(vec2(74. * vBank + 3.4 * vBend + 1.8 * front.r, 116. * travel + 3.7 * front.g)).br;`, 'fall packets');
       // Thin only the exposed edge of a detached stream. Both faces of
       // the rounded jet share q, so the neck does not unzip its seam.
@@ -535,12 +539,20 @@ export function createLook(renderer, camera) {
   // face. All three use flight time, including the thin exposed jets.
   float apronY = vWorld.y + 1.09 * vBend + 4.3 * (front.x - .5) + 1.43 * (folds.g - .5) + 1.76 * (pen.g - .5);
   float crossFlow = smoothstep(.65, 2.9, vWorld.y) * (1. - smoothstep(12., 23., vWorld.y));
-  float faceLit = smoothstep(4.7, 5.32, apronY);
-  float hook = 1. - smoothstep(.08, .54, abs(apronY - 5.24));
+  // A fold catches the sky before its neighbour. Break the lower boundary
+  // with short packets in flight time, avoiding a level dark stripe.
+  float swell = .54 * front.x + .29 * folds.y + .17 * pen.g;
+  float shoulder = apronY + 1.42 * sin(1.95 * vBank + 3.8 * (swell - .5))
+                   + 3.4 * (front.y - .5) + .9 * vBend;
+  float faceLit = smoothstep(3.74, 4.55, shoulder);
+  float hook = 1. - smoothstep(.07, .42, abs(shoulder - 4.55));
   float foamCell = .47 * front.y + .16 * folds.x + .09 * bubbles.x + .10 * wash.g + .18 * pen.r + .053 * vBend;
   float ridge = smoothstep(.464, .497, foamCell);
   float shelfPatch = smoothstep(.545, .577, foamCell);
-  vec3 recess = mix(vec3(.009,.102,.215), vec3(.024,.207,.322), ridge);
+  float poolSide = smoothstep(.424, .49, .45 * front.y + .23 * folds.y + .22 * pen.r + .10 * wash.g);
+  vec3 recess = mix(vec3(.013,.131,.263), vec3(.042,.288,.421), poolSide);
+  float bubbleLight = smoothstep(.49, .54, .44 * pen.r + .33 * pockets + .23 * front.x);
+  recess = mix(recess, vec3(.116,.423,.597), bubbleLight * (.32 + .51 * poolSide));
   vec3 crestFace = mix(vec3(.048,.345,.503), vec3(.177,.532,.661), ridge);
   vec3 faceBlue = mix(recess, crestFace, faceLit);
   faceBlue = mix(faceBlue, vec3(.30,.645,.726), (.58 * shelfPatch + .40 * hook) * faceLit);
@@ -562,7 +574,19 @@ export function createLook(renderer, camera) {
   white = mix(white, reflected * (.58 + .42 * faceLit), glazing);
   veil = mix(veil, vec3(.203,.531,.694), .42 * dash * streakMask);
   white = max(white, streakMask * max(.86 * chalk, dash * (.22 + .34 * shelfPatch)));
-  white = max(white, crossFlow * hook * smoothstep(.495, .587, foamCell) * .51);
+  white = max(white, crossFlow * hook * smoothstep(.46, .555, foamCell) * .54);
+  // Suspended air joins neighbouring folds only where the sheet is thick.
+  float laceBand = smoothstep(.517, .577, .50 * front.g + .26 * pen.g + .24 * bubbles.x);
+  float splashFace = crossFlow * smoothstep(1.35, 2.82, vWorld.y) * (1. - .7 * opening);
+  white = max(white, splashFace * laceBand * (.19 + .48 * bubbleLight));
+  float planeMask = smoothstep(.48,.532, .54 * pieces.r + .22 * pieces.g + .24 * front.x);
+  float skyShard = smoothstep(.503,.548, .49 * pieces.g + .30 * folds.g + .21 * front.r);
+  float mistEdge = smoothstep(.48,.532, .60 * pen.g + .27 * ribbons.g + .13 * pockets);
+  vec3 shardBlue = mix(vec3(.028,.216,.37),vec3(.146,.496,.63),skyShard);
+  float fractured = smoothstep(1.45, 3.75, vWorld.y) * (1. - smoothstep(13., 21., vWorld.y))
+                  * (.18 + .58 * planeMask) * detail * (1. - .31 * opening);
+  veil = mix(veil, shardBlue, fractured);
+  white = max(white, fractured * (.17 + .71 * skyShard) * mistEdge);
   // Shorter flecks on exposed edges preserve the return behind the sheet.
   white = max(white, .65 * jet * smoothstep(.56,.63,pockets) * (.42 + .58 * margin));
   // The solid waves on the pool cast cool light onto the folded face.
