@@ -127,69 +127,68 @@ function gorgeMaterial(island, erosion) {
     name: 'cascade-weathered-limestone', uniforms, vertexColors: true,
     vertexShader: `
 varying vec3 vP, vN, vRock;
-varying vec2 vWeather;
+varying vec3 vWeather;
 void main(){
   vP = position;
   vN = normal;
   vRock = color.rgb;
-  vWeather = uv;
+  vWeather = vec3(uv, color.a);
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`,
     fragmentShader: `
 varying vec3 vP, vN, vRock;
-varying vec2 vWeather;
+varying vec3 vWeather;
 uniform sampler2D uErosion;
 ${ATMOSPHERE}
 ${TERRAIN_LOOKUP}
 ${NOISE_TEX}
 ${STONE_DETAIL}
 void main(){
-  float spur = 1.0 - step(0.0, vWeather.x);
-  vec3 wear = texture(uErosion, abs(vWeather)).rgb;
-  wear.g = mix(wear.g, 1.0, spur);
-  vec2 outcrop = vP.xz + vP.y * vec2(0.43, 0.76);
-  float patina = ntex(outcrop * 22.0).r;
-  float chip = ntex(vec2(dot(vP.xz, vec2(0.75, -0.66)), vP.y + vP.z * 0.13) * vec2(25.0, 58.0) + patina * 3.5).a;
-  float fringe = max(spur, smoothstep(0.008, 0.061, min(vWeather.x, 1.0 - vWeather.x)));
-  vec3 face = normalize(cross(dFdx(vP), dFdy(vP)));
-  float nearby = 1.0 - smoothstep(22.0, 78.0, distance(cameraPosition, vP));
-  vec3 n = normalize(mix(vN, face, mix(0.45 + spur * 0.11, 0.20, nearby)));
-  // Flattening a curved shoulder into one UV plane stretches its cracks.
-  // Resolve short slanted joints in world coordinates on those blocks.
-  float cleft = smoothstep(0.65, 0.79, chip) * smoothstep(0.38, 0.52, patina);
-  wear.r = mix(wear.r, 0.54 + 0.21 * patina - 0.19 * cleft, spur * 0.62);
-  float damp = smoothstep(0.39, 0.75, wear.b);
-  float moss = smoothstep(0.39, 0.82, n.y + (wear.b - 0.51) * 1.15 + 0.62 * (patina - 0.5));
-  moss *= max(spur, smoothstep(0.01, 0.10, min(vWeather.y, 1.0 - vWeather.y))) * fringe;
-  moss *= smoothstep(0.3, 1.8, vP.y);
-  moss *= mix(1.0, smoothstep(0.36, 0.55, chip * 0.30 + patina * 0.70), spur);
-  // Tilt the bedding across the tall spurs, with a chipped lip above
-  // each seam. Leave the low, wet pool ledges on their original material.
-  float cliff = spur * smoothstep(42.0, 64.0, vP.y);
-  float layer = vP.y + dot(vP.xz, vec2(0.15, -0.22)) + 0.54 * (patina - 0.5);
-  vec4 fault = ntex(vec2(dot(vP.xz, vec2(0.57, 0.82)), layer) * vec2(1.75, 8.0));
-  float parting = fault.r + 0.065 * (chip - 0.5) - 0.52;
-  float cut = cliff * smoothstep(0.37, 0.57, fault.b);
-  float fissure = 1.0 - smoothstep(0.012, 0.039, abs(parting));
-  float ridge = 1.0 - smoothstep(0.018, 0.054, abs(parting - 0.062));
-  float lichen = smoothstep(0.38, 0.59, 0.45 * fault.g + 0.33 * chip + 0.22 * wear.r);
-  moss *= mix(1.0, (0.28 + 0.51 * lichen) * (1.0 - 0.66 * fissure), cliff);
-  vec3 stone = vRock * (0.36 + wear.r * 0.86);
-  stone *= 1.0 + cut * (0.14 * ridge - 0.33 * fissure) + cliff * (0.16 * smoothstep(0.49, 0.56, fault.a) - 0.08);
-  stone *= mix(vec3(1.10, 1.00, 0.90), vec3(0.63, 0.76, 0.93), damp * 0.51);
-  stone *= mix(vec3(0.48, 0.66, 0.85), vec3(1.0), smoothstep(0.0, 1.3, vP.y));
-  stone *= 0.88 + 0.10 * smoothstep(0.35, 0.53, patina) + 0.12 * smoothstep(0.49, 0.63, chip);
-  stone = mix(stone, mix(vec3(0.057, 0.078, 0.030), vec3(0.184, 0.254, 0.056), wear.r), moss);
-  vec3 broken = stoneDetail(stone, vP, n.y, damp, moss);
-  // Let the mineral underneath show through the thin margin of the moss.
-  stone = mix(stone, broken, nearby * (0.72 + 0.16 * spur) * (1.0 - cliff * (0.48 - 0.32 * lichen)));
+  vec3 n = normalize(vN);
+  float nearby = 1.0 - smoothstep(21.0, 72.0, distance(cameraPosition, vP));
+  float exposure = vWeather.x, cut = vWeather.y;
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= dot(w, vec3(1.0));
+  // Use the same dip as the carved strata. Shared coordinates keep
+  // wash and cleavage continuous over bevels, joins and the top cap.
+  float level = vP.y + dot(vP.xz, vec2(0.11, -0.17));
+  vec2 slope = vP.xz + vec2(0.42, 0.67) * vP.y;
+  vec4 bed = ntex(slope * 2.6);
+  vec3 plane = vec3(vP.x, level, vP.z) + 0.79 * (bed.rgb - 0.5);
+  vec3 wear = w.x * texture(uErosion, plane.zy / 36.0).rgb
+            + w.y * texture(uErosion, plane.xz / 34.0).rgb
+            + w.z * texture(uErosion, plane.xy / 36.0 + vec2(0.35, 0.2)).rgb;
+  vec4 chip = ntex(slope * 29.0 + 3.0 * bed.rg);
+  float wet = 1.0 - smoothstep(0.06, 1.52, vP.y);
+  float stain = smoothstep(0.42, 0.73, wear.b + 0.16 * cut);
+  float damp = max(wet, stain);
+  // Pool moisture gathers beneath the cap. Keep the mineral face
+  // exposed below the lip; only the wet seams carry moss down the wall.
+  float colony = n.y + 0.56 * (bed.r - 0.5) + 0.74 * (wear.b - 0.48)
+               + 0.26 * (chip.a - 0.5) + 0.14 * cut;
+  // Bare crests shed soil. Alpha records the pockets on the walking
+  // rim; the original cliff keeps its full moisture response.
+  colony -= 0.81 * (1.0 - vWeather.z);
+  float moss = smoothstep(0.48, 0.63, colony) * smoothstep(0.24, 1.19, vP.y);
+  moss *= smoothstep(0.18, 0.54, exposure) * smoothstep(0.48, 0.91, wear.g);
+  float tufts = smoothstep(0.37, 0.61, 0.39 * bed.b + 0.39 * wear.b + 0.22 * chip.g);
+  vec3 leaf = mix(vec3(0.066, 0.117, 0.045), vec3(0.26, 0.352, 0.067), tufts);
+  leaf *= 0.58 + 0.42 * exposure;
+  vec3 stone = vRock * (0.48 + 0.69 * wear.r);
+  stone *= mix(vec3(1.09, 1.01, 0.97), vec3(0.79, 0.87, 1.01), stain * 0.67);
+  stone *= mix(vec3(1.0), vec3(0.43, 0.61, 0.72), wet);
+  stone = mix(stone, leaf, moss * 0.93);
+  stone = mix(stone, stoneDetail(stone, vP, n.y, damp, moss), nearby * 0.58);
   float baked = texture(uLightTex, worldUV(vP.xz)).r;
-  float sun = max(0.0, dot(n, uSunDir));
-  sun = mix(sun, floor(sun * 4.0 + 0.5) / 4.0, 0.52);
+  float facing = dot(n, uSunDir);
+  float sun = mix(max(0.0, facing), smoothstep(0.06, 0.35, facing), 0.36);
   vec3 sky = mix(uAmbGround, uAmbSky, 0.53 + 0.44 * n.y);
   vec3 light = sky * ${day ? 'vec3(0.98, 1.03, 1.16)' : night ? 'vec3(2.9, 3.3, 3.4)' : 'vec3(1.56, 1.64, 1.79)'};
-  light += uSunColor * sun * baked * ${day ? '0.30' : night ? '1.75' : '0.60'} * mix(0.52, 1.0, fringe);
-  vec3 col = stone * light * (0.52 + 0.48 * wear.g);
+  light += uSunColor * sun * baked * ${day ? '0.32' : night ? '1.75' : '0.63'} * smoothstep(0.10, 0.80, exposure);
+  // Leave a cool reflected fill low in the gorge.
+  light *= mix(vec3(0.78, 0.86, 0.98), vec3(1.0), smoothstep(3.0, 52.0, vP.y));
+  vec3 col = stone * light * (0.32 + 0.68 * wear.g);
+
   gl_FragColor = vec4(applyAtmosphere(col, vP), 0.0);
 }`,
   });
@@ -308,6 +307,7 @@ export async function addCascadeRocks(island) {
     new THREE.TextureLoader().loadAsync(new URL('gorge-erosion.png', MODEL_URL).href),
   ]);
   erosion.flipY = false;
+  erosion.wrapS = erosion.wrapT = THREE.RepeatWrapping;
   const gorge = wall.scene.getObjectByName('cascade-gorge');
   if (!gorge?.isMesh || !gorge.geometry.hasAttribute('color') || !gorge.geometry.hasAttribute('uv')) {
     throw new Error('Missing cascade-gorge mesh or bake attributes');

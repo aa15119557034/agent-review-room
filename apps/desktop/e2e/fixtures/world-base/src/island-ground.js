@@ -64,7 +64,9 @@ float westGlade(vec2 xz) {
 float swardMeadow(vec2 xz) {
   float hillside = 1.0 - smoothstep(85.0, 155.0, distance(xz, vec2(1060.0, 557.0)));
   float headland = 1.0 - smoothstep(31.0, 58.0, distance(xz, vec2(174.0, -1231.0)));
-  return max(westGlade(xz), max(hillside, headland));
+  vec2 bank = xz + vec2(168.0, 457.0);
+  float bend = 1.0 - smoothstep(18.0, 51.0, length(bank));
+  return max(max(westGlade(xz), 0.31 * bend), max(hillside, headland));
 }
 float swardCrest(vec2 xz) {
   vec2 d = xz - vec2(1060.0, 565.0);
@@ -213,7 +215,7 @@ float wbPaintHash(vec2 tile) {
   return fract((n.x + n.y) * n.z);
 }
 
-vec3 wbPaving(vec2 xz, float footprint, float flag) {
+vec3 wbPaving(vec2 xz, float footprint, float flag, float grain, out vec2 bevel) {
   vec2 tileSize = mix(vec2(0.55, 0.38), vec2(1.17, 0.84), flag);
   vec2 grid = vec2(xz.x + 0.16*xz.y, xz.y - 0.16*xz.x) / tileSize;
   float row = floor(grid.y);
@@ -227,17 +229,25 @@ vec3 wbPaving(vec2 xz, float footprint, float flag) {
   vec3 high = mix(vec3(0.212, 0.210, 0.203), vec3(0.307, 0.280, 0.247), flag);
   vec3 face = tone < 0.24 ? low : (tone < 0.71 ? mid : high);
 
-  // Slightly clipped corners and uneven starts leave broken ink between the painted faces.
+  // An angled cut at the corners interrupts the mortar. Derive the bevel
+  // from that same cut, so its lit side tracks the sun at either hour.
   vec2 tip = abs(uv - 0.5);
-  float roundCorner = (tip.x + tip.y - mix(0.84, 0.92, flag)) * 0.7;
-  float edge = 0.5 - max(max(tip.x, tip.y), 0.5 + roundCorner);
+  float cut = (mix(.89, .94, flag) + .066 * (tone - .5) - tip.x - tip.y) * .707;
+  float side = .5 - max(tip.x, tip.y);
+  float edge = min(cut, side) + .057 * (grain - .5);
   float aa = max(footprint / tileSize.y, 0.007);
-  float joint = (1.0 - smoothstep(0.008, 0.012 + aa, edge)) *
-                smoothstep(0.28, 0.55, tone + mix(0.4, -0.05, uv.x));
+  float joint = 1.0 - smoothstep(.002 - aa*.35, .014 + aa*.47, edge);
+  vec2 axis = tip.x > tip.y ? vec2(1,0) : vec2(0,1);
+  axis = sign(uv - .5) * mix(axis, vec2(.707), 1. - smoothstep(-.01, .01, cut - side));
+  float rim = (1. - smoothstep(.018, .057 + aa*.3, edge)) * (1. - joint);
+  bevel = mat2(.987, .158, -.158, .987) * axis * (.265 * rim * detail);
+  float mineral = smoothstep(.20, .63, grain + .20 * tone);
+  face *= mix(vec3(.78, .82, .88), vec3(1.12, 1.075, 1.01), mineral);
   float lineY = 0.20 + 0.59*wbPaintHash(tile + vec2(7.0, 17.0));
   float stroke = (1.0 - smoothstep(0.010, 0.012 + aa, abs(uv.y - lineY - 0.15*(uv.x - 0.5)))) *
                  smoothstep(0.16, 0.30, uv.x) * (1.0 - smoothstep(0.41, 0.71, uv.x));
-  return mix(mid, face, detail) * (1.0 - detail*(0.19*joint + 0.12*stroke*step(0.86, tone)));
+  float wear = .12 * stroke * step(.86, tone) + .30 * joint - .091 * rim;
+  return mix(mid, face, detail) * (1. - detail * wear);
 }
 
 vec3 wbPackedEarth(vec2 xz, float footprint, float stoneHeight) {
@@ -444,13 +454,36 @@ ${SWARD_EXPOSURE}
     paintLit = mix(paintLit, fcol * (uSunColor * dif * sh + amb), saturate(tintAmt));
     float tread = westTread(P.xz);
     if (tread > 0.0) {
-      float grit = .58 * vnoise(P.xz * vec2(2.8, 4.2)) + .42 * vnoise(P.xz * vec2(23.0, 38.0));
-      vec3 soil = mix(vec3(.46, .31, .21), vec3(.67, .54, .32), smoothstep(.26, .75, grit));
-      paintLit = mix(paintLit, soil * light * mix(.6, 1.0, sunlit), tread * smoothstep(.12, .68, tread));
+      // The long axis runs along the tread. Warp gently around compacted
+      // patches, keeping the small broken rims legible at walking height.
+      vec2 track = P.xz + vec2(335.0, 510.0);
+      mat2 turn = mat2(.31, .08, -.08, .31);
+      vec2 soilUV = turn * track + (nzA.gb - .5) * .19;
+      float relief = textureGrad(uMatN, vec3(soilUV, L_GROUND), turn * dPx.xz, turn * dPy.xz).a;
+      float verge = 1. - smoothstep(.32, .81, tread);
+      relief = mix(.49, relief, .29 + .44 * verge + .15 * smoothstep(.38, .66, nzC.r));
+      float ochre = smoothstep(.29, .64, .67 * relief + .33 * nzB.r);
+      vec3 soil = mix(vec3(.245, .156, .108), vec3(.619, .453, .252), ochre);
+      soil *= .71 + .60 * relief;
+      float wear = tread + (relief - .47) * .62 + (nzA.a - .5) * .23;
+      paintLit = mix(paintLit, soil * light * mix(.58, 1.0, sunlit), smoothstep(.125, .79, wear) * smoothstep(0., .24, tread));
     }
     paintLit *= swardDetail(localXZ, lawnPixel);
     paintLit *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     col = mix(col, paintLit, paintCover * soft);
+  }
+  // Damp gravel is visible between sedges at the head of the falls.
+  // Follow wetness from the valley bake instead of drawing a uniform line.
+  float inlet = uWbGround * soft * smoothstep(.78, .997, splat.b + (nzC.r - .5) * .13)
+    * (1. - smoothstep(39., 62., distance(P.xz, vec2(-168., -457.))));
+  if (inlet > 0.) {
+    mat2 slant = mat2(.47, .18, -.18, .47);
+    vec2 lane = slant * P.xz + .12 * nzA.gb;
+    float pebble = textureGrad(uMatN, vec3(lane, 5.), slant * dPx.xz, slant * dPy.xz).a;
+    float grain = .76 * pebble + .24 * nzB.g;
+    vec3 clay = mix(vec3(.16, .184, .147), vec3(.45, .367, .235), smoothstep(.31, .72, grain));
+    clay *= (.85 + .34 * pebble) * (uSunColor * dif * sh + amb) * .61;
+    col = mix(col, clay, inlet * (.30 + .54 * smoothstep(.28, .92, inlet + .75 * (nzA.a - .5))));
   }`, label + ' continuous sward lighting');
     if (label === 'terrain') {
       // Glancing depth samples on smooth ground can look like repeated contours
@@ -479,10 +512,14 @@ ${SWARD_EXPOSURE}
   // The town mask and the original height blend still define each paved surface's edge.
   s = insert(s, 'm.c = mix(m.c, mp.c, paved);', `float flag = saturate(town.g / max(town.r + town.g, 1e-3));
     float footprint = max(length(dPx.xz), length(dPy.xz));
-    vec3 stonePaint = earth < 1.0 ? wbPaving(P.xz, footprint, flag) : vec3(0.0);
+    float grain = textureGrad(uMatN, vec3(P.xz / 2.4, L_GROUND), dPx.xz / 2.4, dPy.xz / 2.4).a;
+    vec2 bevel = vec2(0.);
+    vec3 stonePaint = vec3(0.);
+    if (earth < 1.0) stonePaint = wbPaving(P.xz, footprint, flag, grain, bevel);
     vec3 dirtPaint = earth > 0.0 ? wbPackedEarth(P.xz, footprint, mc.h) : vec3(0.0);
+    dirtPaint *= .78 + .40 * grain;
     mp.c = mix(mp.c, mix(stonePaint, dirtPaint, earth), uWbGround);
-    mp.n *= 1.0 - uWbGround;
+    mp.n = mix(mp.n, mix(bevel, .21 * mc.n, earth), uWbGround);
     m.c = mix(m.c, mp.c, paved);`, label + ' painted stone road');
   const lightStart = 'float cs = cloudShadow(P.xz, uTime);';
   s = insert(s, lightStart, `

@@ -11,6 +11,25 @@ const url = file => pathToFileURL(path.join(root, file)).href;
 const vendor = 'upstream/petalwake/vendor/three/';
 const three = url(vendor + 'build/three.module.js');
 
+// Compare oriented triangles after normalising their starting corner. The
+// middle model must reuse the actual painted near sprays, including their
+// bend, not just the same number of opaque or differently lit cards.
+function paintedSprays({ attributes, index }) {
+  const points = Array.from({ length: attributes.position.count }, (_, i) =>
+    ['position', 'normal', 'color', 'uv'].map(key => {
+      const { array, itemSize } = attributes[key];
+      return array.subarray(i * itemSize, (i + 1) * itemSize).join(',');
+    }).join('/'));
+  const masks = new Set();
+  for (let i = 0; i < index.count; i += 3) {
+    if (attributes.uv.getX(index.getX(i)) <= .5) continue;
+    const face = [0, 1, 2].map(k => points[index.getX(i + k)]);
+    const start = face.indexOf([...face].sort()[0]);
+    masks.add([...face.slice(start), ...face.slice(0, start)].join(';'));
+  }
+  return masks;
+}
+
 async function checkModels(T) {
   const { GLTFLoader } = await import(url(vendor + 'examples/jsm/loaders/GLTFLoader.js'));
   const loader = new GLTFLoader();
@@ -18,7 +37,8 @@ async function checkModels(T) {
   const { mergeGeometries } = await import(url(vendor + 'examples/jsm/utils/BufferGeometryUtils.js'));
   const volumes = [];
   const files = ['harbour-cart/citrus.glb', 'cascade-rocks/cascade-gorge.glb'];
-  for (const tree of ['a', 'b', 'c', 'd']) for (const lod of ['', '-far']) files.push(`canopy-grove/canopy-${tree}${lod}.glb`);
+  const sprays = new Map();
+  for (const tree of ['a', 'b', 'c', 'd']) for (const lod of ['', '-far', '-mid']) files.push(`canopy-grove/canopy-${tree}${lod}.glb`);
   const a = new T.Vector3(), b = a.clone(), c = a.clone();
   for (const file of files) {
     const data = fs.readFileSync(path.join(root, 'assets/station-foliage-2026-11-27', file));
@@ -45,6 +65,17 @@ async function checkModels(T) {
     assert.ok(triangles > 0);
     const bounds = new T.Box3().setFromObject(scene);
     if (!file.startsWith('cascade-')) assert.ok(Math.abs(bounds.min.y) < 0.01, file + ' root height');
+    if (/canopy-[a-d]\.glb$/.test(file)) sprays.set(file, paintedSprays(scene.getObjectByName('Foliage').geometry));
+    if (file.includes('-mid')) {
+      const g = scene.getObjectByName('Foliage').geometry;
+      const lobes = volumes.at(-1), retained = paintedSprays(g);
+      const near = sprays.get(file.replace('-mid', ''));
+      assert.ok(retained.size > 0 && retained.size <= 32 * lobes);
+      for (const triangle of retained) assert.ok(near.has(triangle), file + ' changed a painted near spray');
+      assert.equal(g.index.count / 3 - retained.size, 40 * lobes, file + ' middle shell budget');
+      // Seven five-sided stem segments and two tapered limbs at each fork.
+      assert.ok(triangles - g.index.count / 3 <= 70 + 18 * ((lobes - 1) / 2));
+    }
     if (file.includes('-far')) {
       assert.ok(triangles <= 304);
       // Keep the wood in the merged geometry, with the same crown mask as scatter-common.

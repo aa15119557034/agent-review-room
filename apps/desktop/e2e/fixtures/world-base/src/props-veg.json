@@ -32,17 +32,21 @@
   },
   "vegetation": {
     "base": "/vegetation/",
-    "lod": { "note": "Trees with a spec.near use the light model beyond nearDist metres from the camera. Instances are binned into cell-sized squares and reevaluated after the camera moves by step. A tree switches back to the far model beyond nearDist + hysteresis. At most nearMax trees per model use the near mesh.", "nearDist": 60, "hysteresis": 8, "cell": 64, "step": 3, "nearMax": 100 },
+    "lod": { "note": "Trees with a spec.near use a detailed model inside nearDist. Groves crossfade between mid and far in the middleFade interval. Instances are binned into cell-sized squares and reevaluated after the camera moves by step. A tree switches back to the far model beyond nearDist + hysteresis. At most nearMax trees per model use the near mesh.", "middleFade": [112, 152], "nearDist": 60, "hysteresis": 8, "cell": 64, "step": 3, "nearMax": 100 },
     "tints": {
       "note": "Leaf colour grade (scatter-common applyTint), by name from a model's `tint`: rgb = mix(grey, rgb, sat) x mix(low, high, smoothstep(from, to, height / model height)); only green-dominant texels (leafOnly); the rest (bark) gets `bark` { mul, sat } instead.",
       "grass": { "low": [1.0, 1.08, 1.0], "high": [1.22, 1.2, 0.95], "from": 0.0, "to": 1.0, "sat": 0.85, "leafOnly": true },
       "flower": { "low": [1.0, 1.0, 1.0], "high": [1.0, 1.0, 1.0], "from": 0.0, "to": 1.0, "sat": 1.0, "leafOnly": true }
     },
     "models": {
-      "broadleafA": { "base": "/station-foliage/", "file": "canopy-grove/canopy-a-far.glb", "size": [5.194, 6.993, 4.161], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "near": "broadleafA3" },
-      "broadleafB": { "base": "/station-foliage/", "file": "canopy-grove/canopy-b-far.glb", "size": [5.027, 7.382, 4.579], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "near": "broadleafB3" },
-      "broadleafC": { "base": "/station-foliage/", "file": "canopy-grove/canopy-c-far.glb", "size": [5.164, 6.047, 5.166], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "near": "broadleafC3" },
-      "broadleafD": { "base": "/station-foliage/", "file": "canopy-grove/canopy-d-far.glb", "size": [5.157, 8.311, 4.756], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "near": "broadleafD3" },
+      "broadleafA": { "base": "/station-foliage/", "file": "canopy-grove/canopy-a-far.glb", "size": [5.194, 6.993, 4.161], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "middle": "broadleafAMid", "near": "broadleafA3" },
+      "broadleafAMid": { "base": "/station-foliage/", "file": "canopy-grove/canopy-a-mid.glb", "size": [5.194, 6.993, 4.161], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height" },
+      "broadleafB": { "base": "/station-foliage/", "file": "canopy-grove/canopy-b-far.glb", "size": [5.027, 7.382, 4.579], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "middle": "broadleafBMid", "near": "broadleafB3" },
+      "broadleafBMid": { "base": "/station-foliage/", "file": "canopy-grove/canopy-b-mid.glb", "size": [5.027, 7.382, 4.579], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height" },
+      "broadleafC": { "base": "/station-foliage/", "file": "canopy-grove/canopy-c-far.glb", "size": [5.164, 6.047, 5.166], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "middle": "broadleafCMid", "near": "broadleafC3" },
+      "broadleafCMid": { "base": "/station-foliage/", "file": "canopy-grove/canopy-c-mid.glb", "size": [5.164, 6.047, 5.166], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height" },
+      "broadleafD": { "base": "/station-foliage/", "file": "canopy-grove/canopy-d-far.glb", "size": [5.157, 8.311, 4.756], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height", "middle": "broadleafDMid", "near": "broadleafD3" },
+      "broadleafDMid": { "base": "/station-foliage/", "file": "canopy-grove/canopy-d-mid.glb", "size": [5.157, 8.311, 4.756], "vertexColors": true, "toonCrown": "grove", "snapGround": true, "radius": 2.6, "fit": "height" },
       "cherry": { "base": "/station-foliage/", "file": "island-cherry-crown.glb", "size": [5.54, 5.68, 4.66], "vertexColors": true, "toonCrown": "cherry", "origin": [0, 0, 0], "radius": 2.7 },
       "conifer": { "base": "/station-foliage/", "file": "station-cedar-far.glb", "size": [4.090, 9.02, 3.378], "vertexColors": true, "toonCrown": true, "snapGround": true, "radius": 1.8, "fit": "height", "near": "conifer2" },
       "conifer2": { "base": "/station-foliage/", "file": "station-cedar.glb", "size": [3.983, 9.02, 3.66], "vertexColors": true, "toonCrown": true, "leafFans": true, "snapGround": true, "radius": 1.8 },

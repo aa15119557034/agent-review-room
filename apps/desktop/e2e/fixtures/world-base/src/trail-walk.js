@@ -1,6 +1,6 @@
 import { groundFor } from './island-ground.js';
 import { DataTexture, LinearFilter, Vector3, Vector4, MathUtils } from 'three';
-import { waveHeight } from '../upstream/petalwake/src/world/water.js';
+import { shingleHeight } from './shore-water.js';
 import { Physics } from '../upstream/sakuragaoka/src/core/physics.js';
 import { createStationWalker } from './station-view.js';
 
@@ -156,13 +156,12 @@ export function createShoreWalker(island, camera, dom) {
   }
   walker.setEnabled = value => { if (!value) clear(); setEnabled(value); };
   walker.setPose = (...args) => { clear(); setPose(...args); };
-  walker.update = dt => {
+  walker.update = (dt, time) => {
     if (!walker.enabled) return walker.worldPosition;
     const { x, z } = walker.worldPosition;
     const feet = update(dt);
     const distance = Math.hypot(feet.x - x, feet.z - z);
-    // This sheltered beach is within a few metres of shore (water.js).
-    const surface = waveHeight(feet.x, feet.z, island.U.uTime.value + dt, 0.30);
+    const surface = shingleHeight(island.water.material.uniforms, feet.x, feet.z, time);
     const contact = feet.y <= surface && feet.y <= ground(feet.x, feet.z) + 0.001;
     stride = contact ? stride + distance : 0;
     const step = contact && distance > 0.001 && (!wet || stride >= 0.64);

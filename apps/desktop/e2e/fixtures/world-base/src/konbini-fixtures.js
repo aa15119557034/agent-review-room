@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createKonbiniFront } from './konbini-front.js';
 
 // The GLB batches whole shelves. Join the UV/normal seams at shared vertices to
 // recover the individual packs without allocating a mesh or draw per product.
@@ -139,6 +140,7 @@ export async function loadKonbiniFixtures(ctx) {
     if (object.material.transparent) ctx.noOutline(object);
   });
   for (const source of materials.keys()) source.dispose();
+  scene.add(createKonbiniFront(ctx));
   const bakes = (ctx.services.weatheringBakes ??= []);
   bakes.push(new URL('./weathering-decals-konbini.json', import.meta.url));
   const vendingBake = new URL('./weathering-decals-vending.json', import.meta.url).href;

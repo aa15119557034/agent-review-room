@@ -46,6 +46,14 @@ export function groveTree(seed = 63) {
   const between = (a, b) => a + (b - a) * rng();
 
   const grain = rngFrom(seed + 1987);
+  const spreading = seed === 63;
+  const collars = [], sections = [];
+  const barkSun = [.227, .133, .073], barkMid = [.126, .076, .057], barkShade = [.074, .059, .066];
+  const lichen = [.149, .152, .072];
+  function barkAt(n, patch) {
+    const light = n.y + .55 * n.x - .26 * n.z + .19 * patch;
+    return light > .24 ? barkSun : light > -.28 ? barkMid : barkShade;
+  }
   // Tiny pointed mats emerge across the root flare. Embed their bottom
   // edge in the bark so each patch has a crisp changing outline.
   function mossLip(q, n, tangent, size) {
@@ -76,9 +84,14 @@ export function groveTree(seed = 63) {
       .sub(path[Math.max(i - 1, 0)]).normalize());
     for (let j = 1; j < path.length; j++) {
       const count = j === 4 || j === 5 ? 10 : j < 9 ? 7 : 3;
+      const span = path[j].distanceTo(path[j - 1]);
       for (let step = j === 1 ? 0 : 1; step <= count; step++) {
         const t = step / count;
-        const p = path[j - 1].clone().lerp(path[j], t);
+        // Hermite tangents pass through the actual bough sockets. Linear
+        // centres with rotating cross sections left elbows at every joint.
+        const p = path[j - 1].clone().lerp(path[j], t * t * (3 - 2 * t))
+          .addScaledVector(axis[j - 1], span * t * (1 - t) ** 2)
+          .addScaledVector(axis[j], -span * t * t * (1 - t));
         const r = radii[j - 1] * (1 - t) + radii[j] * t;
         const tangent = axis[j - 1].clone().lerp(axis[j], t).normalize();
         u.projectOnPlane(tangent).normalize();
@@ -90,31 +103,45 @@ export function groveTree(seed = 63) {
           const open = Math.max(0, Math.min(1, .37 + .64 * Math.sin(wave) + .33 * Math.cos(2.3 * wave)));
           const width = .075 + open * .093;
           for (const [edge, x] of [0, .5 + drift - width, .5 + drift, .5 + drift + width].entries()) {
-            const a = TAU * (i + x) / strips + .085 * Math.sin(2.4 * p.y);
+            const a = TAU * (i + x) / strips + .129 * Math.sin(2.4 * p.y)
+              + .047 * Math.sin(4 * TAU * (i + x) / strips - 2.8 * p.y);
             const n = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));
-            const light = n.y + .55 * n.x - .26 * n.z;
-            const bark = light > .24 ? [.212, .125, .071] : light > -.28 ? [.126, .076, .057] : [.079, .06, .063];
+            const patch = .7 * Math.sin(5 * a + p.y * 3.8 + seed) + .34 * Math.cos(11 * a - 6 * p.y);
+            let bark = barkAt(n, patch);
             const lip = edge === 2 ? -.032 : edge === 1 ? .019 : .008;
             let radius = r * (.92 + .085 * value + open * lip);
-            let k = value * (.95 + .11 * Math.sin(wave * .47));
+            let k = value * (.95 + .13 * Math.sin(wave * .47) + .16 * patch);
             if (edge === 2) k *= .86 - .61 * open;
             if (edge === 1) k *= 1 + .53 * open;
+            // Bleached scales sit on the high side of a split. In the
+            // hollows, broken patches of lichen climb above the root moss.
+            const scale = Math.cos(8 * a + 4.9 * p.y + seed) + .55 * Math.sin(2.7 * wave);
+            if (scale > .93 && edge !== 2) k *= 1 + .62 * open;
+            const colony = scale < -.95 && patch < -.02 && p.y < 2.8 && edge !== 2;
+            if (colony) {
+              bark = lichen;
+              k *= edge === 1 ? .92 : .59;
+            }
             // A short diagonal gash between two healing ridges. Stagger the
             // rims around the stem, including where the lowest bough forks.
-            const scar = p.y - 1.56 - .34 * Math.sin(a * 2 + .45) - .065 * Math.cos(a * 7);
+            const scar = p.y - (spreading ? 1.54 : 2.05) - .31 * Math.sin(a * 2 + seed) - .065 * Math.cos(a * 7);
             if (Math.abs(scar) < .17 && Math.cos(3 * a + .5) > -.1) {
               radius += .009 - .019 * Math.max(0, 1 - Math.abs(scar) / .09);
-              k *= Math.abs(scar) < .043 ? .14 : scar > 0 ? 1.65 : .68;
+              k *= Math.abs(scar) < .043 ? .29 : scar > 0 ? 1.5 : .68;
             }
             const flare = Math.max(0, 1 - Math.max(0, p.y)) * (.5 + .5 * Math.sin(8 * a + p.y));
             const q = p.clone().addScaledVector(n, radius + .125 * flare);
             const moss = p.y < .42 + .27 * Math.sin(5 * a) + .21 * Math.sin(9 * a + wave * .44)
               && Math.cos(7 * a + 11 * p.y) + open > .17;
-            if (moss && edge === 1 && open > .14) mossLip(q, n, tangent, .018 + .036 * open);
+            if (edge === 1 && open > .14) {
+              if (moss) mossLip(q, n, tangent, .018 + .036 * open);
+              else if (colony) mossLip(q, n, tangent, .013 + .026 * open);
+            }
             row.push(wood.point(q, moss ? [.097, .13, .044] : bark, k * (p.y < .13 ? .52 : 1)));
           }
         }
         if (previous) connect(previous, row, sides);
+        sections.push({ p, row });
         previous = row;
       }
     }
@@ -129,7 +156,7 @@ export function groveTree(seed = 63) {
   }
 
   // Parallel transport keeps bark ridges on the same side through a bend.
-  function limb(path, radii, sides, collar = false) {
+  function limb(path, radii, sides, collar) {
     const grain = Array.from({ length: sides }, () => between(.79, 1.13));
     // Carry the fluting around the elbow of the lowest boughs. Sample
     // grain once per original ring, keeping every shoot anchor unchanged.
@@ -137,14 +164,19 @@ export function groveTree(seed = 63) {
     if (collar) {
       relief = path.map(() => grain.map(g => g * between(.91, 1.06)));
       const origin = path[0], throat = path[1], outer = path[2];
-      const lower = origin.clone().lerp(throat, .39);
-      lower.y -= .14;
+      // Follow the trunk below the fork. A vertical offset on a leaning
+      // bole leaves the open end of the collar poking out through the bark.
+      const socket = trunk[collar - 1].clone().lerp(origin, .36);
+      const lower = socket.clone().lerp(throat, .53);
       const shoulder = throat.clone().lerp(outer, .43);
-      shoulder.y -= .026;
-      path = [origin.clone().setY(origin.y - .25), lower, throat, shoulder, ...path.slice(2)];
-      radii = [.186, .224, .19, .155, .135, ...radii.slice(3)];
+      shoulder.y += .025;
+      path = [socket, socket.clone().lerp(lower, .56), lower, lower.clone().lerp(throat, .5),
+        throat, shoulder, ...path.slice(2)];
+      radii = [.139, .168, .204, .198, .186, .157, .135, ...radii.slice(3)];
       relief.splice(1, 0, relief[0].map((g, i) => .5 * (g + relief[1][i])));
       relief.splice(3, 0, relief[2].map((g, i) => .5 * (g + relief[3][i])));
+      relief.splice(2, 0, relief[1].map((g, i) => .5 * (g + relief[2][i])));
+      relief.splice(1, 0, relief[0].map((g, i) => .5 * (g + relief[1][i])));
       sides *= 4;
     }
     let u, previous;
@@ -163,11 +195,14 @@ export function groveTree(seed = 63) {
           const split = .56 + .39 * Math.sin(strip * 2.46 + .91 * j);
           const lip = edge === 1 ? .027 : edge === 2 ? -.043 : 0;
           const tone = edge === 1 ? 1 + .39 * split : edge === 2 ? .78 - .55 * split : 1;
-          const radius = radii[j] * (.76 + .24 * k + split * lip);
+          const heel = Math.max(0, -normal.y) * Math.max(0, 1 - Math.abs(j - 4) * .37);
+          const rib = .56 * Math.sin(3 * angle + collar) + .44 * Math.cos(2 * angle);
+          const radius = radii[j] * (.76 + .24 * k + split * lip + (.15 + .19 * rib) * heel);
           const ring = p.clone().addScaledVector(normal, radius);
-          const light = normal.y + .55 * normal.x - .26 * normal.z;
-          const bark = light > .24 ? [.212, .125, .071] : light > -.28 ? [.126, .076, .057] : [.079, .06, .063];
-          row.push(wood.point(ring, bark, k * tone * (j < 2 ? .86 : 1)));
+          const bark = barkAt(normal, .66 * Math.sin(4 * angle - .94 * j));
+          const id = wood.point(ring, bark, k * tone);
+          if (j <= 5) collars.push({ id, ring });
+          row.push(id);
           continue;
         }
         const k = grain[i] * between(.91, 1.06);
@@ -207,6 +242,10 @@ export function groveTree(seed = 63) {
   for (const p of trunk) {
     p.x += lean * Math.max(0, p.y - .9) * .095;
     p.z += lean * Math.sin(Math.max(0, p.y) * 1.12) * .16;
+    if (!spreading) {
+      p.x += .26 * Math.sin(Math.max(0, p.y - .3) * 1.23);
+      p.z -= .13 * Math.max(0, p.y - 1.9);
+    }
   }
   stem(trunk, [.58, .51, .401, .347, .312, .294, .301, .261, .234, .2, .162, .126, .101, .064]);
   for (let i = 0; i < 8; ++i) {
@@ -222,20 +261,23 @@ export function groveTree(seed = 63) {
   // Fork heights, bearings and reach deliberately leave windows between the
   // long lower boughs. Side shoots start on actual joints of the parent.
   const fans = [];
-  for (const [joint, angle, length, rise] of [
-    [6, 3.04, 2.81, 1.24], [7, .66, 2.73, 1.6], [8, -1.25, 2.96, 1.25],
+  for (const [joint, angle, length, height] of [
+    [6, 3.04, 2.81, 1.24], [7, .66, 2.73, 1.6], [8, spreading ? -.73 : -1.25, 2.96, 1.25],
     [9, 2.11, 2.31, 1.52], [9, -.21, 2.74, 1.85], [10, -2.56, 2.76, 1.49],
     [11, 1.04, 1.92, 1.4], [11, 3.04, 2.32, 1.35], [12, -1.04, 1.61, 1.07],
     [12, 2.24, 1.52, 1.47], [13, .19, .92, 1.03], [13, -2.32, .76, 1.25],
   ]) {
     const start = trunk[joint], a = angle + between(-.27, .27) + .38 * lean * Math.sin(joint), bend = between(-.42, .42);
-    const reach = length * (.94 + lean * .18 * Math.cos(angle + .5));
+    const reach = length * (.94 + lean * .18 * Math.cos(angle + .5))
+      * (spreading ? 1 + .14 * Math.sin(2 * a) : .91 + .19 * Math.cos(a * 3));
+    const rise = height * (spreading ? 1 + .24 * Math.sin(2 * a + 1) : 1.26 + .21 * Math.cos(3 * a));
     const collar = offset(start, a + bend, .18 * reach, rise * .36);
     const path = [start, start.clone().lerp(collar, .49), collar,
       offset(start, a + bend, .42 * reach, rise * .6), offset(start, a + .4 * bend, .69 * reach, rise * .71),
       offset(start, a, .86 * reach, rise * .9), offset(start, a, reach, rise)];
     const scale = joint > 11 ? .42 : joint > 9 ? .66 : 1;
-    limb(path, [.211, .188, .137, .102, .065, .042, .013].map(r => r * scale), 15, seed === 63 && joint <= 9);
+    limb(path, [.211, .188, .137, .102, .065, .042, .013].map(r => r * scale), 15,
+      joint <= 9 ? joint : null);
     fans.push(path[6]);
     for (let i = 0; i < 4; ++i) {
       const origin = path[2 + i], b = a + (i % 2 ? 1 : -1) * between(.68, 1.42);
@@ -256,21 +298,21 @@ export function groveTree(seed = 63) {
   // Fold each broad blade along its midrib. The two shoulders are offset
   // along the vein to break up the silhouette of overlapping leaves.
   function blade(p, a, size, dip, rgb, value, aspect, tilt) {
-    const mid = offset(p, a, .47 * size, dip * size * .35 + size * .1);
-    const tip = offset(p, a, size, size * dip);
+    const mid = offset(p, a, .43 * size, size * (dip * .43 + .09));
+    const tip = offset(p, a + tilt * .11, size, size * dip);
     const width = size * aspect;
     const base = leaves.point(p, rgb, value * .65);
-    const ridge = leaves.point(mid, rgb, value * 1.04);
-    const left = leaves.point(offset(mid, a - 1.42, width, width * (tilt - .29)), rgb, value * .89);
-    const right = leaves.point(offset(mid, a + 1.74, width, width * (-tilt - .26)), rgb, value * .78);
+    const ridge = leaves.point(mid, rgb, value * 1.21);
+    const left = leaves.point(offset(mid, a - 1.59, width, width * (tilt - .24)), rgb, value * .93);
+    const right = leaves.point(offset(mid, a + 1.72, width, width * (-tilt - .22)), rgb, value * .8);
     const end = leaves.point(tip, rgb, value * 1.17);
     leaves.index.push(base, ridge, left, base, right, ridge);
-    if (size > .259) {
-      // Retain the broad shoulders of sun leaves but curl a thin point
-      // beyond the folded midrib. Smaller blades keep their straight edge.
-      const neck = mid.clone().lerp(tip, .51);
-      const l = leaves.point(offset(neck, a - 1.66, width * .65, width * (tilt * .59 - .21)), rgb, value);
-      const r = leaves.point(offset(neck, a + 1.66, width * .58, width * (-tilt * .51 - .17)), rgb, value * .91);
+    if (size > .224 || (size < .15 && dip < -.71)) {
+      // Curl a thin point beyond the rounded shoulders on the broad
+      // sun leaves and on the small leaves hanging against the sky.
+      const neck = mid.clone().lerp(tip, .54);
+      const l = leaves.point(offset(neck, a - 1.66, width * .72, width * (tilt * .68 - .13)), rgb, value);
+      const r = leaves.point(offset(neck, a + 1.53, width * .69, width * (-tilt * .63 - .11)), rgb, value * .91);
       leaves.index.push(ridge, l, left, ridge, right, r, ridge, end, l, ridge, r, end);
     } else leaves.index.push(ridge, end, left, ridge, right, end);
   }
@@ -283,34 +325,65 @@ export function groveTree(seed = 63) {
       const dx = other.x - origin.x, dz = other.z - origin.z;
       cover += Math.max(0, 1 - (dx * dx + dz * dz) / 1.93) / (1 + (other.y - origin.y) * .56);
     }
-    const ao = 1 / (1 + .32 * cover);
+    const ao = 1 / (1 + .41 * cover);
     const radius = between(.53, .92), phase = rng() * TAU;
+    // Some lateral sprays trail in the light like the loose fringes of
+    // the woodland canopy. Keep bare sky between adjacent drooping tips.
+    const trailing = Math.sin(phase * 3 + origin.y) > .25 && origin.y > 3.62;
     for (let j = 0; j < 12; ++j) {
       const a = phase + j * 2.4;
-      const r = radius * Math.sqrt((j + 1) / 12);
-      const lift = .49 - .75 * r * r + between(-.17, .16);
+      const r = radius * Math.sqrt((j + 1) / 12) * (1 + .16 * Math.cos(2 * a - phase));
+      const lift = .49 - .66 * r * r + between(-.17, .16);
       const low = j > 8 && rng() < .53;
       const elbow = offset(origin, a + .25 * Math.sin(j * 3.74), r * .55, lift * (.48 + .31 * Math.sin(a)));
+      const hang = low && trailing;
       const end = offset(origin, a, r, low ? lift - between(.25, .59) : lift);
+      if (hang) {
+        elbow.lerp(end, .54).setY(origin.y + .07);
+        end.y -= .34 + .21 * Math.sin(phase + j);
+      }
       limb([origin, elbow, end], [.011, .008, .003], 3);
-      const light = ao + .54 * lift + between(-.16, .13) - (low ? .19 : 0);
-      const rgb = light > 1.11 ? [.39, .525, .091] : light > .85 ? [.184, .344, .069]
-        : light > .61 ? [.083, .214, .071] : [.036, .127, .082];
+      const light = ao + .54 * lift + between(-.11, .09) - (low ? .1 : 0);
+      const rgb = light > 1.07 ? [.469, .595, .083] : light > .83 ? [.24, .407, .066]
+        : light > .59 ? [.096, .247, .069] : [.035, .135, .083];
       for (let i = 0; i < 10; ++i) {
         const t = (i + 1) / 10;
         const p = elbow.clone().lerp(end, t);
         const yaw = a + (i % 2 ? 1 : -1) * between(.36, 1.88);
-        const length = between(.164, .344) * (low ? .68 : 1);
-        const dip = between(-.52, .46) - (low ? .45 : 0);
-        const value = (.63 + .41 * ao) * (.68 + .36 * t) * between(.85, 1.22);
-        const aspect = between(.237, .377), tilt = between(-.78, .78);
-        if (seed === 63 && p.y < 5.55 && length > .227) {
-          // Opposing leaflets below the first tier leave light between tips.
-          blade(p, yaw - .23, length * .72, dip + .12, rgb, value * 1.16, aspect * .87, tilt);
-          blade(p.clone().lerp(elbow, .07), yaw + .41, length * .47, dip - .28, rgb, value, aspect, -tilt);
+        const length = between(.15, .298) * (hang ? .48 : low ? .69 : 1);
+        const dip = between(-.48, .41) - (hang ? .93 : low ? .44 : 0);
+        const value = (.7 + .36 * ao) * (.67 + .46 * t) * between(.85, 1.22);
+        const aspect = between(.249, .361), tilt = between(-.64, .64);
+        if (hang && origin.y < 5.9 && i % 2 === 0) {
+          blade(p, yaw, length, dip, rgb, value, aspect * 1.37, tilt);
+          blade(p, yaw + 2.28, length * .68, dip + .3, rgb, value * .85, aspect * 1.24, -tilt);
+        } else if (p.y < 5.55 && length > .219) {
+          // Offset leaflets along the twig, with independent droop and turn.
+          blade(p, yaw - .27, length * .74, dip + .12, rgb, value * 1.16, aspect * .87, tilt);
+          blade(p.clone().lerp(elbow, .09), yaw + .53, length * .51, dip - .28, rgb, value, aspect, -tilt);
         } else blade(p, yaw, length, dip, rgb, value, aspect, tilt);
       }
     }
   }
-  return { wood: wood.geometry(), leaves: leaves.geometry(), fans };
+  // Transfer bark from the closest trunk cross-section. A collar turns
+  // away from the parent, so its own grain takes over beyond the fork.
+  const bark = wood.geometry(), { normal, position, color } = bark.attributes;
+  const v = vec(), other = vec();
+  for (const { id, ring } of collars) {
+    let nearest = sections[0];
+    for (const s of sections) if (s.p.distanceToSquared(ring) < nearest.p.distanceToSquared(ring)) nearest = s;
+    let best = Infinity, match;
+    for (const k of nearest.row) {
+      const d = v.fromBufferAttribute(position, k).distanceToSquared(ring);
+      if (d < best) { best = d; match = k; }
+    }
+    const weight = 1 - THREE.MathUtils.smoothstep(Math.sqrt(best), .05, .22);
+    v.fromBufferAttribute(color, id).lerp(other.fromBufferAttribute(color, match), weight);
+    color.setXYZ(id, v.x, v.y, v.z);
+    v.fromBufferAttribute(normal, id);
+    other.fromBufferAttribute(normal, match);
+    v.lerp(other, weight * THREE.MathUtils.smoothstep(v.dot(other), .12, .58)).normalize();
+    normal.setXYZ(id, v.x, v.y, v.z);
+  }
+  return { wood: bark, leaves: leaves.geometry(), fans };
 }

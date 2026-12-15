@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shingleDisplacement } from './shore-water.js';
 import { Pipeline } from '../upstream/petalwake/src/core/pipeline.js';
 import { distanceToRoom } from './shadow-tint.js';
 import { toonEnabled, gradeEnabled, setToonLit } from './toon.js';
@@ -325,17 +326,13 @@ export function createLook(renderer, camera) {
   }
 
   function applyCascade(island, ground, water, { shelves, ledge }) {
-    // The radial water grid is fine enough at the beach to move the
-    // waterline a few centimetres where ripples meet the sloping shingle.
-    water.vertexShader = insert(water.vertexShader, 'vXZ0 = xz;', `vec2 beach = vWorld.xz + vec2(213.5, 489.0);
-  float shallows = 1.0 - smoothstep(4.0, 7.0, length(beach));
-  if (shallows > 0.0) {
-    float roll = sin(dot(beach, vec2(6.6, 4.3)) - uTime * 2.2)
-      + .47 * sin(dot(beach, vec2(11.2, -6.8)) - uTime * 3.3)
-      + .26 * sin(dot(beach, vec2(16.7, 11.1)) + uTime * 2.4);
-    vWorld.y += .026 * shallows * roll;
-  }
-  vXZ0 = xz;`, 'shingle wavelets');
+    // Keep the buried shingle in register as the water moves across it.
+    const beach = `float shingle(vec2 p, vec2 dx, vec2 dy) {
+  mat2 tilt = mat2(.47, .18, -.18, .47);
+  vec2 uv = tilt * (p + vec2(213.5, 489.0));
+  return textureGrad(uMatN, vec3(uv, 5.), tilt * dx, tilt * dy).a;
+}`;
+    water.vertexShader = insert(water.vertexShader, 'vXZ0 = xz;', shingleDisplacement + '\n  vXZ0 = xz;', 'shingle wavelets');
     const afternoon = island.timeOfDay === 'afternoon';
     const night = island.timeOfDay === 'night';
     const stoneBands = (afternoon
@@ -346,7 +343,7 @@ export function createLook(renderer, camera) {
     ground.uniforms.uCascadeLedge = { value: new THREE.Vector3(...ledge.world) };
     ground.uniforms.uCascadeLedgeTangent = { value: new THREE.Vector2(ledge.outward[1], -ledge.outward[0]) };
     ground.fragmentShader = insert(ground.fragmentShader, 'void main(){',
-      'uniform vec2 uCascadeFoot;\nuniform vec3 uCascadeLedge;\nuniform vec2 uCascadeLedgeTangent;\nuniform float uCascadeLod;\nvoid main(){', 'cascade rock entry');
+      beach + '\nuniform vec2 uCascadeFoot;\nuniform vec3 uCascadeLedge;\nuniform vec2 uCascadeLedgeTangent;\nuniform float uCascadeLod;\nvoid main(){', 'cascade rock entry');
     ground.fragmentShader = insert(ground.fragmentShader, 'float pebW = lowW * smoothstep(0.25, 0.6, cliffy);',
       `float pebW = lowW * smoothstep(0.25, 0.6, cliffy);
   float gorge = (1.0 - smoothstep(55.0, 145.0, distance(P.xz, uCascadeFoot))) * uCascadeLod;`, 'cascade terrain region');
@@ -363,6 +360,18 @@ export function createLook(renderer, camera) {
       ms.n *= 1.0 - gorge * 0.87;
       ms.r = mix(ms.r, 0.76, gorge);
     }`, 'cascade bank gravel');
+    ground.fragmentShader = insert(ground.fragmentShader, 'vec3 Nw;', `
+  float shorePaint = gorge * lowW * (1.0 - smoothstep(4.0, 14.0, dist));
+  if (shorePaint > 0.) {
+    float chip = mix(.48, shingle(P.xz, dPx.xz, dPy.xz), .42 + .24 * smoothstep(.31, .64, nzC.g));
+    float dry = smoothstep(.05, .53, P.y + .18 * (nzC.r - .5));
+    vec3 pigment = mix(vec3(.073,.079,.089), vec3(.267,.218,.167), smoothstep(.29, .72, chip));
+    pigment *= mix(vec3(.73,.88,.95), vec3(1.26,1.19,1.09), dry) * (.62 + .81 * chip);
+    m.c = mix(m.c, pigment, shorePaint * .70);
+    m.r = mix(m.r, .84, shorePaint);
+    m.n *= 1.0 - shorePaint * .79;
+  }
+  vec3 Nw;`, 'cascade exposed gravel');
     ground.fragmentShader = insert(ground.fragmentShader, 'rockAmt = hblend(rockW, m.h, rh, 0.9);', `
     if (gorge > 0.0){
       // A skewed fracture field in cliff space. Vary both dip and slab
@@ -427,12 +436,15 @@ export function createLook(renderer, camera) {
     island.river.fallMat.uniforms.uFallExposure.value = afternoon ? 0.50 : night ? 3.5 : 1;
     water.uniforms.uFallBase.value.set(impact.x, impact.z, 8.5);
     water.uniforms.uCascadeFlowDir = { value: dir };
+    water.uniforms.uMatN = ground.uniforms.uMatN;
     // The upstream sea shades its own analytic seabed. Supply the water-facing
     // toes of the authored shelves so their shallow continuation reads through it.
     const toes = shelves.filter(shelf => shelf.toeDepth > 0);
     water.uniforms.uCascadeToe = { value: toes.map(({ world, rad }) => new THREE.Vector4(world[0], world[2], rad[0], rad[1])) };
     water.uniforms.uCascadeToeDir = { value: toes.map(({ outward, toeDepth }) => new THREE.Vector3(...outward, toeDepth)) };
     water.fragmentShader = insert(water.fragmentShader, 'void main(){', `
+uniform highp sampler2DArray uMatN;
+${beach}
 uniform vec2 uCascadeFlowDir;
 uniform vec4 uCascadeToe[${toes.length}];
 uniform vec3 uCascadeToeDir[${toes.length}];
@@ -482,9 +494,9 @@ void main(){`, 'cascade rock toes');
     vec3 shelfRock = mix(vec3(0.08, 0.15, 0.155), vec3(0.28, 0.29, 0.19), stone);
     vec3 shallows = mix(vec3(0.092, 0.432, 0.31), vec3(0.031, 0.306, 0.317), smoothstep(1.6, 12.0, depth));
     if (nearPool > 0.0) {
-      vec2 stones = mix(P.xz, refr, .27);
-      float gravel = .63 * ntex(stones * 65.0).g + .37 * ntex(stones * 226.0).r;
-      vec3 wet = mix(vec3(.080, .094, .089), vec3(.21, .20, .14), smoothstep(.36, .61, gravel));
+      vec2 stones = mix(P.xz, refr, .27 * smoothstep(.01, .43, surfaceDepth));
+      float gravel = mix(.48, shingle(stones, wbWaterDx, wbWaterDy), .60 - .35 * smoothstep(.04, .38, surfaceDepth));
+      vec3 wet = mix(vec3(.050,.070,.081), vec3(.206,.188,.143), smoothstep(.29, .72, gravel));
       shelfRock = mix(shelfRock, wet, nearPool);
       shelf = mix(shelf, smoothstep(.02, .59, surfaceDepth) * (.76 + .23 * gravel), nearPool);
     }
@@ -497,7 +509,8 @@ void main(){`, 'cascade rock toes');
       'float foam = max(cap, wbShoreFoam);', `float foam = max(cap, wbShoreFoam);
   if (cascade > 0.0){
     // Restrict the sea's broad reflection and specular lobe in the sheltered pool.
-    col = mix(col, mix(body, refl, F * 0.54) + spec * 0.27, cascade * 0.83);
+    vec3 glint = spec / (vec3(1.) + spec * 1.8);
+    col = mix(col, mix(body, refl, F * 0.55) + glint * 0.32, cascade);
     float rockEdge = 1.0 - smoothstep(0.04, 0.66, surfaceDepth + (stretch - 0.5) * 1.25);
     float brokenEdge = smoothstep(0.44, 0.64, bubbles * 0.7 + fz2.b * 0.3);
     // A thin broken line at the actual rock contact, inside the drifting lace.
@@ -525,12 +538,20 @@ void main(){`, 'cascade rock toes');
     float surgeDist = radius + (plume - 0.5) * 2.8;
     float core = 1.0 - smoothstep(2.45, 5.1, surgeDist);
     float washMask = 1.0 - smoothstep(4.3, 10.5, surgeDist);
-    // Two advecting noise channels create a web of foam around clear pools.
+    // Stretch the baked pockets across the current, then open them as
+    // the film thins. Drift the whole field so the holes travel with it.
     vec2 cellNoise = ntex(uv * 23.0 + vec2(0.0, -uTime * 18.0) + downstream * 3.0).ra;
-    float lace = 1.0 - smoothstep(0.025 + core * 0.084, 0.075 + core * 0.153, abs(cellNoise.x - cellNoise.y));
+    vec2 drift = (wash - vec2(.09, 1.24) * uTime + .82 * (cellNoise - .5) + .45 * N.xz) * vec2(.097, .146);
+    float lod = log2(max(1., wbWaterFootprint * 150.));
+    float gap = textureLod(uMatN, vec3(drift, 4.), lod).a;
+    float wisps = 1. - smoothstep(.019, .085, abs(cellNoise.x - cellNoise.y));
+    float thin = .021 + .21 * core + .071 * smoothstep(.38, .65, plume);
+    float lace = 1. - smoothstep(thin, thin + .083, gap);
+    lace *= smoothstep(.28, .53, cellNoise.x + .19 * core);
+    lace = max(lace, wisps * smoothstep(.42, .62, plume));
     float crest = smoothstep(0.90, 0.99, surge) * smoothstep(0.39, 0.64, bubbles);
     float rim = max(crest, lace * washMask) * (1.0 - smoothstep(8.5, 14.0, surgeDist));
-    float splash = max(core * (0.26 + 0.67 * lace + plume * 0.12), rim);
+    float splash = max(core * (0.16 + 0.78 * lace + plume * 0.11), rim);
     // Short fronts spread downstream from the two impact fans. Keep open
     // patches of clear water between the crests and their trailing lace.
     float bow = wash.y + 0.035 * wash.x * wash.x + 0.65 * (plume - 0.5) + 0.26 * N.z;
@@ -544,13 +565,15 @@ void main(){`, 'cascade rock toes');
       vec2 flow = wash - vec2(.028, .41) * uTime + N.xz * .074;
       vec2 fringe = ntex(flow * 121.0 + downstream * 3.7).ra;
       vec2 grit = ntex(flow * 293.0 - uTime * vec2(3.0, 5.0)).gb;
-      float contour = abs(cellNoise.x - cellNoise.y + .18 * (fringe.x - fringe.y) + .074 * (grit.x - .5));
+      float contour = gap + .34 * (fringe.x - fringe.y) + .122 * (grit.x - .5);
       float aa = clamp(5.0 * wbWaterFootprint, .009, .06);
-      float width = .043 + .049 * core + .053 * (fringe.y - .5);
+      float width = .009 + .084 * core + .116 * (fringe.y - .5);
       float film = 1.0 - smoothstep(width - aa, width + aa, contour);
       float beads = smoothstep(.73, .84, grit.y) * smoothstep(.5, .72, fringe.x);
       float holes = 1.0 - .71 * smoothstep(.66, .82, grit.x);
-      splash = mix(splash, max(max(crest, beads), film * holes) * washMask, nearPool);
+      float torn = mix(film, wisps, .7 * smoothstep(.37, .63, fringe.y)) * holes;
+      torn *= smoothstep(.22, .52, fringe.x + .065 * core);
+      splash = mix(splash, max(max(crest, beads), torn) * washMask, nearPool);
       breaker *= 1.0 - nearPool * (.26 + .52 * smoothstep(.41, .62, fringe.x));
     }
     foam = max(foam, max(splash, breaker) * uCascadeLod);
@@ -559,7 +582,7 @@ void main(){`, 'cascade rock toes');
       `foamCol *= mix(1.0, ${afternoon ? '0.72' : night ? '3.8' : '1.0'}, cascade);
   if (nearPool > 0.0 && surfaceDepth < .10) {
     float shore = smoothstep(.006, .067, surfaceDepth);
-    float stone = ntex(P.xz * 142.0).r;
+    float stone = shingle(P.xz, wbWaterDx, wbWaterDy);
     float dry = (1.0 - shore) * nearPool;
     foam *= 1.0 - dry * (.4 + .49 * smoothstep(.26, .72, stone));
     col = mix(col, foamCol * vec3(.084, .112, .104) * (.6 + .84 * stone), .73 * dry);
@@ -651,7 +674,8 @@ void main(){`, 'cascade rock toes');
     // corrections use the actual world-space pixel footprint, not camera height.
     water.fragmentShader = insert(water.fragmentShader, 'vec3 P = vWorld;',
       `vec3 P = vWorld;
-  float wbWaterFootprint = max(length(dFdx(P.xz)), length(dFdy(P.xz)));`, 'water pixel footprint');
+  vec2 wbWaterDx = dFdx(P.xz), wbWaterDy = dFdy(P.xz);
+  float wbWaterFootprint = max(length(wbWaterDx), length(wbWaterDy));`, 'water pixel footprint');
     // Filtering the two height channels before their nonlinear caustic formula
     // converges to 1.6, instead of its measured full-resolution mean of 0.398.
     water.fragmentShader = insert(water.fragmentShader, 'float pathLen = depth *',

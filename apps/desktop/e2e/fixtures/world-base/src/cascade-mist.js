@@ -33,16 +33,14 @@ function impactFoam(island) {
       const spread = Math.max(0, ahead - 0.6) / 3.2;
       fans.push(x, ahead, radius * (0.61 + 0.29 * pressure - 0.21 * spread), random() + (i < 50 ? 0 : 1));
     } else {
-      drops.push(x, (random() - 0.30) * 3.4, 0.026 + random() ** 2.2 * 0.064, random());
+      drops.push(x, (random() - 0.30) * 3.4, 0.017 + random() ** 2.2 * 0.063, random());
     }
   }
-  // The last grids span consecutive sections of a single breaker at close range.
-  const firstRoll = fans.length / 4;
-  for (const [across, ahead, radius] of [
-    [-8.7, 0.5, 0.63], [-6.45, 1.1, 1.24], [-4.7, 1.45, 2.24], [-3.0, 1.73, 1.03],
-    [-0.4, 2.95, 0.92], [1.53, 1.92, 1.74], [3.89, 1.25, 2.14], [5.92, 1.12, 0.83],
-    [7.86, -0.25, 1.29], [8.28, -1.15, 0.62],
-  ]) fans.push(across, ahead, radius, 2 + random());
+  // The impact throws a wide outflow and a lower return against the bank.
+  // Adjacent grids use exactly the same transverse coordinate at each seam.
+  for (const side of [-1, 1]) {
+    for (let x = -9; x < 10; x += 2) fans.push(x, side, 1, 2.5);
+  }
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
   const material = new THREE.ShaderMaterial({
@@ -71,35 +69,36 @@ void main(){
     float yaw = 1.19 * sin(phase * 3.0);
     vec2 flight = vec2(sin(yaw), cos(yaw));
     if (aJet.w > 2.0) {
-      // A travelling, curling crest with a steep trailing face. Each crest
-      // flattens at its ends rather than meeting the pool in a vertical wall.
-      float swell = sin(phase + uTime * 3.1 - u * 2.4);
-      float curl = sin(3.14159 * v);
-      float shoulder = sin(4.9 * u + 1.8 * v + phase - uTime * 3.1);
-      float push = 0.5 - 0.5 * cos(phase + uTime * 3.1);
-      lane.x += ((1.24 + 0.53 * push) * u + 0.08 * swell + sign(lane.x) * push * curl * 0.71) * r;
-      lane.y += r * (1.78 * v - 0.86 - 0.43 * u*u + 0.15 * swell + (0.25 + 0.11 * shoulder) * curl + push * 0.39);
-      h = -0.12 + r * curl * (1.0 - u*u) * (0.79 - 0.29 * push + 0.16 * shoulder + 0.12 * pulse + 0.16 * fan);
-      if (vRoll > 0.0) {
-        // Two pressure maxima drive one lateral crest. The leading edge
-        // rolls over the hollow and trails off in the direction of flow.
-        float section = float(gl_InstanceID - ${firstRoll}) + 0.5 * (u + 1.0);
-        float x = section * (20.0 / ${(fans.length / 4 - firstRoll).toFixed(1)}) - 10.0;
-        vec2 jets = (vec2(x) - vec2(-4.7, 2.5)) / vec2(2.1, 3.0);
-        float force = dot(exp(-jets * jets), vec2(1.0));
-        float wave = 1.93 * x - 3.25 * uTime;
-        float eddy = sin(0.87 * x + 2.51 * uTime + 0.53 * sin(wave));
-        float tongue = sin(wave + 0.68 * eddy + 2.4 * v);
-        float edge = 1.0 - smoothstep(8.0, 10.0, abs(x));
-        float span = 0.63 + 0.92 * force + 0.16 * eddy + 0.13 * tongue;
-        float front = 1.74 - 0.021 * x*x - 0.088 * x + 0.4 * force + 0.32 * eddy;
-        float hook = 1.38 * v - 0.71 + 0.48 * curl + 0.21 * sin(6.283 * (v - 0.32));
-        vec2 sheet = vec2(x + 0.17 * curl * eddy, front + hook * span + 0.12 * tongue);
-        float rise = curl * (0.86 + 0.22 * cos(3.14 * v) + 0.11 * sin(3.7 * x - uTime * 5.3 + v));
-        lane = mix(lane, sheet, vRoll);
-        h = mix(h, -0.13 + edge * rise * span, vRoll);
-        vSheet.x = mix(u, x / 10.0, vRoll);
+      float x = aJet.x + u;
+      float side = aJet.y;
+      vec2 jets = (vec2(x) - vec2(-4.7, 2.5)) / vec2(2.1, 3.0);
+      float force = dot(exp(-jets * jets), vec2(1.0));
+      float edge = 1.0 - smoothstep(7.65, 10.0, abs(x));
+      float eddy = sin(.87 * x + 2.51 * uTime + .53 * sin(1.93 * x - 3.25 * uTime));
+      float surge = sin(x * 2.18 - 3.9 * uTime + .72 * eddy);
+      float tongue = sin(4.37 * x + 3.4 * uTime + .94 * surge + 2.6 * v);
+      float spume = .5 + .5 * sin(7.37 * x - 6.47 * uTime + 1.24 * tongue);
+      float crest = .39 + .074 * eddy + .031 * surge;
+      float rise = 1.0 - smoothstep(0., 1., abs(v - crest) / (v < crest ? crest : 1. - crest));
+      float peak = .62 + .93 * force + .24 * eddy + .27 * surge + .16 * tongue;
+      // The lip curls forward over the face. A lower skirt runs out near
+      // the pool, keeping the impact ribbon attached as its peaks split.
+      float toe = smoothstep(.51, 1., v);
+      float throwZ = 1.36 + .47 * force + .16 * surge;
+      float front = 1.66 - .016 * x*x - .064 * x + .44 * force + .32 * eddy;
+      lane.x = x + (.18 * eddy + .075 * tongue) * rise;
+      float travel = v - .53 + .31 * rise + .39 * toe;
+      lane.y = front + throwZ * travel + .16 * tongue;
+      h = -.26 + edge * (rise * (peak + .32 * spume * rise) + .33 * sin(3.14159 * v));
+      if (side < 0.) {
+        float bank = -.83 - .18 * sin(x * 1.34 + .72 * eddy) + .09 * tongue;
+        lane.y = bank - (1.32 + .11 * eddy) * (v - .48 + .17 * rise + .33 * toe);
+        lane.x -= .16 * rise * surge;
+        float froth = .71 + .19 * force + .128 * eddy + .097 * tongue + .13 * spume;
+        float broken = .68 + .32 * smoothstep(-.6, .68, surge + .6 * sin(x + .7 * uTime));
+        h = -.31 + edge * (rise * froth * broken + .17 * sin(3.14159 * v));
       }
+      vSheet = vec2(x / 10., v + .43 - crest);
     } else if (aJet.w > 1.0) {
       float angle = (v - 0.50) * 3.14;
       float fold = sin(4.7 * u + phase + sin(uTime * 4.6 + phase) + v * 3.1);
@@ -107,15 +106,17 @@ void main(){
       lane += vec2(flight.y, -flight.x) * u * r;
       h = -0.13 + r * cos(angle) * (0.65 + 0.14 * pulse + 0.12 * fold) * (1.0 - u * u);
     } else {
-      lane += (v * (1.98 + 0.46 * pulse) - 0.59) * r * flight;
-      lane += vec2(flight.y, -flight.x) * u * r * (0.61 + 0.38 * v);
-      h = -0.23 + 4.0 * v * (1.0 - v) * r * (0.34 + 0.21 * pulse + 0.88 * fan);
+      float twist = sin(8.3 * u + phase + 3.6 * v - 4.5 * uTime);
+      float spit = sin(3.14159 * v) * (1.0 - u*u);
+      lane += (v * (1.58 + .39 * pulse) - .48 + spit * .21 * twist) * r * flight;
+      lane += vec2(flight.y, -flight.x) * (u * (.54 + .31 * v) + spit * .18 * pulse) * r;
+      h = -.32 + spit * r * (.51 + .27 * pulse + .43 * fan + .19 * twist);
     }
     // Keep the higher thrown tongues behind the wave while flattening
     // the little detached fans on the downstream side.
     if (aJet.w < 2.0) {
-      float forward = smoothstep(0.15, 2.45, lane.y);
-      h = mix(h, (h + 0.16) * (0.84 - 0.53 * forward) - 0.16, vRoll);
+      float forward = smoothstep(.28, 2.25, abs(lane.y));
+      h = mix(h, (h + .16) * (.88 - .68 * forward) - .16, .82 + .18 * vRoll);
     }
   } else {
     float speed = 4.7 + seed * 6.0;
@@ -148,11 +149,7 @@ void main(){
     white = 0.98;
   } else {
     vec2 uv = vSheet * vec2(114.0, 132.0) + vec2(vSeed * 118.0, -uTime * 61.0);
-    if (vSeed > 2.0 && vRoll > 0.0) {
-      // Carry the foam over the whole sheet without resetting at joins.
-      vec2 stream = vec2(207.0 * vSheet.x - 8.0 * uTime, 147.0 * vSheet.y - 72.0 * uTime);
-      uv = mix(uv, stream, vRoll);
-    }
+    if (vSeed > 2.0) uv = vec2(753.0 * vSheet.x - 14.0 * uTime, 175.0 * vSheet.y - 87.0 * uTime);
     vec2 billow = ntex(uv).rg;
     float cell = billow.x * 0.69 + ntex(uv * 2.24).a * 0.31;
     float lip = vSheet.y + (billow.y - 0.5) * 0.29;
@@ -160,19 +157,17 @@ void main(){
     float web = 1.0 - smoothstep(0.0, 0.054, abs(billow.x - billow.y));
     float fringe = smoothstep(0.32, 0.82, abs(vSheet.x)) + smoothstep(0.51, 0.92, vSheet.y);
     if (vSeed > 2.0) {
-      // Leave a teal face under the narrow crest. Break the leading edge
-      // into small outward streaks before it joins the foam on the pool.
-      float hollow = smoothstep(0.52, 0.71, lip);
-      float lace = smoothstep(0.70, 0.95, lip);
-      float froth = ntex(uv * vec2(4.7, 2.7) + 24.0 * billow).b;
-      cover = smoothstep(0.34, 0.44, cell + 0.15 * rim + 0.16 * lace * web - 0.13 * fringe - 0.04 * hollow + (froth - 0.5) * 0.43);
-      white = smoothstep(0.49, 0.58, cell + 0.16 * rim + 0.065 * web - 0.055 * fringe - 0.11 * hollow);
-      white = max(white, max(lace * web, smoothstep(0.56, 0.64, froth + 0.06 * web - 0.09 * lace)));
-      float line = 1.0 - smoothstep(0.036, 0.112, abs(lip - 0.50 + 0.055 * (froth - 0.5)));
-      float skin = smoothstep(0.39, 0.48, cell + 0.14 * rim + 0.09 * web - 0.105 * lace + 0.21 * (froth - 0.5));
-      float trace = smoothstep(0.53, 0.63, cell + 0.095 * web + 0.11 * rim - 0.085 * hollow);
-      cover = mix(cover, max(skin, line), vRoll);
-      white = mix(white, max(line, max(trace, web * lace)), vRoll);
+      float fleck = ntex(uv * vec2(3.9, 2.1) + 24.0 * billow).b;
+      // Light catches the upper lobe, with cool, broken cut-outs below.
+      float cap = 1. - smoothstep(.048, .134, abs(lip - .409 + .23 * (fleck - .5)));
+      float run = smoothstep(.46, .84, lip);
+      float froth = cell + .31 * (fleck - .5) + .11 * web;
+      float holes = smoothstep(.31, .529, froth - .042 * run);
+      float lipFoam = cap * smoothstep(.33, .52, fleck);
+      cover = max(lipFoam, holes);
+      white = max(lipFoam, smoothstep(.365, .541, froth + .044 * rim - .087 * run));
+      white = max(white, web * run * smoothstep(.38, .61, cell));
+      white *= .74 + .26 * smoothstep(.26, .58, fleck + .07 * cap);
     } else if (vSeed > 1.0) {
       cover = smoothstep(0.42, 0.61, cell + 0.14 * web + 0.04 * rim - 0.13 * fringe);
       white = smoothstep(0.51, 0.65, cell + 0.10 * rim + 0.075 * web - 0.046 * fringe);
@@ -186,7 +181,7 @@ void main(){
     vec2 current = ntex(vWorld.xz * 64.0 - uFlow * (uTime * 44.0)).ra;
     float foot = 1.0 - smoothstep(0.27, 0.82, vWorld.y + (current.x - 0.5) * 0.58);
     float nearFoam = 1.0 - smoothstep(2.5, 7.0, distance(cameraPosition, vWorld));
-    white *= 1.0 - (0.91 - .42 * nearFoam) * foot * smoothstep(0.35, 0.58, current.y);
+    white *= 1.0 - (0.77 - .27 * nearFoam) * foot * smoothstep(0.35, 0.58, current.y);
     white = mix(white, .69 + .31 * white, nearFoam * .56 * (1.0 - vRoll));
     cover *= 1.0 - 0.81 * foot * smoothstep(0.61, 0.73, current.x);
   }
@@ -203,7 +198,7 @@ void main(){
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 21);
     return mesh;
   }
-  const foam = jets('cascade-impact-foam', new THREE.PlaneGeometry(2, 2, 16, 14), fans);
+  const foam = jets('cascade-impact-foam', new THREE.PlaneGeometry(2, 2, 20, 18), fans);
   foam.position.copy(impact);
   foam.add(jets('cascade-impact-droplets', new THREE.PlaneGeometry(2, 2), drops));
   return foam;

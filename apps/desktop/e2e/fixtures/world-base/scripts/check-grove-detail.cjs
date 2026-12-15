@@ -2,6 +2,7 @@
 
 // CPU only. node scripts/check-grove-detail.cjs [world-base]
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { registerHooks } = require('node:module');
 const { pathToFileURL } = require('node:url');
@@ -75,22 +76,61 @@ function mask(geometry, yaw, pitch) {
   return pixels;
 }
 
-function checkOverlap(group, kind, pitch, previous) {
-  const name = 'vegetation-grove-' + kind, far = group.getObjectByName(name), near = group.getObjectByName(name + '-near');
-  assert(far && near, name + ' missing detail level');
+function compareMasks(far, near, pitch) {
   const scores = [];
+  let farArea = 0, nearArea = 0;
   for (let i = 0; i < 8; ++i) {
     const yaw = Math.PI * i / 8;
-    const a = mask(far.geometry, yaw, pitch), b = mask(near.geometry, yaw, pitch);
+    const a = mask(far, yaw, pitch), b = mask(near, yaw, pitch);
     let both = 0, either = 0;
-    for (let j = 0; j < a.length; ++j) { both += a[j] & b[j]; either += a[j] | b[j]; }
-    assert(either > 0, name + ' empty projection');
+    for (let j = 0; j < a.length; ++j) {
+      both += a[j] & b[j]; either += a[j] | b[j];
+      farArea += a[j]; nearArea += b[j];
+    }
+    assert(either > 0, 'empty projection');
     scores.push(both / either);
   }
   const mean = scores.reduce((sum, x) => sum + x, 0) / scores.length;
+  return { scores, mean, areaRatio: nearArea / farArea };
+}
+
+function checkOverlap(group, kind, pitch, previous) {
+  const name = 'vegetation-grove-' + kind, far = group.getObjectByName(name), near = group.getObjectByName(name + '-near');
+  assert(far && near, name + ' missing detail level');
+  const { scores, mean } = compareMasks(far.geometry, near.geometry, pitch);
   const stats = [Math.min(...scores), mean, Math.max(...scores)].map(x => x.toFixed(3)).join('/');
   console.log(kind, '8-view IoU min/mean/max', stats, 'previous max', previous);
   assert(mean > previous, name + ' mean overlap did not improve');
+}
+
+// Compare the opaque crown only. Filling the alpha-cut sprig rectangles
+// as solid leaves would overstate the change across the 60 m boundary.
+async function checkCanopyLod(root, T) {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const loader = new GLTFLoader();
+  async function crown(id) {
+    const file = path.join(root, 'assets/station-foliage-2026-11-27/canopy-grove', 'canopy-' + id + '.glb');
+    const data = fs.readFileSync(file);
+    const { scene } = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.length), '');
+    const g = scene.getObjectByName('Foliage').geometry;
+    const solid = [];
+    for (let i = 0; i < g.index.count; i += 3) {
+      const first = g.index.getX(i);
+      if (g.attributes.uv.getX(first) < 0) solid.push(first, g.index.getX(i + 1), g.index.getX(i + 2));
+    }
+    g.setIndex(solid);
+    checkGeometry({ geometry: g, name: 'canopy-' + id }, T.Vector3);
+    return g.translate(0, -5, 0);
+  }
+  for (const id of 'abcd') {
+    const near = await crown(id), far = await crown(id + '-far');
+    const views = [0, .35, 1.3].map(pitch => compareMasks(far, near, pitch));
+    console.log('canopy-' + id, 'side/oblique/overhead IoU, near/far area',
+      views.map(v => [v.mean, v.areaRatio].map(x => x.toFixed(3)).join(',')).join(' / '));
+    for (const { mean, areaRatio } of views) {
+      assert(mean > .86 && Math.abs(areaRatio - 1) < .07, 'canopy-' + id + ' visible LOD mismatch');
+    }
+  }
 }
 
 // Exercise the actual keyboard path in both camera modes, including the
@@ -132,17 +172,39 @@ async function checkWalk(url, T, U, obstacles) {
 
     const field = U.uWake.value, map = U.uWakeTex.value;
     // A submerged floor guarantees contact even at a trough.
-    const shore = createShoreWalker({ ...island, heightAt: () => -.42 }, camera, dom);
+    const { Water } = await import(url('upstream/petalwake/src/world/water.js'));
+    const { shingleHeight } = await import(url('src/shore-water.js'));
+    const water = new Water({});
+    const { uWaveA, uWaveB, uSea } = water.material.uniforms;
+    // Forward-displace known vertices and recover their elevation at the
+    // displaced XZ. The little three-wave beach roll is evaluated separately.
+    for (let i = 0; i < 180; i++) {
+      const px = -216.5 + i % 12 * .57, pz = -491 + Math.floor(i / 12) * .29, t = i * .41;
+      let x = px, z = pz, y = 0;
+      uWaveA.value.forEach((a, k) => {
+        const b = uWaveB.value[k], phase = a.z * (a.x * px + a.y * pz) - b.x * t + b.z;
+        const radius = uSea.value * .3 * a.w;
+        x += a.x * radius * Math.cos(phase);
+        z += a.y * radius * Math.cos(phase);
+        y += radius * Math.sin(phase);
+      });
+      const u = x + 213.5, v = z + 489;
+      const roll = Math.sin(6.6*u + 4.3*v - 2.2*t) + .47*Math.sin(11.2*u - 6.8*v - 3.3*t)
+        + .26*Math.sin(16.7*u + 11.1*v + 2.4*t);
+      y += .026 * roll * (1 - T.MathUtils.smoothstep(Math.hypot(u, v), 4, 7));
+      assert(Math.abs(shingleHeight(water.material.uniforms, x, z, t) - y) < .0001);
+    }
+    const shore = createShoreWalker({ ...island, water, heightAt: () => -.42 }, camera, dom);
     shore.setEnabled(true);
     move(true);
-    for (let i = 0; i < 25; ++i) shore.update(1 / 60);
+    for (let i = 0; i < 25; ++i) shore.update(1 / 60, i / 60);
     assert.notEqual(U.uWakeTex.value, map);
     assert(U.uWakeTex.value.image.data.some(v => v > 0));
     move(false);
-    for (let i = 0; i < 115; ++i) shore.update(1 / 60);
+    for (let i = 0; i < 115; ++i) shore.update(1 / 60, (25 + i) / 60);
     assert.equal(U.uWakeTex.value, map);
     move(true);
-    for (let i = 0; i < 25; ++i) shore.update(1 / 60);
+    for (let i = 0; i < 25; ++i) shore.update(1 / 60, (140 + i) / 60);
     assert.notEqual(U.uWakeTex.value, map);
     shore.dispose();
     assert.equal(U.uWakeTex.value, map);
@@ -164,6 +226,7 @@ async function main() {
   } });
   try {
     const T = await import(three);
+    await checkCanopyLod(root, T);
     const { U } = await import(url('upstream/petalwake/src/core/ctx.js'));
     const { rngFrom } = await import(url('src/scatter-common.js'));
     const { createGroveFloor } = await import(url('src/grove-floor.js'));

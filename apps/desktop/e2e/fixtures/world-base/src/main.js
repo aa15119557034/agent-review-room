@@ -490,7 +490,7 @@ async function init() {
     try {
       renderer.info.reset();
       station.update(dt, now / 1000, walker.worldPosition);
-      walker.update(dt);
+      walker.update(dt, now / 1000);
       island.update(dt, now / 1000);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       look.render(scene, dt);

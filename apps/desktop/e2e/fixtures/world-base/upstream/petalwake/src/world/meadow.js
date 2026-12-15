@@ -54,7 +54,7 @@ function flowerShells(q) {
 // ----------------------------------------------------------------------------------------
 // geometry
 // ----------------------------------------------------------------------------------------
-function bladeGeometry(segs) {
+function bladeGeometry(segs, sprout) {
   // position.x = side (-1/+1), position.y = t along the blade (0 root .. 1 tip)
   const pos = [], idx = [];
   for (let i = 0; i < segs; i++) {
@@ -68,6 +68,13 @@ function bladeGeometry(segs) {
   }
   const a = (segs - 1) * 2;
   idx.push(a, a + 1, a + 2);
+  if (sprout) {
+    // The basal shoot shares the root edge. Only the two curved shoulders
+    // and the tip need their own vertices in the nearest painted shell.
+    const k = pos.length / 3;
+    pos.push(-1, .48, 1, 1, .48, 1, 0, 1, 1);
+    idx.push(0, 1, k, 1, k + 1, k, k, k + 1, k + 2);
+  }
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   g.setIndex(idx);
@@ -112,15 +119,12 @@ float landCover(vec2 xz) {
   vec2 uv = (xz - uBankRect.xy) / uBankRect.zw;
   return 1.0 - smoothstep(0.06, 0.55, textureLod(uBankMask, uv, 0.0).r);
 }
-#endif
-#ifdef PAINTED_SWARD
-attribute vec4 uCell;
 // Match the alternating diagonals of terrain.js. All three grass shells
 // end inside the finest unmorphed grid. A bilinear sample alone lets roots
 // float at the cliff lip, where the height field bends between grid vertices.
 float bladeGround(vec2 xz, out float slope2) {
   float cell = uWorld.x * uWorld.z;
-  vec2 grid = xz / cell, origin = floor(grid), uv = fract(grid), dir = vec2(1.0);
+  vec2 grid = xz / cell - .5, origin = floor(grid), uv = fract(grid), dir = vec2(1.0);
   if (mod(origin.x + origin.y, 2.0) < 1.0) {
     origin.x += 1.0;
     dir.x = -1.0;
@@ -131,12 +135,15 @@ float bladeGround(vec2 xz, out float slope2) {
     dir = -dir;
     uv = 1.0 - uv;
   }
-  vec2 base = origin * cell;
+  vec2 base = (origin + .5) * cell;
   float y = terrainH(base);
   vec2 rise = vec2(terrainH(base + vec2(dir.x * cell, 0.0)), terrainH(base + vec2(0.0, dir.y * cell))) - y;
   slope2 = dot(rise, rise) / (cell * cell);
   return y + dot(uv, rise);
 }
+#endif
+#ifdef PAINTED_SWARD
+attribute vec4 uCell;
 #else
 uniform vec4 uCell;     // origin.xz, cell size, seed
 #endif
@@ -262,6 +269,18 @@ void main(){
   vec2 ldir = lean / max(ll, 1e-4);
   hgt *= 1.0 - 0.18 * min(wk.z, 1.0);
 
+  #ifdef PAINTED_SWARD
+  // Alternate which side the shorter shoot opens towards. Keep a little
+  // green in clipped patches, where the primary blade can be almost flat.
+  float sprout = position.z;
+  if (sprout > 0.) {
+    float arc = (rnd.y < .5 ? -1.0 : 1.0) * (.52 + .62 * rnd.x);
+    ldir = mat2(cos(arc), sin(arc), -sin(arc), cos(arc)) * ldir;
+    hgt *= .46 + .42 * rnd.z;
+    tilt = min(1.46, .34 + tilt * .94 + .16 * cl.z);
+    wid *= .63 + .23 * rnd.w;
+  }
+  #endif
   // ---- bezier blade in the plane of its lean
   float t = position.y;
   vec3 up = vec3(0.0, 1.0, 0.0);
@@ -289,6 +308,9 @@ void main(){
   #ifdef PAINTED_SWARD
   vec3 tint = swardPaint(root, d, light.r, gust, t);
   tint *= mix(vec3(.89, .93, 1.02), vec3(1.18, 1.09, .95), crest * t);
+  float bladeLight = smoothstep(-.16, .39, dot(ldir, uSunDir.xz));
+  tint *= mix(vec3(.90, .95, 1.01), vec3(1.12, 1.08, .96), bladeLight * t);
+  tint *= 1. - sprout * (.17 - .17 * t);
   #else
   vec3 tint = mix(meadowTint(xz, wet), vec3(0.135, 0.170, 0.060), smoothstep(0.25, 0.8, light.a) * 0.62);
   #endif
@@ -385,6 +407,13 @@ void main(){
   #endif
   vec2 uv = worldUV(xz);
   float y = terrainH(xz);
+  #ifdef SWARD_ROOTS
+  float groundBlend = 1. - smoothstep(75., 104., distance(uCamPos.xz, xz));
+  if (groundBlend > 0.) {
+    float slope2;
+    y = mix(y, bladeGround(xz, slope2), groundBlend);
+  }
+  #endif
   vec4 splat = textureLod(uSplatTex, uv, 0.0);
   vec4 light = textureLod(uLightTex, uv, 0.0);
   vec3 root = vec3(xz.x, y, xz.y);
@@ -662,7 +691,7 @@ class Shell {
     this.def = def;
     this.kind = kind;
     this.n = Math.max(2, Math.round(Math.sqrt(def.per * def.cell * def.cell)));
-    this.geo = kind === 'grass' ? bladeGeometry(def.segs) : flowerGeometry(def.lod);
+    this.geo = kind === 'grass' ? bladeGeometry(def.segs, meadow.sward && def.segs === 3) : flowerGeometry(def.lod);
     this.geo.instanceCount = this.n * this.n;
     // One draw for all visible cells in a painted shell. The attribute
     // advances once per cell, while gl_InstanceID still varies per blade.

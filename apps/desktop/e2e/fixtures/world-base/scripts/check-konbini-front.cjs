@@ -1,0 +1,52 @@
+// CPU only. W1 lot coordinates, in metres.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { registerHooks } = require('node:module');
+const { pathToFileURL } = require('node:url');
+
+async function main() {
+  const url = p => pathToFileURL(path.resolve(__dirname, '..', p)).href;
+  const three = url('upstream/petalwake/vendor/three/build/three.module.js');
+  const hook = registerHooks({ resolve(specifier, context, next) {
+    return specifier === 'three' ? { url: three, shortCircuit: true } : next(specifier, context);
+  } });
+  try {
+    const T = await import(three);
+    const { createKonbiniFront } = await import(url('src/konbini-front.js'));
+    const mesh = createKonbiniFront({
+      mat: { gradientMap: null }, noOutline() {},
+      tex: { draw: (width, height) => new T.CanvasTexture({ width, height }) },
+    });
+    const { attributes: { position, normal, uv }, index } = mesh.geometry;
+    assert(uv.array.every(x => x >= 0 && x <= 1));
+    assert(position.array.every(Number.isFinite));
+    assert(normal.array.every(Number.isFinite));
+    // Check triangle areas and the entire swept volume of the sliding leaves,
+    // including the portion hidden behind each stationary pane when open.
+    const leaves = new T.Box3(new T.Vector3(-.95, .3, -2.805), new T.Vector3(2.95, 2.5, -2.755));
+    const passage = new T.Box3(new T.Vector3(.05, .3, -2.8), new T.Vector3(1.95, 2.49, 0));
+    const tri = new T.Triangle();
+    for (let i = 0; i < index.count; i += 3) {
+      tri.setFromAttributeAndIndices(position, index.getX(i), index.getX(i + 1), index.getX(i + 2));
+      assert(tri.getArea() > 1e-9, 'collapsed trim triangle');
+      assert(!leaves.intersectsTriangle(tri), 'trim overlaps moving panels');
+      assert(!passage.intersectsTriangle(tri), 'trim obstructs entrance');
+    }
+    const ceiling = (x, z) => new T.Raycaster(new T.Vector3(x, 2.6, z), new T.Vector3(0, 1, 0))
+      .intersectObject(mesh)[0].point.y;
+    for (const x of [0, 1, 2]) {
+      assert(ceiling(x, -1.98) > 2.69, 'obscured lamp');
+      assert(ceiling(x + .094, -1.98) < 2.685, 'missing lamp collar');
+      // Inspect the actual shallow sightline from the oblique street view.
+      const eye = new T.Vector3(-2.2, 1.81, .2);
+      const ray = new T.Vector3(x, 2.69, -1.98).sub(eye);
+      const camera = new T.Raycaster(eye, ray.clone().normalize(), 0, ray.length());
+      assert.equal(camera.intersectObject(mesh).length, 0, 'trim hides lamp center from street');
+    }
+    assert(ceiling(1, -1.46) < 2.68, 'unsealed front lip');
+    console.log('PASS W1', index.count / 3, 'triangles, clear sliding leaves, 1.9 m passage and three lamp cups');
+  } finally {
+    hook.deregister();
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

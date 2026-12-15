@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundFor } from './island-ground.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadModel, makeBatch, limitInstancedDetailDistance } from './scatter-common.js';
 
@@ -153,6 +154,57 @@ function riverGrass(island, model, material) {
   group.add(mesh);
 }
 
+// Interrupted sedge beds follow the waterline and trail up the open
+// shoulders. Offsets are metres upstream from the lip and away from the
+// wet edge. Keep gravel gaps between the bends and a clear spillway.
+function bankBeds(island, positions) {
+  const surface = groundFor(island.heightAt, island.terrain.cell);
+  const { rows } = island.river;
+  const lip = rows.at(-1).s;
+  let seed = 2319;
+  const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+  // side, upstream, setback, half length, half breadth, shrub height
+  const beds = [
+    [-1, 5, 2.2, 4, 2.1, 0], [1, 7, 1.7, 6, 1.8, 0],
+    [-1, 11, 6, 8, 3.5, 2.4], [1, 15, 5.6, 7, 4, 1.6],
+    [-1, 17, 1.3, 5, 1.6, 0], [1, 22, 1.8, 7, 1.7, 0],
+    [-1, 24, 4.5, 8, 4.1, 1.8], [1, 29, 10, 11, 4, 3.2],
+    [-1, 31, 1.2, 6, 1.4, 0], [-1, 40, 7, 8, 5, 2.6],
+    [1, 44, 2.4, 8, 2.6, 1.8], [-1, 51, 1.2, 9, 1.5, 0],
+    [1, 59, 4.7, 10, 4, 2.6], [-1, 72, 3, 8, 2.4, 2.1],
+    [1, 79, 1.1, 5, 1, 0],
+  ];
+  for (const [side, upstream, offset, length, width, shrub] of beds) {
+    const r = rows.find(v => v.s >= lip - upstream);
+    let lane = r.hw * 0.55;
+    while (lane <= r.hw * 2.4 && island.heightAt(r.x - r.tz * lane * side, r.z + r.tx * lane * side) < r.y + 0.08) lane += 0.18;
+    const place = (id, across, along, sx, sy, tint) => {
+      const d = (lane + offset + across) * side;
+      const x = r.x - r.tz * d + r.tx * along, z = r.z + r.tx * d + r.tz * along;
+      const y = rootHeight(surface, x, z, sx * (id < 2 ? 0.25 : 0.145));
+      if (y === null || y < r.y + 0.04 - r.slope * along) return;
+      positions[id].push({ x, y, z, sx, sy, yaw: random() * 6.28,
+        tint, tr: 1.06, tg: 1.17, tb: 1.18 });
+    };
+    if (shrub) {
+      place(0, 0, 0, 1.25 * shrub, shrub, 0.96);
+      place(1, 0.65, -shrub * 0.77, shrub * 0.87, shrub * 1.11, 0.85);
+    }
+    for (let j = 0; j < 1.9 * length * width; j++) {
+      const angle = 6.28 * random(), radius = Math.sqrt(random());
+      const along = length * Math.sin(angle) * radius;
+      const across = width * Math.cos(angle) * radius + along * side * 0.23;
+      const swell = (1.48 - radius * 0.75) * (0.88 + random() * 0.94);
+      const light = (1.2 + 0.46 * random()) * (1 + across * 0.07);
+      for (let i = 0; i < 4; i++) {
+        const sx = swell * (0.63 + 0.55 * random());
+        place(i % 2 + 2, across + 0.7 * (random() - 0.5), along + 1.7 * (random() - 0.5),
+          sx, sx * (0.86 + random() * 0.57), light);
+      }
+    }
+  }
+}
+
 export async function addCascadeFoliage(island, { gradientMap = null, shelves = null } = {}) {
   const [[spreading, upright, trailing], ...grasses] = await Promise.all([loadShrubs(), ...GRASSES.map(name =>
     loadModel(`${ASSETS}${name}.glb`, { vertexColors: true, snapGround: true }, name))]);
@@ -198,6 +250,7 @@ export async function addCascadeFoliage(island, { gradientMap = null, shelves = 
   }
 
   const material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap, name: 'vegetation-cascade-bank' });
+  bankBeds(island, positions);
   let triangles = 0;
   models.forEach((model, i) => {
     const items = positions[i];

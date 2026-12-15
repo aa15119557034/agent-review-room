@@ -260,6 +260,16 @@ function applyCrownColors(shader, [shade, side, top]) {
       crown *= mix(0.8, 1.0, smoothstep(0.03, 0.36, leafValue));
       crown = mix(crown, uCrownSide, sprig ? 0.27 : 0.13 * top);
       crown += (uCrownSide - uCrownShade) * (1.0 - side) * daubs.a * (0.12 + 0.22 * daubs.r);
+      // Return direct sunlight to exposed leaves after painting the three
+      // greens. Only the thin rim transmits light from behind the crown.
+      vec3 groveSun = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
+      float facing = dot(normal, groveSun);
+      float exposed = smoothstep(0.06, 0.32, leafValue);
+      float warmth = smoothstep(0.45, 2.65, uSunColor.r - uSunColor.b);
+      float beam = smoothstep(0.08, 0.64, facing + 0.16 * marks + 0.11 * wash);
+      float rim = smoothstep(0.53, 0.95, 1.0 - abs(dot(normal, geometryViewDir)))
+        * max(0.0, -dot(groveSun, geometryViewDir)) * smoothstep(-0.41, 0.10, facing);
+      crown += uSunColor * vec3(0.107, 0.096, 0.021) * (warmth * exposed * (beam + 0.82 * rim));
       vec3 wood = outgoingLight * (0.92 + (woodLeaf.g - 0.5) * 0.94);
       outgoingLight = mix(wood, outgoingLight, vStationCrown);
 #else

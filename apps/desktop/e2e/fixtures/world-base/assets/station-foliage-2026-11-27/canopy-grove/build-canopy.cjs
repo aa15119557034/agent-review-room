@@ -44,7 +44,8 @@ const trees = {
       [5, [.52, 5.37, -1.29, .9, .63], [.83, 6.19, -.73, 1.18, .75]],
       [5, [-.74, 5.99, .41, .66, .35], [.28, 6.34, .34, .85, .82]]
     ],
-    leader: [.89, 6.66, -.36, .942, .722]
+    leader: [.89, 6.66, -.36, .942, .722],
+    seed: 9763
   },
   c: {
     // Low, broad, forked below the first bend. Leave a slot between the
@@ -127,7 +128,7 @@ function part() {
   };
 }
 
-function wood(tree, far, bake) {
+function wood(tree, far, bake, middle) {
   const mesh = part();
   // Transport a radial frame along each bough, with a slight twist in the grain.
   function limb(points, radii, sides, phase) {
@@ -162,6 +163,7 @@ function wood(tree, far, bake) {
   const stem = tree.stem.map(p => vec(...p));
   const radii = tree.stem.map(p => p[3]);
   if (far) limb([stem[0], ...stem.slice(2)], [.31, ...radii.slice(2)], 4, .7);
+  else if (middle) limb(stem, radii, 5, .7);
   else {
     limb(stem, radii, 12, .7);
     // Tapered buttresses emerge naturally out of the lower trunk and end
@@ -182,13 +184,16 @@ function wood(tree, far, bake) {
     fork.y -= i === 0 ? .17 : .28;
     if (bendPoint) fork.set(...bendPoint);
     const radius = i === 0 ? .174 : .154 - joint * .012;
+    const elbow = origin.clone().lerp(fork, .51).addScaledVector(cross, .13 * Math.sin(i + 1));
+    elbow.y += i < 2 ? .215 : -.081;
     if (far) {
       limb([origin, fork, end], [radius, .091, 0], 3, i);
       limb([fork, second], [.078, 0], 3, i);
+    } else if (middle) {
+      limb([origin, elbow, fork, end], [radius, radius * .8, .091, 0], 3, i);
+      limb([fork, second], [.078, 0], 3, i);
     } else {
       // Low leaders climb first, higher limbs reach sideways then lift.
-      const elbow = origin.clone().lerp(fork, .51).addScaledVector(cross, .13 * Math.sin(i + 1));
-      elbow.y += i < 2 ? .215 : -.081;
       const tip = fork.clone().lerp(end, .59).addScaledVector(cross, .14 * Math.cos(i));
       tip.y -= Math.min(.21, (end.y - fork.y) * .33);
       const bend = fork.clone().lerp(second, .55).addScaledVector(cross, -.16);
@@ -253,43 +258,136 @@ function distantLobe(out, shell, centre, r, h, phase) {
     });
     hull.forEach((p, i) => { if (hits[i]) p.addScaledVector(shifts[i], 1 / hits[i]); });
   }
-  hull.forEach((p, i) => p.multiply(vec(1, 1.12, 1)).multiply(scale).add(centre).toArray(out.positions, (start + i) * 3));
+  // A convex hull fills the gaps between the projecting lateral tufts.
+  // Pull its sides back slightly to keep the apparent area across the cut.
+  hull.forEach((p, i) => p.multiply(vec(.965, 1.10, .965)).multiply(scale).add(centre).toArray(out.positions, (start + i) * 3));
   out.positions[3 * top + 1] = centre.y + h;
 }
 
-function foliage(tree, far, bake) {
-  const leaves = part();
+function middleLobe(out, shell, rim, tips, centre) {
+  // Keep the same uneven rim, crease normals and painted colour breaks.
+  // Every second shoulder and skirt vertex survives. Each side tuft pulls
+  // only the vertex at its own attachment, preserving the intervening gaps.
+  const start = out.positions.length / 3;
+  const point = i => vec().fromArray(shell.positions, 3 * i);
+  function keep(i, p = point(i)) {
+    const n = vec().fromArray(shell.normals, 3 * i);
+    const c = vec().fromArray(shell.colours, 4 * i).multiplyScalar(1 / 255);
+    out.add(p, n, c.toArray());
+  }
+  keep(0);
+  keep(1);
+  for (let i = 0; i < 10; ++i) {
+    const tuft = tips.find(t => t.index === i);
+    const p = rim[i].p.clone();
+    if (tuft) p.lerp(tuft.p, .83);
+    keep(12 + i, p.lerp(centre, -.064));
+  }
+  for (let i = 0; i < 10; i += 2) {
+    keep(2 + i, point(2 + i).lerp(centre, -.21));
+    keep(22 + i, point(22 + i).lerp(centre, -.13));
+  }
+  const face = (a, b, c) => out.indices.push(start + a, start + b, start + c);
+  for (let j = 0; j < 10; j += 2) {
+    const a = 2 + j, b = 3 + j, c = 2 + (j + 2) % 10;
+    const lo = 12 + j, next = 12 + (j + 2) % 10;
+    face(0, lo, next);
+    face(lo, a, b);
+    face(lo, b, next);
+    face(next, b, c);
+    face(1, next + 1, lo + 1);
+    face(a, lo + 1, b);
+    face(b, lo + 1, next + 1);
+    face(b, next + 1, c);
+  }
+}
+
+function sprayVisibility(boughs) {
+  // Bake visibility over the whole horizon, not just the sky. A dangling
+  // spray in the shade can still define the outside of a silhouette.
+  const directions = Array.from({ length: 24 }, (_, i) =>
+    circle(i * tau / 24).setY([-.26, .06, .36][i % 3]).normalize());
+  const volumes = boughs.map(([x, y, z, r, h]) => {
+    const scale = vec(.87 * r, .83 * h, .81 * r);
+    return { centre: vec(x, y, z), scale, rays: directions.map(d => d.clone().divide(scale).normalize()) };
+  });
+  return (point, normal) => {
+    const covered = new Uint8Array(directions.length);
+    for (const { centre, scale, rays } of volumes) {
+      const p = point.clone().sub(centre).divide(scale);
+      const limit = p.lengthSq() - 1;
+      if (limit <= 0) return 0;
+      for (let i = 0; i < rays.length; ++i) {
+        const along = p.dot(rays[i]);
+        if (along < 0 && along * along > limit) covered[i] = 1;
+      }
+    }
+    return directions.reduce((v, d, i) => v + (covered[i] ? 0 : Math.abs(normal.dot(d))), 0);
+  };
+}
+
+function keepSprays(leaves, sprays, budget) {
+  // Preserve the highest projected coverage across all visible faces.
+  sprays.sort((a, b) => b.score / (b.short ? 1 : 1.55) - a.score / (a.short ? 1 : 1.55));
+  for (const { mesh, first, short } of sprays) {
+    const count = short ? 4 : 6;
+    if (budget < count - 2) continue;
+    budget -= count - 2;
+    const start = leaves.positions.length / 3;
+    for (let k = first; k < first + count; ++k) {
+      leaves.positions.push(...mesh.positions.slice(k * 3, k * 3 + 3));
+      leaves.normals.push(...mesh.normals.slice(k * 3, k * 3 + 3));
+      leaves.colours.push(...mesh.colours.slice(k * 4, k * 4 + 4));
+      leaves.uv.push(...mesh.uv.slice(k * 2, k * 2 + 2));
+    }
+    for (let a = start; a < start + count - 2; a += 2)
+      leaves.indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3, a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+}
+
+function foliage(tree, far, bake, middle) {
+  const leaves = part(), sprays = [];
+  const boughs = [...tree.forks.flatMap(([, a, b]) => [a, b]), tree.leader];
+  const rank = middle && sprayVisibility(boughs);
   function cluster([x, y, z, r, h], index) {
-    const mesh = far ? part() : leaves;
+    const mesh = far || middle ? part() : leaves;
     const rng = seed(index * 31281 + (tree.seed ?? 4217));
     const phase = rng() * tau, centre = vec(x, y, z), warmth = rng();
-    const tilt = circle(phase).multiplyScalar(.23 + .15 * rng());
+    const tilt = circle(phase).multiplyScalar(.21 + .22 * rng());
+    const spreadAxis = phase + 1.65 * rng();
     function vertex(p, n, u = 0, v = 0) {
       const exposure = bake(p);
       const value = (.38 + .62 * exposure) * (.77 + .23 * n.y) * (.9 + .19 * warmth);
       return mesh.add(p, n, [(.136 + .16 * warmth) * value, .54 * value, .116 * value + .021], u, v);
     }
-    // Uneven scalloped edge and a shallow skirt, with smaller secondary
-    // domes growing out of the shoulders of each main mass.
-    function lobe(origin, radius, height, count, small) {
-      const bottom = vertex(origin.clone().setY(origin.y - height), vec(0, -1, 0));
-      const top = vertex(origin.clone().setY(origin.y + height), up.clone());
-      const rings = small ? [[0, 1]] : [[-.53, .79], [.02, 1], [.59, .79]];
+    // The underside recedes towards the branch. Stagger the sunlit upper
+    // rim and shadowed lower rim so even small masses avoid a pointed base.
+    function lobe(origin, radius, height, count, bearing, small) {
+      const axis = circle(bearing);
+      const bottom = vertex(origin.clone().addScaledVector(axis, -.18 * radius)
+        .setY(origin.y - height * .78), vec(0, -1, 0));
+      const top = vertex(origin.clone().addScaledVector(axis, .16 * radius)
+        .setY(origin.y + height), up.clone());
+      const rings = small ? [[-.45, .71], [.36, .89]] : [[-.46, .71], [.08, 1], [.6, .68]];
       const rim = [], skirt = [];
       let start;
+      const length = .08 + .17 * rng();
+      const lobes = small ? 2 : 3 + (index % 2);
       for (const [elevation, breadth] of rings) {
         start = mesh.positions.length / 3;
         for (let i = 0; i < count; ++i) {
-          const angle = phase + tau * i / count;
+          const angle = bearing + tau * (i + .46 * elevation) / count;
           const d = circle(angle);
-          const spread = breadth * (.87 + .185 * Math.sin(3 * angle + phase) + rng() * .17);
-          const dy = elevation + tilt.dot(d) * (elevation < 0 ? .62 : 1) + (rng() - .5) * .36;
-          const p = origin.clone().addScaledVector(vec(d.x, 0, .9 * d.z), radius * spread);
+          const notch = Math.sin(lobes * angle + phase);
+          const spread = breadth * (.85 + .23 * notch + rng() * .21);
+          const dy = elevation + tilt.dot(d) * .78 + (rng() - .5) * .39;
+          const p = origin.clone().addScaledVector(d, radius * spread)
+            .addScaledVector(axis, radius * spread * length * d.dot(axis));
           p.y += height * dy;
-          const n = d.clone().setY(1.66 * elevation + .06 + (rng() - .5) * .59).normalize();
+          const n = d.clone().setY(1.44 * elevation + .12 + .17 * notch + (rng() - .5) * .45).normalize();
           vertex(p, n);
           if (elevation < -.1) skirt.push(p);
-          if (Math.abs(elevation) < .1) rim.push({ p, d, lower: skirt[i] });
+          if (elevation > 0 && elevation < .5) rim.push({ p, d, lower: skirt[i] });
         }
         if (start > bottom + 2) mesh.bridge(start - count, start, count);
       }
@@ -299,27 +397,44 @@ function foliage(tree, far, bake) {
       }
       return rim;
     }
-    const rim = lobe(centre, r, h, 8, false);
-    for (const i of [0, 3, 5]) {
-      const shoulder = rim[i].p.clone().lerp(centre, .24);
-      shoulder.y += h * (rng() * .92 - .54);
-      lobe(shoulder, r * (.32 + .24 * rng()), h * (.41 + .34 * rng()), 5, true);
+    const rim = lobe(centre, r * .82, h, 10, spreadAxis, false);
+    const tips = [];
+    // Seat each lateral tuft on a projecting sector, leaving the adjacent
+    // notch empty. Only the outside of that tuft trails a spray of leaves.
+    const sideCount = index % 3 === 0 ? 3 : 4;
+    for (let j = 0; j < sideCount; ++j) {
+      const i = (Math.floor(j * rim.length / sideCount) + index) % rim.length;
+      const { p, d } = rim[i];
+      const shoulder = p.clone().lerp(centre, .09);
+      shoulder.y += h * (rng() * .98 - .5);
+      const tuft = lobe(shoulder, r * (.23 + .21 * rng()), h * (.31 + .26 * rng()), 5,
+        Math.atan2(d.z, d.x), true);
+      tips.push({ ...tuft[0], index: i });
     }
     if (far) return distantLobe(leaves, mesh, centre, r, h, phase);
+    if (middle) middleLobe(leaves, mesh, rim, tips, centre);
     // A pair of curved, back-to-back strips carries a pinnate branch. UV.x
     // above 1 identifies the strips; the solid masses have zero UVs.
+    const primary = rim.length;
+    rim.push(...tips);
     for (let i = 0; i < rim.length; ++i) {
       const { p, d, lower } = rim[i], tangent = d.clone().cross(up);
       const hanging = (i + index) % 3 === 0;
-      const base = (hanging ? lower : p).clone().lerp(centre, .124);
-      const elevation = hanging ? -.69 - rng() * .73 : rng() * 1.26 - .33;
-      const reach = r * (.45 + rng() * .37) * (hanging ? .84 : 1);
+      // Keep the stem embedded even after mips thin out the alpha edge.
+      const base = (hanging ? lower : p).clone().lerp(centre, .13);
+      const elevation = hanging ? -.52 - rng() * 1.12 : rng() * 1.57 - .45;
+      const reach = r * (.51 + rng() * .31) * (i >= primary ? .78 : hanging ? .88 : 1);
       const face = d.clone().setY(elevation).normalize();
       const side = tangent.applyAxisAngle(face, rng() * 1.65 - .81);
       const normal = face.clone().setY(elevation * .52 + .15).normalize();
       const first = mesh.positions.length / 3;
       const slot = (index * 5 + i) % 2, flip = (i + index) % 3 ? 1 : -1;
-      const width = reach * (.36 + .11 * Math.sin(i * 5 + index));
+      const width = reach * (.49 + .14 * Math.sin(i * 5 + index));
+      if (middle) {
+        const point = base.clone().addScaledVector(face, reach * .65);
+        const score = width * reach * rank(point, face.clone().cross(side).normalize());
+        sprays.push({ first, mesh, score, short: false });
+      }
       for (const t of [0, .48, 1]) {
         const mid = base.clone().addScaledVector(face, reach * t);
         mid.y += reach * (.23 * t - .4 * t * t);
@@ -332,9 +447,30 @@ function foliage(tree, far, bake) {
       for (const a of [first, first + 2]) {
         mesh.indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3, a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
+      // Short, downward-facing sprays interrupt the outer lip. The other
+      // side of the crown remains open where the low stems fork.
+      if (i >= primary || hanging) continue;
+      const toe = lower.clone().addScaledVector(d, reach * .43);
+      toe.y -= reach * (.37 + rng() * .39);
+      const sideAxis = side.clone().addScaledVector(up, .8 * flip).normalize();
+      const start = mesh.positions.length / 3;
+      const stem = lower.clone().lerp(centre, .12);
+      if (middle) {
+        const point = stem.clone().lerp(toe, .67);
+        const axis = toe.clone().sub(stem);
+        const score = width * axis.length() * rank(point, axis.cross(sideAxis).normalize());
+        sprays.push({ first: start, mesh, score, short: true });
+      }
+      for (const [t, point] of [[0, stem], [1, toe]]) for (const sign of [-1, 1]) {
+        const corner = point.clone().addScaledVector(sideAxis, width * sign);
+        vertex(corner, d.clone().setY(-.44), 1.75 - .5 * slot + sign * .25, t);
+      }
+      mesh.indices.push(start, start + 1, start + 2, start + 2, start + 1, start + 3,
+        start, start + 2, start + 1, start + 2, start + 3, start + 1);
     }
   }
-  [...tree.forks.flatMap(([, a, b]) => [a, b]), tree.leader].forEach(cluster);
+  boughs.forEach(cluster);
+  if (middle) keepSprays(leaves, sprays, 16 * boughs.length);
   return leaves;
 }
 
@@ -344,6 +480,19 @@ function foliage(tree, far, bake) {
 function unwrapCrown(mesh) {
   const out = part(), mapped = new Map();
   const p = i => vec().fromArray(mesh.positions, 3 * i);
+  // The radius limit can turn a steep rim away from its painted normals.
+  // Keep those normals on the outside of the solid faces before splitting UVs.
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const face = mesh.indices.slice(i, i + 3);
+    if (mesh.uv[2 * face[0]] > 0) continue;
+    const [a, b, c] = face.map(p);
+    const n = b.sub(a).cross(c.sub(a)).normalize();
+    for (const id of face) {
+      const v = vec().fromArray(mesh.normals, id * 3);
+      const dot = n.dot(v);
+      if (dot < .06) v.addScaledVector(n, .06 - dot).normalize().toArray(mesh.normals, id * 3);
+    }
+  }
   for (let j = 0; j < mesh.indices.length; j += 3) {
     const face = mesh.indices.slice(j, j + 3);
     let axis = 3;
@@ -420,8 +569,9 @@ function writeModel(file, bark, leaves) {
 
 for (const [name, tree] of Object.entries(trees)) {
   const bake = skyBake([...tree.forks.flatMap(([, a, b]) => [a, b]), tree.leader]);
-  for (const far of [false, true]) {
-    const leaves = foliage(tree, far, bake);
+  for (const suffix of ['', '-mid', '-far']) {
+    const far = suffix === '-far', middle = suffix === '-mid';
+    const leaves = foliage(tree, far, bake, middle);
     // Keep the original clearance radius, including outlying leaf tips.
     for (let i = 0; i < leaves.positions.length; i += 3) {
       const p = leaves.positions, radius = Math.hypot(p[i], p[i + 2]);
@@ -432,6 +582,6 @@ for (const [name, tree] of Object.entries(trees)) {
         p[i + 2] *= scale;
       }
     }
-    writeModel(`canopy-${name}${far ? '-far' : ''}.glb`, wood(tree, far, bake), unwrapCrown(leaves));
+    writeModel(`canopy-${name}${suffix}.glb`, wood(tree, far, bake, middle), unwrapCrown(leaves));
   }
 }

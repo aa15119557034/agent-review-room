@@ -189,7 +189,7 @@ function plantShortSward(ctx, habitats, seed) {
 
 // The island's 3 m splat samples admit grass inside river bends. Use a local
 // 1 m planting mask so the painted ground itself stays continuous to the bank.
-function riverMask(rows) {
+function riverMask(rows, terrain) {
   const bounds = new THREE.Box2();
   for (const { x, z, hw } of rows) {
     const r = hw * 1.12 + 3;
@@ -198,12 +198,18 @@ function riverMask(rows) {
   }
   const { x: w, y: h } = bounds.getSize(new THREE.Vector2()).ceil();
   const data = new Uint8Array(w * h);
-  for (const { x, z, hw } of rows) {
+  for (const { x, y, z, hw } of rows) {
     const cx = x - bounds.min.x - 0.5, cz = z - bounds.min.y - 0.5;
     const radius = hw * 1.12 + 1.25;
     for (let j = Math.ceil(cz - radius); j <= cz + radius; j++) {
       for (let i = Math.ceil(cx - radius); i <= cx + radius; i++) {
-        if ((i - cx) ** 2 + (j - cz) ** 2 <= radius * radius) data[j * w + i] = 255;
+        if ((i - cx) ** 2 + (j - cz) ** 2 > radius * radius) continue;
+        // The nominal river radius includes dry land on the inside of a bend.
+        // Keep a wet margin while letting grass follow the surveyed contour.
+        const bed = terrain.heightAt(bounds.min.x + i + 0.5, bounds.min.y + j + 0.5);
+        const wet = 1 - smooth(0.035, 0.18, bed - y);
+        const at = j * w + i;
+        data[at] = Math.max(data[at], Math.round(255 * wet));
       }
     }
   }
@@ -663,7 +669,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     Object.assign(carpetMaterial.uniforms, shade.uniforms);
     island.meadow.setSward({
       uniforms: carpetMaterial.uniforms,
-      masks: { ...riverMask(island.river.rows), ...shade.uniforms },
+      masks: { ...riverMask(island.river.rows, island.terrain), ...shade.uniforms },
       shader: `uniform vec3 uSunDir;\n${BLADE_PAINT}`,
     });
   }
@@ -676,7 +682,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   const grassModels = new Set(SP.grass.models.map(({ id }) => id));
   for (const [kind, list] of Object.entries(items)) {
     const near = LP && model[kind].spec.near ? model[model[kind].spec.near] : null;
-    if (near) { const lod = makeTreeLod({ far: model[kind], near, list, params: LP, materials, root, name: 'vegetation-' + kind }); lods.push(lod); drawCalls += lod.drawCalls; triangles += model[kind].tris * list.length; counts[kind] = list.length; continue; }
+    if (near) { const lod = makeTreeLod({ far: model[kind], middle: model[model[kind].spec.middle], near, list, params: LP, materials, root, name: 'vegetation-' + kind }); lods.push(lod); drawCalls += lod.drawCalls; triangles += model[kind].tris * list.length; counts[kind] = list.length; continue; }
     const groups = grassModels.has(kind) ? partitionOpaqueInstances(model[kind], list, ISLAND_BATCH_CELL) : [list];
     for (const [index, batch] of groups.entries()) {
       const name = 'vegetation-' + kind + (groups.length > 1 ? '-cell-' + index : '');
@@ -742,7 +748,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
  * a tree that is near is collapsed there (zero matrix) and written into the near InstancedMesh(es) (capacity `nearMax`, nearest first). The camera
  * is only compared with the cells' boxes first, and nothing is recomputed until it moved `params.step` m. Hysteresis: near at < nearDist, far again at > nearDist + hysteresis.
  */
-function makeTreeLod({ far: farModel, near, list, params, materials, root, name }) {
+function makeTreeLod({ far: farModel, near, middle, list, params, materials, root, name }) {
   const cell = params.cell, key = r => Math.floor(r.x / cell) * 4096 + Math.floor(r.z / cell), nearMax = params.nearMax;
   const sorted = [...list].sort((a, b) => key(a) - key(b));
   const batchCell = farModel.spec.toonCrown === 'grove' ? GROVE_BATCH_CELL : ISLAND_BATCH_CELL;
@@ -759,15 +765,46 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
   const dummy = Array.from({ length: nearMax }, () => ({ x: 0, y: 0, z: 0 })), nearMeshes = makeBatches({ name: name + '-near', model: near, materials, items: dummy });
   for (const m of nearMeshes) { m.count = 0; m.frustumCulled = false; }
   for (const m of farMeshes) root.add(m); for (const m of nearMeshes) root.add(m);
-  const isNear = new Uint8Array(sorted.length);
+  const isNear = new Uint8Array(sorted.length), hidden = new Uint8Array(sorted.length);
   const cells = new Map();
   sorted.forEach((t, i) => { const k = key(t); let c = cells.get(k); if (!c) cells.set(k, (c = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, idx: [] })); c.idx.push(i); c.minX = Math.min(c.minX, t.x); c.maxX = Math.max(c.maxX, t.x); c.minZ = Math.min(c.minZ, t.z); c.maxZ = Math.max(c.maxZ, t.z); });
   // debug ?lod=near / ?lod=far: force every tree within `nearForceDist` m to v2 (still capped by nearMax), or none
   const lodForce = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lod');
+  const useMiddle = middle && lodForce !== 'far';
+  const [fadeStart, fadeEnd] = useMiddle ? params.middleFade : [0, 0];
+  const middleMeshes = useMiddle ? makeBatches({ name: name + '-mid', model: middle, materials, items: sorted }) : [];
+  const eye = new THREE.Vector2();
+  if (useMiddle) {
+    for (const mesh of middleMeshes) {
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      root.add(mesh);
+    }
+    // The two batches use complementary screen samples during the hand-off.
+    // Their coverage follows the actual eye even between cell updates.
+    for (const [mesh, mid] of [[farMeshes[0], false], [middleMeshes[0], true]]) {
+      const material = mesh.material, compile = material.onBeforeCompile, key = material.customProgramCacheKey();
+      material.customProgramCacheKey = () => key + '-grove-fade';
+      material.onBeforeCompile = function (shader, renderer) {
+        compile.call(this, shader, renderer);
+        shader.uniforms.uGroveEye = { value: eye };
+        shader.uniforms.uGroveFade = { value: new THREE.Vector2(fadeStart, fadeEnd) };
+        shader.uniforms.uGroveMiddle = { value: mid };
+        shader.vertexShader = 'uniform vec2 uGroveEye, uGroveFade; varying float vGroveDistance;\n' +
+          shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+            vGroveDistance = smoothstep(uGroveFade.x, uGroveFade.y, length(instanceMatrix[3].xz - uGroveEye));`);
+        shader.fragmentShader = 'uniform bool uGroveMiddle; varying float vGroveDistance;\n' +
+          shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+            float threshold = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+            if ((threshold < vGroveDistance) == uGroveMiddle) discard;`);
+      };
+    }
+  }
   const nearDist = lodForce === 'far' ? -1 : lodForce === 'near' ? (params.nearForceDist ?? 400) : params.nearDist;
   const cellList = [...cells.values()], reach = Math.max(0, nearDist + params.hysteresis);
   let lastX = Infinity, lastZ = Infinity, nearCount = 0;
   const update = cam => {
+    eye.set(cam.x, cam.z);
     if (Math.hypot(cam.x - lastX, cam.z - lastZ) < params.step) return { near: nearCount, far: sorted.length - nearCount };
     lastX = cam.x; lastZ = cam.z;
     const cand = [];
@@ -778,19 +815,34 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
     }
     cand.sort((a, b) => a[0] - b[0]); if (cand.length > nearMax) cand.length = nearMax;
     const chosen = new Set(cand.map(c => c[1])), changed = new Set();
-    // trees that are no longer near come back, newly near ones are collapsed in the far mesh
+    // Include one update step of padding so an instance is already present
+    // in the other batch before the first screen sample changes hands.
+    let middleCount = 0;
     for (const c of cellList) {
-      const dx = Math.max(c.minX - cam.x, 0, cam.x - c.maxX), dz = Math.max(c.minZ - cam.z, 0, cam.z - c.maxZ), inReach = dx * dx + dz * dz <= reach * reach;
+      const dx = Math.max(c.minX - cam.x, 0, cam.x - c.maxX), dz = Math.max(c.minZ - cam.z, 0, cam.z - c.maxZ);
+      const inReach = dx * dx + dz * dz <= Math.max(reach, fadeEnd + params.step) ** 2;
       for (const i of c.idx) {
-        if (!inReach && !isNear[i]) continue;
+        if (!inReach && !hidden[i]) continue;
         const want = chosen.has(i);
-        if (want === !!isNear[i]) continue;
         isNear[i] = want ? 1 : 0;
-        const { meshes, matrices, slot } = farSlots.get(sorted[i]);
+        const t = sorted[i], d = useMiddle && !want ? Math.hypot(t.x - cam.x, t.z - cam.z) : Infinity;
+        const hide = want || d < fadeStart - params.step;
+        const drawMiddle = d < fadeEnd + params.step;
+        if (!drawMiddle && hide === !!hidden[i]) continue;
+        const { meshes, matrices, colors, slot } = farSlots.get(t);
         const start = slot * 16;
+        if (drawMiddle) {
+          for (const mesh of middleMeshes) {
+            mesh.instanceMatrix.array.set(matrices.subarray(start, start + 16), middleCount * 16);
+            mesh.instanceColor.array.set(colors.subarray(slot * 3, slot * 3 + 3), middleCount * 3);
+          }
+          middleCount++;
+        }
+        if (hide === !!hidden[i]) continue;
+        hidden[i] = hide ? 1 : 0;
         for (const mesh of meshes) {
           const far = mesh.instanceMatrix.array;
-          if (want) far.fill(0, start, start + 16);
+          if (hide) far.fill(0, start, start + 16);
           else far.set(matrices.subarray(start, start + 16), start);
           changed.add(mesh);
         }
@@ -798,6 +850,11 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
       }
     }
     for (const mesh of changed) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of middleMeshes) {
+      mesh.count = middleCount;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+    }
     // the near meshes: the chosen trees, nearest first
     nearCount = cand.length;
     for (const m of nearMeshes) {
@@ -810,5 +867,5 @@ function makeTreeLod({ far: farModel, near, list, params, materials, root, name 
     }
     return { near: nearCount, far: sorted.length - nearCount };
   };
-  return { kind: farModel.id, update, drawCalls: farMeshes.length + nearMeshes.length, cells: cellList.length, get nearCount() { return nearCount; }, total: sorted.length, nearMeshes, farMeshes };
+  return { kind: farModel.id, update, drawCalls: farMeshes.length + nearMeshes.length + middleMeshes.length, cells: cellList.length, get nearCount() { return nearCount; }, total: sorted.length, nearMeshes, farMeshes, middleMeshes };
 }

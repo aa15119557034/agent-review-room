@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { U, World, ENV, applyEnv } from '../upstream/petalwake/src/core/ctx.js';
-import { Terrain, makeNoiseTexture } from '../upstream/petalwake/src/world/terrain.js';
+import { Terrain, loadImage, makeNoiseTexture } from '../upstream/petalwake/src/world/terrain.js';
 import { Sky } from '../upstream/petalwake/src/world/sky.js';
 import { CloudBaker } from '../upstream/petalwake/src/world/clouds.js';
 import { Water } from '../upstream/petalwake/src/world/water.js';
@@ -29,6 +29,30 @@ async function json(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.json();
+}
+
+// Irregular ribbons on the dry shoulders above the falls. Bake before
+// Meadow caches flower coverage, so its coarse cells and ground wash agree.
+function paintRiverFlowers(terrain) {
+  const n = terrain.splatN, cell = World.size / n;
+  const drifts = [
+    [-192, -461, 9, 3.8, 53], [-177, -452, 11, 5, 34], [-172, -440, 7, 4, 59],
+    [-181, -478, 8, 4, 46], [-171, -472, 11, 4, 55], [-159, -462, 11, 4, 42],
+    [-141, -451, 12, 5, 42], [-153, -436, 8, 3, 39],
+  ];
+  for (const [x, z, length, width, strength] of drifts) {
+    const ix = Math.floor((x + World.half) / cell), iz = Math.floor((z + World.half) / cell);
+    const size = Math.ceil(length / cell);
+    for (let j = iz - size; j <= iz + size; j++) for (let i = ix - size; i <= ix + size; i++) {
+      const k = (j * n + i) * 4;
+      if (terrain.splat[k + 3] < 185 || terrain.splat[k + 2] > 218) continue;
+      const dx = (i + 0.5) * cell - World.half - x, dz = (j + 0.5) * cell - World.half - z;
+      const u = (dx * 0.81 + dz * 0.586) / length;
+      const v = (dz * 0.81 - dx * 0.586) / width + 0.29 * Math.sin(5.1 * u);
+      const gain = Math.max(0, 1 - u * u - v * v) * (0.76 + 0.24 * Math.sin(10 * u + 2 * v));
+      terrain.splat[k] = Math.max(terrain.splat[k], Math.round(strength * gain * 1.8));
+    }
+  }
 }
 
 function clearStationVegetation(terrain) {
@@ -201,7 +225,26 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   const index = await json(`${assetBase}/town/index.json`);
   if (!index.towns.some((town) => town.id === 'larkhaven')) throw new Error('Petalwake assets contain no Larkhaven harbour.');
   await json(`${assetBase}/town/masks.json`);
-  const [terrain, town] = await Promise.all([Terrain.load(renderer, assetBase), Town.load(renderer, assetBase)]);
+  const [terrain, town, marks] = await Promise.all([
+    Terrain.load(renderer, assetBase), Town.load(renderer, assetBase),
+    loadImage(new URL('./surface-marks.png', import.meta.url)),
+  ]);
+  // Terrain already uses all 16 fragment samplers. Its normal array only
+  // reads RGB. Pack the three linear masks into spare alpha planes before
+  // the first upload, so all ground passes share the same filtered marks.
+  const normals = terrain.material.uniforms.uMatN.value.image;
+  const { width, height } = marks;
+  if (width !== normals.width || height !== normals.height) throw Error('Surface bake size differs from terrain');
+  const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(marks, 0, 0);
+  marks.close();
+  const pixels = ctx.getImageData(0, 0, width, height).data;
+  const stride = pixels.length;
+  for (let i = 0; i < stride; i += 4) {
+    normals.data[3 * stride + i + 3] = pixels[i];     // ground: dry earth
+    normals.data[5 * stride + i + 3] = pixels[i + 1]; // pebbles: wet shingle
+    normals.data[4 * stride + i + 3] = pixels[i + 2]; // sand: foam pocket distance
+  }
   if (!town.towns.some((entry) => entry.id === 'larkhaven')) throw new Error('Larkhaven geometry failed to load.');
   const sunLook = evening ?? night;
   if (sunLook) {
@@ -233,6 +276,7 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
     stationHeight: (x, z) => stationPlacement.y + stationHeight(x - stationPlacement.x, z - stationPlacement.z),
     islandHeight: (x, z) => terrain.heightAt(x, z),
   });
+  paintRiverFlowers(terrain);
   clearStationVegetation(terrain);
 
   const root = new THREE.Group();
