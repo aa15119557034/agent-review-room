@@ -392,6 +392,22 @@ export function createGroundTransition({ rect, stationHeight, islandHeight, terr
   return mesh;
 }
 
+// The one-metre soil grid meets the transition strip exactly on grid lines.
+// On a partially covered MSAA pixel the centre may lie across the boundary.
+// Interpolate the clip coordinates within the covered part of the triangle.
+function clipGroundSamples(material) {
+  const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer);
+    for (const stage of ['vertex', 'fragment']) {
+      const chunk = 'clipping_planes_pars_' + stage;
+      const code = THREE.ShaderChunk[chunk].replace('varying vec3 vClipPosition;', 'centroid varying vec3 vClipPosition;');
+      shader[stage + 'Shader'] = shader[stage + 'Shader'].replace('#include <' + chunk + '>', code);
+    }
+  };
+  material.customProgramCacheKey = () => key + ':clip-ground-samples';
+}
+
 /** Blend only the station's original base soil into the island in the inner edge
  * band. Equal depth makes raised asphalt, tracks and paving occlude this pass.
  * Geometry heights, collision and the district cutout stay unchanged.
@@ -486,6 +502,8 @@ export function blendStationGround({ root, terrainMaterial, bounds, width = 12 }
     mesh.matrix.copy(source.matrix); mesh.matrixAutoUpdate = false;
     mesh.userData.noBatch = true;
     // Preserve the underlying mesh's transform and depth calculation as well.
+    clipGroundSamples(source.material);
+    clipGroundSamples(material);
     source.userData.noBatch = true;
     source.parent.add(mesh);
     meshes.push(mesh); triangles += selected.length / 3;

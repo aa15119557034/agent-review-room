@@ -141,6 +141,17 @@ async function main() {
     assert.match(soil.fragmentShader, /if \(uLawnEdge\) edgeAlpha \*= 1\.0 - readLawn\(vStationGround\.xz\)\.x;\s*gl_FragColor = vec4\(col, edgeAlpha\);/);
     assert.equal(levee.fragmentShader.match(/readLawn\(/g).length, 2, 'One declaration and one guarded call');
     console.log('PASS identical edge shaders, separate transforms, soil-only lawn alpha and unchanged levee mask');
+    const groundShader = { ...THREE.ShaderLib.toon, uniforms: {} };
+    actualRoot.getObjectByName('env-terrain-ground').material.onBeforeCompile(groundShader);
+    const edgeShader = { vertexShader: '#include <clipping_planes_pars_vertex>\n' + soil.vertexShader,
+      fragmentShader: soil.fragmentShader, uniforms: {} };
+    soil.onBeforeCompile(edgeShader);
+    for (const shader of [groundShader, edgeShader]) {
+      assert.match(shader.vertexShader, /centroid varying vec3 vClipPosition;/);
+      assert.match(shader.fragmentShader, /centroid varying vec3 vClipPosition;/);
+    }
+    assert.ok(!roadMaterial.customProgramCacheKey().includes('clip-ground-samples'));
+    console.log('PASS MSAA clipping samples inside station ground and blend triangles only');
     const grassMap = material.uniforms.uWbStationSwardField.value;
     assert.equal(actualEdge.material.uniforms.uWbStationSwardField.value, grassMap);
     const { data, width, height } = grassMap.image;
