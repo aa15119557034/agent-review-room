@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CURTAIN_LANDING } from './cascade-mist.js';
 import { shingleDisplacement } from './shore-water.js';
 import { Pipeline } from '../upstream/petalwake/src/core/pipeline.js';
 import { distanceToRoom } from './shadow-tint.js';
@@ -568,6 +569,7 @@ export function createLook(renderer, camera) {
     water.fragmentShader = insert(water.fragmentShader, 'void main(){', `
 uniform highp sampler2DArray uMatN;
 ${beach}
+${CURTAIN_LANDING}
 uniform vec2 uCascadeFlowDir;
 uniform vec4 uCascadeToe[${toes.length}];
 uniform vec3 uCascadeToeDir[${toes.length}];
@@ -739,8 +741,26 @@ void main(){`, 'cascade rock toes');
     lace *= smoothstep(.28, .53, cellNoise.x + .19 * core);
     lace = max(lace, wisps * smoothstep(.42, .62, plume));
     float crest = smoothstep(0.90, 0.99, surge) * smoothstep(0.39, 0.64, bubbles);
+    // Once the mesh curls cover only a few pixels, carry their white
+    // footprint along the actual landing instead of the outer ellipse.
+    float distant = smoothstep(11., 26., dist) * smoothstep(.014, .062, wbPoolFootprint);
+    crest *= mix(1., washMask * washMask, distant);
     float rim = max(crest, lace * washMask) * (1.0 - smoothstep(8.5, 14.0, surgeDist));
     float splash = max(core * (0.16 + 0.78 * lace + plume * 0.11), rim);
+    if (distant > 0. && abs(wash.x) < 8.5) {
+      float leftFan = 1. - smoothstep(.65, 3.85, abs(wash.x + 4.7));
+      float rightFan = 1. - smoothstep(1., 4.65, abs(wash.x - 2.55));
+      float pressure = max(leftFan, rightFan);
+      float toe = wash.y - curtainLanding(wash.x);
+      // A broad wave front breaks around gaps in the two fans.
+      float thrown = 1.52 + .82 * pressure + 1.47 * (plume - .5) + .18 * surge;
+      float fold = abs(toe - thrown + .71 * (fz1.g - fz1.b));
+      float roll = 1. - smoothstep(.19 + .27 * pressure, .94 + .87 * pressure, fold);
+      float breakup = .51 * fz1.a + .29 * fz2.r + .20 * cellNoise.x;
+      float breaks = smoothstep(.36, .59, breakup + .087 * pressure - .069 * fold);
+      float side = 1. - smoothstep(6.05, 8.3, abs(wash.x));
+      splash = max(splash, distant * roll * side * (.1 + .90 * breaks) * (.72 + .28 * pressure));
+    }
     // Short fronts spread downstream from the two impact fans. Keep open
     // patches of clear water between the crests and their trailing lace.
     float bow = wash.y + 0.035 * wash.x * wash.x + 0.65 * (plume - 0.5) + 0.26 * N.z;

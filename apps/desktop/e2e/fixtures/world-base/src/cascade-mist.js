@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { ATMOSPHERE, NOISE, NOISE_TEX } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
 
+export const CURTAIN_LANDING = /* glsl */`// Continuous channels use this same lateral scale and downstream bow
+// at the foot of the curtain in River. The outer strands land separately.
+float curtainLanding(float x) {
+  float b = (x + .04) / 2.17;
+  return 1.24 - .057 * b*b + .48 * sin(2.87 * b + .8)
+    + .22 * sin(5.35 * b + 2.1) - 1.06 * smoothstep(2.35, 3.33, b);
+}`;
+
 // Across the fall, downstream, height, half-width, half-height, and phase.
 const PLUMES = [
   [-4.8, 2.7, 1.6, 4.5, 2.3, 1.1],
@@ -79,13 +87,7 @@ varying vec3 vWorld;
 varying vec2 vSheet;
 varying float vSeed;
 varying float vRoll;
-// Continuous channels use this same lateral scale and downstream bow
-// at the foot of the curtain in River. The outer strands land separately.
-float curtainLanding(float x) {
-  float b = (x + .04) / 2.17;
-  return 1.24 - .057 * b*b + .48 * sin(2.87 * b + .8)
-    + .22 * sin(5.35 * b + 2.1) - 1.06 * smoothstep(2.35, 3.33, b);
-}
+${CURTAIN_LANDING}
 void main(){
   vec2 lane = aJet.xy;
   float r = aJet.z, seed = fract(aJet.w);

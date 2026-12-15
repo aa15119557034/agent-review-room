@@ -258,7 +258,15 @@ ${SWARD_EXPOSURE}
     float root = 1.0 - reach * (.24 - .08 * clump);
     vec3 blade = ground * mix(vec3(root), tip, t * (0.83 + 0.34 * gust));
     blade += vec3(.074, .067, .018) * uBladeExposure * t * t * max(0., clump - .48) * (.31 + opening);
-    blade *= mix(vec3(1.0), vec3(.83, .89, 1.09), westGlade(P.xz) * opening);
+    // Keep the cool root in contact with the floor. Let the sun tint
+    // broad mid-blade strokes while holding back the brightest tips.
+    vec3 gladeTint = vec3(.83, .89, 1.09);
+    float sunLuma = dot(uSunColor, vec3(.2126, .7152, .0722));
+    vec3 sunHue = clamp(uSunColor / max(.01, sunLuma), vec3(.38), vec3(1.86));
+    vec3 stroke = mix(vec3(1.32, .88, .63), sunHue, .51);
+    stroke *= 1. + .08 * clearing - .24 * smoothstep(.64, 1., t);
+    gladeTint = mix(gladeTint, stroke, smoothstep(.04, .42, t) * smoothstep(.21, .91, sunLuma));
+    blade *= mix(vec3(1.0), gladeTint, glade * opening);
     return blade + vec3(.082, .054, .008) * (opening * t * t * uBladeExposure);
 }`;
 
@@ -686,7 +694,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     island.meadow.setSward({
       uniforms: carpetMaterial.uniforms,
       masks: { ...riverMask(island.river.mesh.geometry, worldBase.cascadeRocks.bend.geometry, island.terrain), ...shade.uniforms },
-      shader: `uniform vec3 uSunDir;\n${BLADE_PAINT}`,
+      shader: `uniform vec3 uSunDir, uSunColor;\n${BLADE_PAINT}`,
     });
   }
   if (!dryRun) for (const bed of beds) island.meadow.addFlowerBed(bed.name, bed.flowers);
