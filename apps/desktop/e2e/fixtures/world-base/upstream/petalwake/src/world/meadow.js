@@ -115,6 +115,18 @@ vec4 meadowSwath(vec2 xz) {
   p.y += 1.6 * sin(.27 * p.x + .11 * p.y);
   return textureLod(uNoiseTex, p / vec2(69.0, 13.0), 1.0);
 }
+// The shaded entrance starts before the open glade. Short fans cross
+// the longer swaths here, with small flower pockets between their ridges.
+float westWood(vec2 xz) {
+  vec2 p = abs(xz + vec2(336., 510.));
+  return (1. - smoothstep(16., 22., p.x)) * (1. - smoothstep(3.5, 7., p.y));
+}
+vec2 westTuft(vec2 xz) {
+  vec2 p = xz + vec2(336., 510.);
+  vec2 q = vec2(p.x + .46 * p.y, p.y - .35 * p.x);
+  vec2 n = textureLod(uNoiseTex, q / vec2(11., 4.6), 1.).rg;
+  return smoothstep(vec2(.34, .39), vec2(.67, .65), n);
+}
 float landCover(vec2 xz) {
   vec2 uv = (xz - uBankRect.xy) / uBankRect.zw;
   return 1.0 - smoothstep(0.06, 0.55, textureLod(uBankMask, uv, 0.0).r);
@@ -242,9 +254,24 @@ void main(){
   float crest = smoothstep(.34, .65, sweep.b);
   // The shortest clumps in this clearing cross a dark band of canopy
   // shade. Give their side leaves enough height and area to catch skylight.
-  float hollow = westGlade(xz) * (1. - crest);
+  float glade = westGlade(xz);
+  float hollow = glade * (1. - crest);
   hgt *= (mix(.62, 1.86, crest) + hollow * (.40 + .45 * sweep.a)) * (1.0 - .35 * swardMeadow(xz));
   float tread = westTread(xz);
+  float verge = westWood(xz) * (1. - smoothstep(.0, .22, tread));
+  float spring = 0.;
+  if (verge > 0.) {
+    vec2 tuft = westTuft(xz);
+    float fan = tuft.x * (1. - .24 * tuft.y);
+    float low = (1. - glade) * (1. - crest);
+    // Release the clipped shoulders without lengthening the flattened
+    // trail. A fine, taller centre rises out of a denser basal fan.
+    float growth = hgt * mix(.78 * fan - .25, .30 + .87 * fan, low);
+    hgt += verge * min(growth, max(0., 1.75 * uBlade.y - hgt));
+    wid *= 1. - verge * (.08 + .17 * fan);
+    spring = verge * (.12 + .24 * low + .11 * fan);
+    hollow += verge * low * (.33 + .40 * fan);
+  }
   hgt *= mix(1.0, .086 + .11 * rnd.w, smoothstep(.1, .75, tread));
   wid *= smoothstep(0.12, 0.75, cover) * clamp(hgt / uBlade.y, .38 + .34 * hollow, 1.0);
   root.y -= 0.012;
@@ -283,6 +310,9 @@ void main(){
     tilt = min(1.46, .34 + tilt * .94 + .16 * cl.z);
     wid *= .63 + .23 * rnd.w;
   }
+  // Keep the breeze azimuth and wake response. A shorter arch leaves
+  // the last segment visible even at the crest of a gust.
+  tilt *= 1. - spring * (.50 + .34 * tilt) * (1. - min(wk.z, 1.));
   #endif
   // ---- bezier blade in the plane of its lean
   float t = position.y;
@@ -299,6 +329,9 @@ void main(){
   vec3 vside = normalize(cross(tg, toCam));
   side = normalize(mix(side, vside * sign(dot(side, vside) + 1e-4), 0.42));
   float w = wid * (1.0 - pow(t, 1.7)) * (0.55 + 0.45 * smoothstep(0.0, 0.25, t) + 0.0);
+  #ifdef PAINTED_SWARD
+  w *= 1. - verge * .32 * t;
+  #endif
   // far shells: fatter, shorter taper so the cover holds
   vec3 P = root + c * fade + side * (position.x * w * fade);
   vec3 n = normalize(cross(side, tg));
@@ -534,6 +567,19 @@ void main(){
   #ifdef FLOWER_BED
   stemH *= mix(0.265, 0.365, smoothstep(0.62, 0.96, rnd.w));
   headR *= mix(1.50, 1.94, rnd.z);
+  #endif
+  #ifdef SWARD_ROOTS
+  // Keep every surviving root, including the planted beds. Open the
+  // heads in small groups and leave quieter buds inside the high grass.
+  // Leave the flowers already shifted off the winding tread at their
+  // original size along its narrow shoulders.
+  float wood = westWood(xz) * smoothstep(1.25, 1.85, abs(xz.y + 510.));
+  if (wood > 0.) {
+    vec2 tuft = westTuft(xz);
+    float bloom = smoothstep(.25, .72, tuft.y + .30 * (.5 - tuft.x));
+    headR *= 1. + wood * mix(-.22, .28, bloom);
+    stemH += wood * (.044 * tuft.x + .054 * bloom - .012);
+  }
   #endif
   // ---- the wake has been here: the map says what share of the petals it took. They come off one
   // at a time as that share climbs (in the fragment shader) - a flower at the edge of a track, or

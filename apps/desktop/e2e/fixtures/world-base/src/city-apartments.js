@@ -121,7 +121,7 @@ export function buildTownApartment(H, F, spec) {
     for (let bay = 0; bay < 3; bay++) {
       const x = (bay - 1) * unit, ff = rear.sub(x, 0, 0);
       const opening = { x: 0, y: y + .16, w: 1.03, h: 2.08 };
-      wallOpening(H, ff, unit, y + .16, FH - .16, opening, plaster, wall);
+      wallOpening(H, ff, unit, y + .16, FH - .16, opening, plaster, wall, shop && fl === 0);
       recessedDoor(H, ff, opening);
       rear.box(M.lamp, null, .24, .065, .08, x + .75, y + 2.42, .045, { shadow: false });
       // Art round 9: registered for the fake light pools (door-glow.js). City-root coordinates; the wall face is rear z = 0,
@@ -194,12 +194,21 @@ export function buildTownApartment(H, F, spec) {
       stairTreads: stairs.treads, roofTank: true, bicycleShelter: true, mailboxes: 3, shop: shop ? 'laundromat' : null, walkable: false } };
 }
 
-function wallOpening(H, F, width, bottom, height, hole, material, color) {
+function wallOpening(H, F, width, bottom, height, hole, material, color, shadedJambs = false) {
   const left = hole.x - hole.w / 2, right = hole.x + hole.w / 2, top = bottom + height, t = .26;
   if (left <= -width / 2 || right >= width / 2 || hole.y < bottom - 1e-6 || hole.y + hole.h > top) throw new Error('Window/door aperture leaves its wall bay');
-  const block = (a, b, lo, hi) => { if (b - a > .001 && hi - lo > .001) F.boxB(material, color, b - a, hi - lo, t, (a + b) / 2, lo, -t / 2, { uv: { world: material === H.apartmentSurfaces.materials.tile ? 2 : 1.5, ou: (a + b) / 2, ov: (lo + hi) / 2 } }); };
-  block(-width / 2, left, bottom, top); block(right, width / 2, bottom, top);
-  block(left, right, bottom, hole.y); block(left, right, hole.y + hole.h, top);
+  // The sheltered laundry entrances share a shallow falloff into the reveal.
+  // Bake it on the existing vertices so the poster receivers and UVs stay put.
+  const block = (a, b, lo, hi, contact) => {
+    if (b - a > .001 && hi - lo > .001) F.boxB(material, color, b - a, hi - lo, t, (a + b) / 2, lo, -t / 2, {
+      uv: { world: material === H.apartmentSurfaces.materials.tile ? 2 : 1.5, ou: (a + b) / 2, ov: (lo + hi) / 2 },
+      contact: shadedJambs && contact,
+    });
+  };
+  block(-width / 2, left, bottom, top, [0, 1, .78]);
+  block(right, width / 2, bottom, top, [0, .78, 1]);
+  block(left, right, bottom, hole.y);
+  block(left, right, hole.y + hole.h, top, [1, .73, .78]);
 }
 
 function recessedWindow(H, F, o, S, r, fl) {

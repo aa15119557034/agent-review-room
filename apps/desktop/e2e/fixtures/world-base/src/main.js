@@ -64,8 +64,22 @@ if (toonEnabled()) installToonHook(); // round 28: before any material exists
 const look = createLook(renderer, camera);
 worldBase.look = look;
 worldBase.styleState = { toon: true, flightEffects: false };
-let island, station, stationWalker, walker;
+let island, station, stationWalker, walker, cascadeMist;
+let mistIdle;
+function prepareMist() {
+  mistIdle = undefined;
+  // Three defers uniform and attribute discovery until first use even for
+  // linked programs. Only touch the existing scene program on an idle turn.
+  const p = renderer.properties.get(cascadeMist.material).currentProgram;
+  if (!p) return;
+  if (p.isReady()) p.getUniforms();
+  else mistIdle = requestIdleCallback(prepareMist);
+}
 function leaveWalk() {
+  if (mistIdle !== undefined) {
+    cancelIdleCallback(mistIdle);
+    mistIdle = undefined;
+  }
   if (walker !== stationWalker) walker.dispose();
   else walker.setEnabled(false);
   worldBase.walker = walker = stationWalker;
@@ -94,7 +108,10 @@ function setView(name) {
 worldBase.setView = setView;
 function startWalking(area = 'station') {
   leaveWalk();
-  if (area === 'trail') walker = createTrailWalker(island, camera, canvas, worldBase.vegetation?.trailObstacles ?? []);
+  if (area === 'trail') {
+    walker = createTrailWalker(island, camera, canvas, worldBase.vegetation?.trailObstacles ?? []);
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) mistIdle = requestIdleCallback(prepareMist);
+  }
   if (area === 'shore') walker = createShoreWalker(island, camera, canvas);
   worldBase.walker = walker;
   look.pipeline.hasPrev = false;
@@ -159,7 +176,7 @@ async function init() {
     island.meadow.wbPetals = (vertexShader) => patchPetals(vertexShader, groundParams, Boolean(islandSward));
   }
   const cascadeRocks = await (await import('./cascade-rocks.js')).addCascadeRocks(island);
-  const cascadeMist = (await import('./cascade-mist.js')).addCascadeMist(island);
+  cascadeMist = (await import('./cascade-mist.js')).addCascadeMist(island);
   worldBase.cascadeRocks = cascadeRocks;
   look.applyIsland(island);
   if (groundParams) for (const [material, label] of [[island.terrain.material, 'terrain'], [island.transition.material, 'transition']]) {

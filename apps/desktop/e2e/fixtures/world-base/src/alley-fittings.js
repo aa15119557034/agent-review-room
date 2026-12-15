@@ -20,6 +20,18 @@ export function paintAlleyTrim(g) {
   }
   g.fillStyle = concrete;
   g.fillRect(0, 0, 512, 254);
+  // A few broad trowel passes follow the four existing courses. Keep the
+  // joints and the contact wash visible through the thin mineral colour.
+  for (const [i, tint] of ['#c8ae83', '#738887', '#e7daba', '#98836e'].entries()) {
+    const x = 8 + i * 124;
+    const skim = g.createLinearGradient(x, 46, x + 112, 216);
+    skim.addColorStop(0, tint + '12');
+    skim.addColorStop(.58, tint + '34');
+    skim.addColorStop(.61, tint + '18');
+    skim.addColorStop(1, tint + '08');
+    g.fillStyle = skim;
+    g.fillRect(x + 2, 8, 120, 238);
+  }
   for (let x = 8; x <= 504; x += 124) {
     g.fillStyle = '#6f776f';
     g.fillRect(x - 2, 8, 4, 238);
@@ -155,6 +167,26 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
     f.cyl(material, color, r, len, x, y, z, { ...rotation, seg: 12, uvx });
   }
   const alongX = { rz: Math.PI / 2 }, alongZ = { rx: Math.PI / 2 };
+  // Sweep a folded edge along X, or vertically on a mirrored jamb. Pairs
+  // of consecutive section points give a real bevel with its own normal.
+  function trim(f, x, y, span, section, side = 0) {
+    const p = [], n = [], c = [], i = [];
+    for (let j = 1; j < section.length; j++) {
+      const a = section[j - 1], b = section[j], first = p.length / 3;
+      const du = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(du, dz);
+      for (const [u, z, tint] of [a, b]) {
+        const color = new THREE.Color(tint);
+        for (const t of [-span / 2, span / 2]) {
+          if (side) p.push(side * u, -side * t, z);
+          else p.push(t, u, z);
+          n.push(-side * dz / length, side ? 0 : -dz / length, du / length);
+          c.push(color.r, color.g, color.b);
+        }
+      }
+      i.push(first, first + 1, first + 3, first, first + 3, first + 2);
+    }
+    f.raw(material, null, { p, n, c, i, u: new Float32Array(p.length / 3 * 2) }, x, y, 0, { uvx });
+  }
   const escutcheon = rawOf('alley-lock', () => new RoundedBoxGeometry(.181, .28, .029, 2, .013));
   const handle = rawOf('alley-lever', () => {
     const path = new THREE.CatmullRomCurve3([
@@ -180,7 +212,31 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
       box(f, aqua, .038, 2.11, .055, side * .538, 1.055, .055, plain, [1, .54, 1]);
       tube(f, '#a4b9aa', .012, 2.09, side * .518, 1.045, .077);
       box(f, seal, .022, 2.06, .025, side * .462, 1.03, -.147);
+      // Inside return and recessed paint line. The metal jamb remains
+      // visible between this fold and the door seal.
+      trim(f, 0, 1.064, 2.026, [
+        [.473, -.073, '#445b5b'], [.465, -.064, '#667e7a'], [.465, -.047, '#78948b'],
+        [.468, -.041, '#3e5556'], [.468, .046, '#496466'], [.474, .058, '#8fa9a2'],
+        [.480, .061, '#a8bdb0'], [.488, .061, '#7b9c97'], [.495, .055, '#476260'],
+      ], side);
+      // Narrow plaster return, fading to the painted wall at the outer edge.
+      trim(f, 0, 1.20, 1.762, [
+        [.563, .029, '#637670'], [.573, .022, '#829088'], [.578, .022, '#8e9c92'],
+        [.583, .015, '#566461'], [.588, .015, '#788681'], [.598, .020, '#c1c4b3'],
+        [.620, .020, '#cbd0c0'], [.632, .009, '#b9c1b6'], [.648, -.001, '#8d9e9d'],
+      ], side);
+      box(f, '#b1beb5', .084, .014, .028, side * .604, 2.083, .009);
+      box(f, '#54716f', .117, .342, .097, side * .518, .151, .028, plain, [1, .48, .89]);
+      box(f, '#859e94', .119, .023, .103, side * .518, .319, .028);
     }
+    // The original sill top is 27.5 mm above this frame. Return the nosing
+    // down to the corridor floor and form two shallow anti-slip grooves.
+    trim(f, 0, 0, .926, [
+      [-.020, .064, '#384c50'], [.016, .064, '#647a79'], [.028, .062, '#9bb0a8'],
+      [.031, .054, '#c4cbb8'], [.034, .030, '#acb7ab'], [.030, .025, '#4d6463'],
+      [.034, .020, '#adbdb1'], [.034, -.008, '#a7b8af'], [.030, -.013, '#4d6463'],
+      [.034, -.018, '#afbeb2'], [.034, -.061, '#92a7a5'], [.027, -.069, '#526c6d'],
+    ]);
     box(f, deep, 1.175, .104, .162, 0, 2.121, .05, rib);
     box(f, aqua, 1.23, .028, .192, 0, 2.182, .056, plain, [2, .54, 1]);
     tube(f, enamel, .012, 1.21, 0, 2.178, .151, alongX);
@@ -238,8 +294,18 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
     const n = Math.round((b - a) / 1.42), span = (b - a) / n;
     for (let j = 0; j < n; j++) {
       const center = a + span * (j + .5);
-      box(rear, '#fffaf3', span - .007, .33, .027, center, .305, .012, region(8, 8, 496, 238));
+      box(rear, '#fffaf3', span - .007, .33, .027, center, .305, .012, region(8, 8, 496, 238),
+        [0, j === 0 ? .80 : 1, j === n - 1 ? .80 : 1]);
       box(rear, '#9faaa3', span - .005, .023, .044, center, .48, .019);
+      trim(rear, center, 0, span - .005, [
+        [.438, .025, '#999785'], [.459, .027, '#6b7068'], [.464, .027, '#555f5b'],
+        [.468, .042, '#6a7770'], [.475, .047, '#94a09a'], [.488, .047, '#b3bdac'],
+        [.496, .042, '#d7d8c7'], [.506, .011, '#acb6aa'], [.511, .009, '#84938b'],
+        [.517, .009, '#8d9d98'], [.524, .005, '#b4bdb2'], [.550, -.001, '#bbc5bc'],
+      ]);
+      trim(rear, center, 0, span - .007, [
+        [.140, .030, '#555d58'], [.158, .030, '#6a7569'], [.166, .025, '#8b9081'],
+      ]);
     }
   }
 

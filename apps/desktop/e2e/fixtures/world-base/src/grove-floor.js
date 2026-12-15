@@ -141,10 +141,13 @@ function bankMaterial(gradientMap, aerial, transmission) {
 function weatheredStone(kind, detail = true) {
   const ledge = kind === 'ledge', rubble = kind === 'chip';
   const rock = kind === 'rock', bedding = [], runners = [];
-  const blade = [0, 0, 0, 0];
+  const blade = [0, 0, 0, 0], panels = [];
   function triangle(a, b, c) {
     stone.triangle(a, b, c);
-    if (rock) bedding.push(...(a[2] ?? blade), ...(b[2] ?? blade), ...(c[2] ?? blade));
+    if (rock) for (const vertex of [a, b, c]) {
+      bedding.push(...(vertex[2] ?? blade));
+      panels.push(vertex[3]);
+    }
   }
   const source = outcrop(rubble), stone = surface();
   const { position, color } = source.attributes;
@@ -173,11 +176,46 @@ function weatheredStone(kind, detail = true) {
     const colours = [0, 1, 2].map(k => vec().fromBufferAttribute(color, i + k));
     const sample = (arr, a, b) => arr[0].clone().multiplyScalar(1 - a - b)
       .addScaledVector(arr[1], a).addScaledVector(arr[2], b);
+    // Rebuild the wall between two tiers as a continuous patch. Round
+    // exposed vertical edges, but retain the sharp planes of the crown.
+    // Each side uses the same edge handles as its neighbour.
+    const panel = rock && i < 8 * 4 * 6;
+    const second = i % 6 === 3;
+    let across, up, twist, lower, upper;
+    if (panel) {
+      const corner = k => vec().fromBufferAttribute(position, i - i % 6 + k);
+      across = corner(2).sub(corner(0));
+      up = corner(1).sub(corner(0));
+      twist = corner(5).sub(corner(2)).sub(up);
+      const column = Math.floor(i / 6) % 8;
+      const offset = (side, top) => {
+        if (top && i >= 3 * 8 * 6) return vec();
+        const at = delta => corner((((column + side + delta + 8) % 8) - column) * 6 + top);
+        return at(0).multiplyScalar(2).sub(at(-1)).sub(at(1)).multiplyScalar(.39);
+      };
+      lower = [offset(0, 0), offset(1, 0)];
+      upper = [offset(0, 1), offset(1, 1)];
+    }
     const rows = [];
     for (let j = 0; j <= n; ++j) {
       const row = [];
       for (let k = 0; k <= n - j; ++k) {
         const p = sample(points, j / n, k / n);
+        let facing;
+        if (panel) {
+          const u = second ? 1 - j / n : k / n;
+          const v = second ? (j + k) / n : j / n;
+          p.addScaledVector(twist, second ? (1 - u) * (1 - v) : u * v);
+          const a = lower[0].clone().lerp(upper[0], v), b = lower[1].clone().lerp(upper[1], v);
+          const s = u * (1 - u), l = s * (1 - u), r = s * u;
+          p.addScaledVector(a, l).addScaledVector(b, r);
+          const du = across.clone().addScaledVector(twist, v)
+            .addScaledVector(a, (1 - u) * (1 - 3 * u)).addScaledVector(b, u * (2 - 3 * u));
+          const dv = up.clone().addScaledVector(twist, u)
+            .addScaledVector(upper[0], l).addScaledVector(lower[0], -l)
+            .addScaledVector(upper[1], r).addScaledVector(lower[1], -r);
+          facing = dv.cross(du).normalize();
+        }
         const grit = Math.sin(32 * p.x + 19 * p.y) * Math.cos(29 * p.z - 37 * p.y);
         const stain = Math.cos(9 * p.x + 5 * p.z) * Math.sin(7 * p.z - 4 * p.y);
         const layer = p.y + .18 * p.x - .12 * p.z + .035 * Math.sin(13 * p.x + p.z);
@@ -219,7 +257,7 @@ function weatheredStone(kind, detail = true) {
         if (j % stride === 0 && k % stride === 0) {
           const green = ledge ? [.16 + grit * .063, .29 + grit * .09, .052]
             : [.08 + grit * .036, .149 + .069 * grit, .049];
-          row.push([p, mix(tint.toArray(), green, moss * (rock ? .41 : .96)), strata]);
+          row.push([p, mix(tint.toArray(), green, moss * (rock ? .41 : .96)), strata, facing]);
         }
       }
       if (!row.length) continue;
@@ -256,7 +294,18 @@ function weatheredStone(kind, detail = true) {
   }
   source.dispose();
   const geometry = stone.geometry();
-  if (rock) geometry.setAttribute('bedding', new THREE.Float32BufferAttribute(bedding, 4));
+  if (rock) {
+    geometry.setAttribute('bedding', new THREE.Float32BufferAttribute(bedding, 4));
+    // Retain the small chisel cuts, particularly along a bedding seam.
+    const normal = geometry.attributes.normal, local = vec();
+    panels.forEach((facing, i) => {
+      if (!facing) return;
+      const distance = Math.min(Math.abs(bedding[i * 4]), Math.abs(bedding[i * 4 + 1]));
+      const weight = .33 + .43 * THREE.MathUtils.smoothstep(distance, .01, .09);
+      local.fromBufferAttribute(normal, i).lerp(facing, weight).normalize();
+      normal.setXYZ(i, local.x, local.y, local.z);
+    });
+  }
   return geometry;
 }
 
