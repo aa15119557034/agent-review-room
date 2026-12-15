@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeKeiVan } from '../upstream/sakuragaoka/src/world/vehicles/cars.js';
-import { createPackDisplay, createStock } from './art-stock.js';
+import { createFrozenDisplay, createPackDisplay, createStock } from './art-stock.js';
 
 /** Art round 1 (#252 fixed shots A and B): ground-floor density on the main street and the
  *  W1 entrance display. Station-local metres, built before the district is trimmed and batched.
@@ -91,7 +91,7 @@ export function addArtR1Station({ ctx }) {
   // ---------------------------------------------------------------- B: W1 ひだまりマート entrance
   {
     const S = C.space('W1'), k = S.k, FY = 0.30;
-    const stock = createStock(ctx, 'w1-display');
+    const stock = createFrozenDisplay(ctx);
     // The street side of the rail leaves the full ramp and landing open.
     const fx = -2.08, fz = -1.01, base = S.gy(fx, fz) + 0.018;
     const body = M.t('#cfd5da', { paint: 0.03 }), teal = M.t('#12a899', { paint: 0.03 });
@@ -104,7 +104,16 @@ export function addArtR1Station({ ctx }) {
     }
     k.box(1.08, 0.02, 0.58, M.t('#e6eef2'), [fx, base + 0.679, fz]);
     const packs = ['#ffd24a', '#ff6f91', '#52c7e8', '#8bd24f', '#ffffff', '#ff9a3c', '#b58cf0'];
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) stock.box(fx - 0.48 + i * 0.12, base + 0.689, fz - 0.18 + j * 0.12, 0.1, 0.04, 0.105, packs[(i * 3 + j * 5) % packs.length], (rng() - 0.5) * 0.2);
+    // Leave the middle rail and side grips free. Each pane covers 18 tubs.
+    for (const side of [-1, 1]) for (let j = 0; j < 4; j++) {
+      const count = j === 0 || j === 3 ? 5 : 4;
+      for (let i = 0; i < count; i++) {
+        const x = side * .269 + (i - (count - 1) / 2) * (count === 5 ? .097 : .101);
+        const flavour = new THREE.Color(packs[(i * 3 + j * 5 + side + 1) % packs.length]);
+        stock.box(fx + x, base + .689, fz - .18 + j * .108, .091, .04, .091,
+          flavour.lerp(new THREE.Color('#fff8ee'), .25), (rng() - .5) * .36);
+      }
+    }
     note('freezer', 6 * 12);
     S.box(fx, fz, 1.14, 0.66, base, base + 0.78);
     S.box(-0.89, -1.08, 1.09, 0.56, base, base + 1.14);

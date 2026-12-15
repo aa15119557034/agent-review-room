@@ -196,6 +196,55 @@ export function createPackDisplay(ctx) {
   return createStock(ctx, 'w1-zones', paper, pouchGeometry());
 }
 
+// Small paper tubs on the W1 freezer tray. The broad flower on the lid
+// repeats the five petals on the chest's own 桜ミルク sign.
+export function createFrozenDisplay(ctx) {
+  const map = ctx.tex.draw(256, 320, g => {
+    const ink = '#982c4c', cream = '#fff5da';
+    g.fillStyle = '#fffcf5'; g.fillRect(0, 0, 256, 320);
+    const disk = (x, y, r, c) => {
+      g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
+    };
+    disk(128, 128, 117, ink); disk(128, 128, 111, '#fffcf5');
+    disk(128, 103, 69, ink);
+    g.fillStyle = cream;
+    for (let i = 0; i < 5; i++) {
+      g.save(); g.translate(128, 103); g.rotate(i * Math.PI * .4);
+      g.beginPath(); g.ellipse(0, -37, 17, 23, 0, 0, 2 * Math.PI); g.fill(); g.restore();
+    }
+    disk(128, 103, 9, '#ffc15d');
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    ctx.tex.fitText(g, '桜ミルク', 128, 196, 136, 32, ctx.tex.FONTS.sans, 900);
+    // The lower strip wraps once round the tub below the crimped lip.
+    for (const [y, h] of [[259, 5], [273, 5], [307, 6]]) g.fillRect(0, y, 256, h);
+  }, { key: 'w1-sakura-milk', anisotropy: 4 });
+  const paper = ctx.mat.toon('#ffffff', { map, paint: 0, vertexColors: true, name: 'w1-sakura-milk' });
+  // Cylinder caps have separate vertices, so the circular print has a
+  // sharp boundary even where the lip rolls back into the wall.
+  const profile = [[1, .5, .92], [.93, .5, 1], [.89, .464, .71],
+    [.83, .451, .9], [.08, .396, .81], [0, .378, .64]];
+  const cup = new THREE.CylinderGeometry(.5, .378, 1, 18, profile.length - 1);
+  const { position, uv, normal } = cup.attributes, tint = [];
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i);
+    if (Math.abs(normal.getY(i)) === 1) {
+      const lid = normal.getY(i) > 0;
+      position.setY(i, lid ? 1 : 0);
+      uv.setXY(i, lid ? .5 + .96 * x : .5, lid ? .6 - .768 * z : .025);
+      tint.push(1, 1, 1);
+    } else {
+      const row = Math.round((1 - uv.getY(i)) * (profile.length - 1));
+      const [y, radius, shade] = profile[row], scale = radius / Math.hypot(x, z);
+      position.setXYZ(i, scale * x, y, scale * z);
+      uv.setY(i, (6 + 56 * y) / 320);
+      tint.push(shade, shade, shade);
+    }
+  }
+  cup.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+  cup.computeVertexNormals();
+  return createStock(ctx, 'w1-display', paper, cup);
+}
+
 export function createStock(ctx, name, mat = ctx.mat.toon('#ffffff', { vertexColors: true, paint: 0.02, name: 'art-stock' }), carton = boxGeo()) {
   const boxes = [], bottles = [], q = new THREE.Quaternion(), e = new THREE.Euler();
   const matrix = (x, y, z, sx, sy, sz, ry) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(0, ry || 0, 0)), new THREE.Vector3(sx, sy, sz));

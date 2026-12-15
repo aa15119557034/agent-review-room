@@ -46,7 +46,7 @@ async function main() {
     assert(ceiling(1, -1.46) < 2.68, 'unsealed front lip');
     console.log('PASS W1', index.count / 3, 'triangles, clear sliding leaves, 1.9 m passage and three lamp cups');
     // The stepped display uses one shared bottle skin, including its cap.
-    const { createStock, createPackDisplay } = await import(url('src/art-stock.js'));
+    const { createStock, createPackDisplay, createFrozenDisplay } = await import(url('src/art-stock.js'));
     const displayContext = {
       mat: { toon: (color, { map = null, vertexColors = false }) => new T.MeshToonMaterial({ color, map, vertexColors }) },
       tex: { draw: (width, height) => new T.CanvasTexture({ width, height }) },
@@ -70,6 +70,19 @@ async function main() {
     assert(Math.abs(bottles.boundingBox.max.y - .184) < 1e-6);
     assert(bottles.boundingBox.max.x < .382 && bottles.boundingBox.min.x > -.382, 'bottle overlaps shelf bevel');
     console.log('PASS W1 bottle wrap,', body.index.count / 3, 'triangles each, nine bottles in one draw');
+    const frozen = createFrozenDisplay(displayContext);
+    frozen.box(0, .689, 0, .091, .04, .091, '#ffffff');
+    const [tubs] = frozen.finish(new T.Group());
+    tubs.computeBoundingBox();
+    assert(Math.abs(tubs.boundingBox.min.y - .689) < 1e-6, 'cup off tray');
+    assert(tubs.boundingBox.max.y < .748, 'cup clips lid');
+    const tub = tubs.geometry;
+    assert(tub.attributes.uv.array.every(x => x >= 0 && x <= 1));
+    for (let i = 0; i < tub.index.count; i += 3) {
+      tri.setFromAttributeAndIndices(tub.attributes.position, tub.index.getX(i), tub.index.getX(i + 1), tub.index.getX(i + 2));
+      assert(tri.getArea() > 1e-9, 'collapsed tub triangle');
+    }
+    console.log('PASS W1 ice cream,', tub.index.count / 3, 'triangles, clear lid and seated base');
     const display = createPackDisplay(displayContext);
     for (let i = 0; i < 6; i++) display.box((i - 2.5) * .13, 0, 0, .11, .12, .09, '#ffffff');
     const packGroup = new T.Group();

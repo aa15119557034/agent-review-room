@@ -604,7 +604,7 @@ void main(){`, 'cascade rock toes');
   // The low camera can see a long way along the gravel line. Resolve the
   // water/ground intersection independently of the close-up foam texture.
   float bankRange = cascade * (1.0 - smoothstep(9.0, 16.0, dist));
-  float nearPool = cascade * (1.0 - smoothstep(3.0, 8.0, dist)) * (1.0 - smoothstep(.008, .024, wbWaterFootprint));
+  float nearPool = cascade * (1.0 - smoothstep(3.0, 8.0, dist)) * (1.0 - smoothstep(.008, .024, wbPoolFootprint));
   if (cascade > 0.0) {
     bedH = mix(bedH, cascadeBed(refr, bedH), uCascadeLod);
     float ground = terrainH(P.xz);
@@ -871,11 +871,16 @@ void main(){`, 'cascade rock toes');
   shallow *= vec3(0.66, 0.53, 0.52);
   deep = vec3(0.009, 0.083, 0.161);`, 'shallow water scatter');
     // Compute derivatives before the upstream shore discard. Both water LOD
-    // corrections use the actual world-space pixel footprint, not camera height.
+    // corrections for caustics and surf use the displaced surface.
     water.fragmentShader = insert(water.fragmentShader, 'vec3 P = vWorld;',
       `vec3 P = vWorld;
   vec2 wbWaterDx = dFdx(P.xz), wbWaterDy = dFdy(P.xz);
-  float wbWaterFootprint = max(length(wbWaterDx), length(wbWaterDy));`, 'water pixel footprint');
+  float wbWaterFootprint = max(length(wbWaterDx), length(wbWaterDy));
+  // Project adjacent sight lines to a common horizontal plane. Using the
+  // slope of each wave triangle here cuts diagonal seams into the pool tint.
+  float wbRise = max(abs(uCamPos.y - P.y), .01);
+  vec2 wbSlope = (uCamPos.xz - P.xz) / wbRise;
+  float wbPoolFootprint = wbRise * max(length(dFdx(wbSlope)), length(dFdy(wbSlope)));`, 'water pixel footprint');
     // Filtering the two height channels before their nonlinear caustic formula
     // converges to 1.6, instead of its measured full-resolution mean of 0.398.
     water.fragmentShader = insert(water.fragmentShader, 'float pathLen = depth *',
