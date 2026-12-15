@@ -14,6 +14,7 @@ import { addArtR1Station } from './art-r1.js';
 import { loadMatureSakura } from './mature-sakura.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
+import { refineStationTrees } from './station-trees.js';
 import { addLaneDetails } from './city-lanes.js';
 
 // Keep the upstream dependency order. Characters and camera-centred petal shaders
@@ -221,6 +222,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   gravel.repeat.set(1.9, 1.9);
   const streetscape = addStreetscape({ ctx, root });
   await addRailLeafSprays(ctx);
+  refineStationTrees(ctx);
   const artR1 = addArtR1Station({ ctx });
   onProgress('textured-props');
   const texturedProps = await addStationTexturedProps({ ctx, root });
