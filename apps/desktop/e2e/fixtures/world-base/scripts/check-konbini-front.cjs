@@ -45,6 +45,30 @@ async function main() {
     }
     assert(ceiling(1, -1.46) < 2.68, 'unsealed front lip');
     console.log('PASS W1', index.count / 3, 'triangles, clear sliding leaves, 1.9 m passage and three lamp cups');
+    // The stepped display uses one shared bottle skin, including its cap.
+    const { createStock } = await import(url('src/art-stock.js'));
+    const stock = createStock({
+      mat: { toon: (color, { map = null, vertexColors = false }) => new T.MeshToonMaterial({ color, map, vertexColors }) },
+      tex: { draw: (width, height) => new T.CanvasTexture({ width, height }) },
+    }, 'w1-zones');
+    for (let i = -4; i <= 4; i++) stock.bottle(i * .0825, 0, 0, .07, .20, '#ffffff');
+    const group = new T.Group();
+    const [bottles] = stock.finish(group);
+    assert.equal(group.children.length, 1);
+    assert.equal(bottles.count, 9);
+    const body = bottles.geometry;
+    const skin = body.attributes;
+    assert(skin.uv.array.every(x => x >= 0 && x <= 1));
+    assert.equal(stock.triangles, body.index.count / 3 * bottles.count);
+    for (let i = 0; i < body.index.count; i += 3) {
+      tri.setFromAttributeAndIndices(skin.position, body.index.getX(i), body.index.getX(i + 1), body.index.getX(i + 2));
+      assert(tri.getArea() > 1e-9, 'collapsed bottle triangle');
+    }
+    bottles.computeBoundingBox();
+    assert.equal(bottles.boundingBox.min.y, 0, 'bottle not resting on shelf');
+    assert(Math.abs(bottles.boundingBox.max.y - .184) < 1e-6);
+    assert(bottles.boundingBox.max.x < .382 && bottles.boundingBox.min.x > -.382, 'bottle overlaps shelf bevel');
+    console.log('PASS W1 bottle wrap,', body.index.count / 3, 'triangles each, nine bottles in one draw');
   } finally {
     hook.deregister();
   }

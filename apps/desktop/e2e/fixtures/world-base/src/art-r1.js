@@ -207,7 +207,7 @@ export function addArtR1Station({ ctx }) {
     const zones = [
       { cx: -2.65, label: 'お菓子', sub: 'SNACK', bg: '#f08a24', fg: '#ffffff', goods: ['#f2b53b', '#e36b5d', '#ffd24a', '#f08a4b', '#ffffff'] },
       { cx: -0.2, label: 'パン・カップ麺', sub: 'BAKERY', bg: '#f2c230', fg: '#5a3a12', goods: ['#f4e2b8', '#d98a2b', '#e36b5d', '#f2c230', '#ffffff'] },
-      { cx: 2.3, label: 'ドリンク', sub: 'DRINK', bg: '#2f78c4', fg: '#ffffff', goods: ['#7ec8ff', '#2f78c4', '#ffffff', '#7bd389', '#9fd6f2'] },
+      { cx: 2.3, label: 'ドリンク', sub: 'DRINK', bg: '#2f78c4', fg: '#ffffff', goods: ['#94d8f6', '#ffcf83', '#fffdf3', '#91d7a5', '#b8e6e4'] },
     ];
     for (const z of zones) {
       const panel = M.t(z.bg, { paint: 0.02 });
@@ -224,23 +224,51 @@ export function addArtR1Station({ ctx }) {
       }, 'art-r3-w1-zone-' + z.sub, 0.95), [z.cx, FY + GH + 0.2, Z1 + 0.05]);
       // low island of goods in the aisle, three tiers stepping back toward the end cap
       const iz = Z1 + 0.62;
-      k.box(0.78, 0.12, 0.42, M.t('#e9ecef', { paint: 0.02 }), [z.cx, FY + 0.06, iz]);
       k.box(0.8, 0.1, 0.012, panel, [z.cx, FY + 0.06, iz + 0.216]);
-      // Round 3b (#254 林离): goods stand on two solid steps (0.78 wide, 0.13 high, 0.28 / 0.14 deep) and sit 10 cm further back.
-      k.box(0.78, 0.13, 0.28, M.t('#e9ecef', { paint: 0.02 }), [z.cx, FY + 0.12 + 0.065, iz - 0.07]);
-      k.box(0.78, 0.13, 0.14, M.t('#e9ecef', { paint: 0.02 }), [z.cx, FY + 0.25 + 0.065, iz - 0.14]);
+      // Bake the goods' footing in display space. Each visible tread is 14 cm
+      // deep, even where the support continues underneath the next step.
+      const tall = z.sub === 'DRINK';
+      const slots = Array.from({ length: tall ? 9 : 6 }, (_, i) => (i - (tall ? 4 : 2.5)) * (tall ? .0825 : .13));
+      // All steps share a 420 mm sheet. Clipping the UVs to the visible
+      // tread before interpolation would shift the contacts on deep steps.
+      const surface = ctx.tex.draw(780, 420, (g, width, height) => {
+        g.fillStyle = '#a9b2c6'; g.fillRect(0, 0, width, height);
+        g.translate(0, height - 140);
+        const wash = g.createLinearGradient(0, 0, 0, 140);
+        wash.addColorStop(0, '#a9b2c6'); wash.addColorStop(.29, '#d6dfeb');
+        wash.addColorStop(.91, '#f8f7ee'); wash.addColorStop(1, '#d5dedf');
+        g.fillStyle = wash; g.fillRect(0, 0, 780, 140);
+        for (const slot of slots) {
+          g.save(); g.translate(390 + slot * 1000, 70);
+          if (!tall) g.scale(1.52, 1.3);
+          const contact = g.createRadialGradient(0, 0, 23, 0, 0, 53);
+          contact.addColorStop(0, '#424761'); contact.addColorStop(.32, '#737e93');
+          contact.addColorStop(1, 'rgba(93,100,122,0)');
+          g.fillStyle = contact; g.fillRect(-54, -54, 108, 108);
+          g.restore();
+        }
+      }, { key: tall ? 'drink-treads' : 'pack-treads', anisotropy: 4 });
+      const enamel = ctx.mat.toon('#ffffff', { map: surface, paint: 0, name: 'tier-enamel' });
       const r = ctx.rng('art-r3-island-' + z.sub);
-      const tiers = [[0.12, 0.13, 0.36], [0.25, 0.04, 0.24], [0.38, -0.05, 0.12]];
-      for (const [y, dz, depth] of tiers) {
-        const tall = z.sub === 'DRINK';
-        for (let x = -0.33; x <= 0.331; x += tall ? 0.085 : 0.13) {
+      let triangles = 12;
+      for (let level = 0; level < 3; level++) {
+        const h = level ? .13 : .12, depth = .42 - level * .14, y = .12 + level * .13;
+        const step = k.rbox(.78, h, depth, .008, enamel, [z.cx, FY + y - h / 2, iz - level * .07]);
+        const { position, uv } = step.geometry.attributes;
+        for (let i = 0; i < position.count; i++) {
+          const back = depth / 2 - position.getZ(i);
+          uv.setXY(i, .5 + position.getX(i) / .78, THREE.MathUtils.clamp(back / .42, 0, 1));
+        }
+        triangles += (step.geometry.index?.count ?? position.count) / 3;
+        const center = iz + .14 - level * .14;
+        for (const x of slots) {
           const c = z.goods[Math.floor(r() * z.goods.length)];
-          if (tall) stock.bottle(z.cx + x, FY + y, iz + dz + depth / 2 - 0.15, 0.07, 0.2, c);
-          else stock.box(z.cx + x, FY + y, iz + dz + depth / 2 - 0.16, 0.11, 0.12, 0.09, c, (r() - 0.5) * 0.12);
+          if (tall) stock.bottle(z.cx + x, FY + y, center, .07, .2, c, (c === z.goods[0] || c === z.goods[3] ? Math.PI : 0) + (r() - .5) * .42);
+          else stock.box(z.cx + x, FY + y, center, .11, .12, .09, c, (r() - .5) * .12);
         }
       }
       S.box(z.cx, iz, 0.8, 0.44, -0.05, FY + 0.6);
-      note('w1-zone', 7 * 12 + 12);
+      note('w1-zone', 5 * 12 + triangles);
     }
     stock.finish(S.g); stats.instancedMeshes += 2; note('w1-zone-stock', stock.triangles);
   }

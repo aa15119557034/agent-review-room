@@ -1446,6 +1446,96 @@ function branchCollar(mesh, base, elbow, tail, root, radius, widths, tone) {
   });
 }
 
+// The two banks reach the saddle at different heights. First point of
+// each curve is inside a westStand trunk, measured at its planted joint.
+// All additions share the verge wood and leaf draws.
+function saddleBoughs(ctx, wood, leaves, foot, sprays) {
+  const rng = rngFrom(9357);
+  const bark = (p, n, r, a) => {
+    const angle = a + .086 * Math.sin(4 * p.y + 3 * a);
+    const rib = Math.cos(5 * angle + 3 * p.y);
+    const light = .97 + .21 * rib + .15 * Math.cos(7 * p.z + 5 * angle);
+    const tone = mix([.069, .049, .044], [.24, .14, .073], .48 + .44 * n.y);
+    return [p.clone().addScaledVector(n, r * (1 + .057 * rib)), tone.map(c => c * light), true, angle];
+  };
+  // X, Z, fork height above ground, followed by X / lift / Z offsets
+  // from the foot. Keep the last bearing on each side above the path.
+  for (const [x, z, y, points] of [
+    [-341.2, -512.95, 2.425, [
+      [-.008, 0, -.025], [.04, .37, .37], [-.06, .65, .97], [.07, .76, 1.51],
+      [.47, 1.05, 1.94], [.86, 1.15, 2.18], [1.19, 1.28, 2.58],
+    ]],
+    [-336.6, -517.1, 2.954, [
+      [-.253, 0, -.145], [-.33, .46, .51], [-.67, .73, 1.27], [-.82, .99, 2.49],
+      [-.46, 1.28, 3.22], [-.48, 1.23, 4.15], [-.79, 1.53, 4.94],
+    ]],
+    [-338, -502.6, 2.954, [
+      [.143, 0, -.208], [.06, .45, -.93], [.29, .96, -1.87], [.18, 1.25, -2.93],
+      [-.14, 1.29, -3.74], [-.47, 1.74, -4.62], [-.74, 1.85, -5.36],
+    ]],
+    [-344.6, -515.4, 3.075, [
+      [.421, 0, -.335], [.82, .41, .21], [.88, .46, 1.02], [1.06, .66, 1.64],
+      [1.34, .65, 2.13], [1.83, .98, 2.52], [1.99, 1.11, 3.13],
+    ]],
+  ]) {
+    const base = vec(x, ctx.groundY(x, z) + y, z);
+    const path = points.map(p => vec(...p).add(base));
+    const curve = new THREE.CatmullRomCurve3(path);
+    const widths = [.085, .121, .093, .074, .052, .033, .009];
+    const main = curve.getPoints(24);
+    const taper = main.map((_, i) => {
+      const j = Math.min(5, i >> 2);
+      return THREE.MathUtils.lerp(widths[j], widths[j + 1], i / 4 - j);
+    });
+    saplingShoot(wood, [...main, path[6].clone().lerp(path[5], -.08)], [...taper, 0], 13, bark);
+    for (let j = 0; j < 7; ++j) {
+      const k = [8, 11, 14, 16, 19, 22, 24][j], start = main[k];
+      const axis = curve.getTangent(k / 24);
+      const heading = Math.atan2(axis.z, axis.x) + (j % 2 ? 1 : -1) * (.64 + .77 * rng());
+      const reach = .56 + .57 * rng();
+      const elbow = start.clone().addScaledVector(ring(heading + .23), reach * .43);
+      elbow.y += .15 + .19 * rng();
+      const tip = start.clone().addScaledVector(ring(heading), reach);
+      const rise = j % 3 === 1 ? -.08 : .24 + rng() * .36;
+      const overTrail = Math.abs(tip.z + 510) < 2.1;
+      tip.y += overTrail ? Math.max(.38, rise) : rise;
+      const fork = elbow.clone().lerp(tip, .49).add(vec(.061, .06, -.031));
+      saplingShoot(wood, [start, elbow, fork, tip, tip.clone().lerp(fork, -.19)],
+        [Math.min(.036, taper[k] * .8), .026, .019, .01, 0], 7, bark);
+      // Each leaf fan rides a twig. Stagger the long drooping ones so
+      // sunlight passes between the layers, including under the leader.
+      for (let n = 0; n < 12; ++n) {
+        const a = heading + n * 2.4 + rng() * .43;
+        const node = n < 3 ? elbow : n < 7 ? fork : tip;
+        const along = ring(a), side = ring(a + Math.PI / 2);
+        const len = .26 + .38 * rng();
+        const hang = n % 5 === 1 ? .38 + .32 * rng() : .46 * rng() - .21;
+        const drop = overTrail ? Math.min(hang, node.y - ctx.groundY(node.x, node.z) - 3.35) : hang;
+        const end = node.clone().addScaledVector(along, len);
+        end.y -= drop;
+        const knee = node.clone().lerp(end, .51).addScaledVector(side, .07);
+        knee.y += .12;
+        saplingShoot(wood, [node, knee, end], [.009, .006, 0], 4);
+        let area = 0;
+        const centre = vec();
+        for (let l = 0; l < 10; ++l) {
+          const bud = l < 4 ? node.clone().lerp(knee, .22 + .2 * l) : knee.clone().lerp(end, (l - 3) / 6);
+          const length = .122 + .115 * rng();
+          const blade = ring(a + (l % 2 ? 1 : -1) * (.43 + 1.19 * rng())).multiplyScalar(length);
+          blade.y = .088 * rng() - .058 - .19 * drop - .044 * (l / 9);
+          const width = .034 + .03 * rng();
+          const lit = THREE.MathUtils.clamp(.25 + (bud.y - node.y) * .92 + .19 * Math.cos(a) + rng() * .39, .04, .96);
+          saplingLeaf(leaves, bud, blade, width, mix([.017, .072, .055], [.356, .539, .056], lit));
+          centre.add(bud).addScaledVector(blade, .5);
+          area += 1.21 * width * blade.length();
+        }
+        centre.multiplyScalar(.1).sub(foot);
+        sprays.push({ centre, area, r: len * .44 + .13, h: .155 + .42 * Math.abs(drop) });
+      }
+    }
+  }
+}
+
 // Extend the existing flares up to the live fork. The crests lean and
 // taper independently, leaving the original grooved stem between them.
 // Heights below the fork follow the first three rings of canopy D.
@@ -1561,6 +1651,7 @@ function vergeButtress(ctx, t, socket, arm) {
     }
     sprays.push({ centre: tip.clone().sub(foot), area, r: size, h: size * .63 });
   }
+  saddleBoughs(ctx, mesh, leaves, foot, sprays);
   const g = mesh.geometry().translate(-t.x, -t.y, -t.z);
   const pos = g.attributes.position;
   const grain = new THREE.BufferAttribute(new Int16Array(pos.count * 2), 2, true);

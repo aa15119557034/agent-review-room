@@ -42,11 +42,29 @@ function impactFoam(island) {
     const kind = island.timeOfDay === 'night' ? 2.5 : side < 0 ? 2.25 : 2.75;
     for (let x = -9; x < 10; x += 2) fans.push(x, side, 1, kind);
     if (island.timeOfDay === 'night') continue;
+    // The higher, inner breaker and its ragged rim share a transverse
+    // coordinate with the lower outgoing fold. Keep the two returns low.
+    // Halve the spacing across this tight inner curl without subdividing
+    // the much flatter spray and the outgoing sheets.
+    for (let x = -7.5; x < 8; x++) fans.push(x, side, .5, 4.5);
     // Return the breaker around each end of the impact. Adjacent grids
     // follow a common semicircle, including the roll of its crest.
     for (const arc of [-2, 0, 2]) fans.push(arc, side, 1, 3.5);
     for (let i = 0; i < 22; ++i) {
       drops.push(side * (7.4 + 1.88 * random()), 3.37 * random() - 1.98, .023 + .042 * random(), random());
+    }
+  }
+  // Compact bursts split off beside the two strongest folds. Add them
+  // after the existing spray so its seeded trajectories remain unchanged.
+  if (island.timeOfDay !== 'night') {
+    for (const side of [-1, 1]) {
+      for (const centre of [-5.1, -3.8, -0.45, 1.8, 3.3, 5.4]) {
+        const phase = random();
+        for (let i = 0; i < 6; ++i) {
+          drops.push(centre + .84 * (random() - .5), side, .024 + .039 * random(),
+            5 + (phase + .13 * random()) % 1);
+        }
+      }
     }
   }
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
@@ -61,6 +79,13 @@ varying vec3 vWorld;
 varying vec2 vSheet;
 varying float vSeed;
 varying float vRoll;
+// Continuous channels use this same lateral scale and downstream bow
+// at the foot of the curtain in River. The outer strands land separately.
+float curtainLanding(float x) {
+  float b = (x + .04) / 2.17;
+  return 1.24 - .057 * b*b + .48 * sin(2.87 * b + .8)
+    + .22 * sin(5.35 * b + 2.1) - 1.06 * smoothstep(2.35, 3.33, b);
+}
 void main(){
   vec2 lane = aJet.xy;
   float r = aJet.z, seed = fract(aJet.w);
@@ -77,7 +102,7 @@ void main(){
     float yaw = 1.19 * sin(phase * 3.0);
     vec2 flight = vec2(sin(yaw), cos(yaw));
     if (aJet.w > 2.0) {
-      float x = aJet.x + u;
+      float x = aJet.x + u * r;
       float side = aJet.y;
       vec2 jets = (vec2(x) - vec2(-4.7, 2.5)) / vec2(2.1, 3.0);
       float force = dot(exp(-jets * jets), vec2(1.0));
@@ -98,7 +123,30 @@ void main(){
       float travel = v - .53 + .31 * rise + .39 * toe;
       lane.y = front + throwZ * travel + .16 * tongue;
       h = -.26 + edge * (rise * (peak + .32 * spume * rise) + .33 * sin(3.14159 * v));
-      if (aJet.w > 3.) {
+      if (aJet.w > 4.) {
+        // The centre of the boil rides up the actual impact line. Broader
+        // shoulders roll across several grids, with short-lived notches
+        // between them. Curl forward over the lower, outgoing sheet.
+        float pulseX = x - .47 * sin(.92 * uTime + .52 * x + side);
+        float swell = sin(1.26 * pulseX - 2.42 * uTime + .41 * side + .31 * eddy);
+        float roll = .51 + .49 * sin(.79 * pulseX + 1.81 * uTime - .6 * side);
+        float gap = smoothstep(.18, 1.06, -swell - .36 * roll + .08 * surge);
+        float width = 1. - smoothstep(6.52, 8., abs(x));
+        float shoulder = 1. - .48 * gap;
+        float pressure = .26 + .53 * force + .46 * roll + .22 * swell;
+        float height = side > 0. ? .96 + .95 * pressure : .48 + .41 * pressure;
+        float split = smoothstep(.19, 1.12, .66 * sin(x * 3.42 - 1.95 * uTime + swell) + .48 * tongue);
+        float lift = height * shoulder + .095 * surge + .074 * tongue - .17 * split;
+        lift += .079 * sin(7.28 * x - 2.85 * uTime + 1.24 * eddy) * rise;
+        float curl = .27 + .21 * roll + .11 * swell;
+        float crestRun = v * (1.83 + .34 * force + .23 * eddy) - .18;
+        float tip = rise * (1. - smoothstep(.43, .80, v));
+        float throwD = crestRun + curl * tip + .12 * tongue * rise;
+        lane.x = x + rise * (.21 * swell + .12 * eddy + .046 * tongue);
+        float contact = curtainLanding(lane.x);
+        lane.y = contact + side * throwD;
+        h = -.18 + width * (rise * lift + .22 * sin(3.14159 * v));
+      } else if (aJet.w > 3.) {
         float a = x * 0.5235988;
         float bank = 1. - smoothstep(2.13, 3., abs(x));
         float billow = .29 * sin(4.78 * x + .91 * eddy + 1.16 * side) + .18 * surge + .20 * tongue;
@@ -114,9 +162,7 @@ void main(){
         h += edge * rise * (.26 + .17 * force + .09 * eddy);
         float highFoam = max(0., h - .74);
         h -= highFoam * (.38 + .08 * rise);
-        float b = (lane.x + .04) / 2.17;
-        float landing = 1.24 - .057 * b*b + .48 * sin(2.87 * b + .8)
-                          + .22 * sin(5.35 * b + 2.1) - 1.06 * smoothstep(2.35, 3.33, b);
+        float landing = curtainLanding(lane.x);
         float rolling = smoothstep(.02, .71, h) * (1. - smoothstep(7.28, 8.8, abs(x)));
         float gap = landing + .32 + .73 * smoothstep(.28, 1.58, h) - lane.y;
         lane.y += rolling * .5 * (gap + sqrt(gap*gap + .056));
@@ -165,12 +211,25 @@ void main(){
       h /= 1. + wash * 1.69 * max(h, 0.);
     }
   } else {
-    float speed = 4.7 + seed * 6.0;
-    float age = fract(uTime * (4.9 / speed) + seed * 19.0);
-    float t = age * speed / 4.9;
-    h = 0.32 + t * (speed - 4.9 * t);
-    lane += vec2(sin(phase * 3.0) * 2.6, 1.35 + cos(phase) * 2.25) * t;
-    r *= 1.0 - smoothstep(0.81, 1.0, age);
+    if (aJet.w > 5.) {
+      float flight = .71 + .14 * sin(4.7 * aJet.x);
+      float burst = fract(.88 * uTime + seed);
+      float age = min(1., burst / (.88 * flight));
+      float t = age * flight;
+      float side = aJet.y;
+      lane.x += t * (1.08 * sin(phase + aJet.x * 6.1) - .17 * side);
+      lane.y = curtainLanding(aJet.x) + side * (.43 + t * (1.39 + .37 * cos(phase)));
+      float start = side > 0. ? 1.17 : .62;
+      h = start * (1. - age) + 4.9 * t * (flight - t);
+      r *= smoothstep(0., .16, age) * (1. - smoothstep(.64, 1., age));
+    } else {
+      float speed = 4.7 + seed * 6.0;
+      float age = fract(uTime * (4.9 / speed) + seed * 19.0);
+      float t = age * speed / 4.9;
+      h = 0.32 + t * (speed - 4.9 * t);
+      lane += vec2(sin(phase * 3.0) * 2.6, 1.35 + cos(phase) * 2.25) * t;
+      r *= 1.0 - smoothstep(0.81, 1.0, age);
+    }
     vSeed = -1.0;
   }
   vec2 offset = vec2(-uFlow.y, uFlow.x) * lane.x + uFlow * lane.y;
@@ -216,7 +275,25 @@ void main(){
       white = max(lipFoam, smoothstep(.365, .541, froth + .044 * rim - .087 * run));
       white = max(white, web * run * smoothstep(.38, .61, cell));
       white *= .74 + .26 * smoothstep(.26, .58, fleck + .07 * cap);
-      if (returning) {
+      if (vSeed > 4.) {
+        // The tumbling top holds together. Break the lower face into
+        // broad blue windows, with finer drops and lace at their edges.
+        vec2 drift = vec2(225. * vSheet.x - 19. * uTime + 27. * lip,
+                          116. * vSheet.y - 54. * uTime);
+        vec3 bloom = ntex(drift + 9. * billow).rgb;
+        float bank = .51 * bloom.r + .33 * bloom.g + .16 * cell;
+        float turn = vSheet.y + .33 * (bloom.b - .5) + .10 * (fleck - .5);
+        float fold = 1. - smoothstep(.081, .26, abs(turn - .445));
+        float body = smoothstep(.31, .51, bank + .068 * fold + .14 * (fleck - .5));
+        float lace = .51 * cell + .28 * fleck + .21 * billow.r;
+        float fringeFoam = smoothstep(.435, .61, .74 * bank + .26 * lace + .19 * web + .14 * (fleck - .5));
+        cover = max(fold * body, fringeFoam);
+        cover = max(cover, smoothstep(.466, .64, lace + .12 * web) * smoothstep(.2, .51, turn));
+        cover *= .53 + .47 * smoothstep(.29, .59, cell + .24 * web);
+        float blue = smoothstep(.48, .75, turn + .34 * (.5 - bank));
+        white = mix(.58 + .42 * body, .23 + .70 * fringeFoam, blue);
+        white *= .91 + .09 * smoothstep(.34, .61, fleck);
+      } else if (returning) {
         // Long foam tongues and short gaps follow the same sideways roll.
         // Expose the water between them instead of shading a solid skirt.
         float film = .54 * cell + .26 * fleck + .20 * billow.g;
