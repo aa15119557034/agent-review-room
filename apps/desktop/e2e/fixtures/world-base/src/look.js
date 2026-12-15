@@ -477,6 +477,7 @@ void main(){`, 'cascade rock toes');
     water.fragmentShader = insert(water.fragmentShader, 'float bedH = terrainH(refr);', `float bedH = terrainH(refr);
   float cascade = (1.0 - smoothstep(55.0, 145.0, distance(P.xz, uFallBase.xy))) * uCascadeLod;
   float surfaceDepth = 0.0;
+  float tintDepth = 0.0;
   // The low camera can see a long way along the gravel line. Resolve the
   // water/ground intersection independently of the close-up foam texture.
   float bankRange = cascade * (1.0 - smoothstep(9.0, 16.0, dist));
@@ -496,17 +497,56 @@ void main(){`, 'cascade rock toes');
     float stone = smoothstep(0.38, 0.63, nz.g * 0.65 + nz.r * 0.35);
     vec3 shelfRock = mix(vec3(0.08, 0.15, 0.155), vec3(0.28, 0.29, 0.19), stone);
     vec3 shallows = mix(vec3(0.092, 0.432, 0.31), vec3(0.031, 0.306, 0.317), smoothstep(1.6, 12.0, depth));
+    tintDepth = surfaceDepth;
     if (nearPool > 0.0) {
-      vec2 stones = mix(P.xz, refr, .27 * smoothstep(.01, .43, surfaceDepth));
-      float gravel = mix(.48, shingle(stones, wbWaterDx, wbWaterDy), .60 - .35 * smoothstep(.04, .38, surfaceDepth));
+      // At the break into the channel a steep triangle meets a flat one.
+      // Diffuse the submerged tint and drifting foam over that crease.
+      // The dry boundary still uses the exact triangles underfoot.
+      if (surfaceDepth < 1.4) {
+        vec2 offset = vec2(.46, .38);
+        vec2 at = mix(P.xz, refr, .14);
+        float floorY = .25 * (terrainH(at + offset) + terrainH(at - offset)
+          + terrainH(at + vec2(offset.y, -offset.x)) + terrainH(at - vec2(offset.y, -offset.x)));
+        float band = smoothstep(.006, .046, surfaceDepth) * (1. - smoothstep(.64, 1.4, surfaceDepth));
+        tintDepth = mix(tintDepth, max(0., P.y - floorY), .91 * nearPool * band);
+      }
+      vec2 stones = mix(P.xz, refr, .27 * smoothstep(.01, .43, tintDepth));
+      float gravel = mix(.48, shingle(stones, wbWaterDx, wbWaterDy), .60 - .35 * smoothstep(.04, .38, tintDepth));
       vec3 wet = mix(vec3(.050,.070,.081), vec3(.206,.188,.143), smoothstep(.29, .72, gravel));
       shelfRock = mix(shelfRock, wet, nearPool);
-      shelf = mix(shelf, smoothstep(.02, .59, surfaceDepth) * (.76 + .23 * gravel), nearPool);
+      shelf = mix(shelf, smoothstep(.02, .59, tintDepth) * (.76 + .23 * gravel), nearPool);
     }
     vec3 shelfCol = mix(shelfRock, shallows, shelf);
     shelfCol *= 0.74 + 0.32 * stone + caust * 0.24;
     vec3 channelCol = mix(vec3(0.012, 0.082, 0.201), vec3(0.037, 0.204, 0.30), smoothstep(0.426, 0.56, basinCloud));
-    body = mix(body, mix(shelfCol, channelCol, channel) * cascadeLight, cascade);
+    body = mix(body, mix(shelfCol, channelCol, channel) * cascadeLight, cascade);${night ? '' : `
+    // The basin falls to 40 m just beyond the shelves. Read
+    // the slope in world space and let the water bend its visible edge.
+    float poolRange = distance(P.xz, uFallBase.xy);
+    float poolWeight = smoothstep(4.5, 10., poolRange) * (1. - smoothstep(32., 51., poolRange));
+    poolWeight *= smoothstep(.12, .94, tintDepth) * ${afternoon ? '.94' : '.52'};
+    if (poolWeight > 0.) {
+      vec2 floorXZ = mix(P.xz, refr, .58);
+      vec3 slope = terrainN(floorXZ, 0.);
+      float face = smoothstep(.49, .96, dot(slope, uSunDir)) * sunVis;
+      float skyAccess = smoothstep(.26, .39, light.g);
+      vec2 jointScale = vec2(8., 13.) / 256.;
+      vec2 joint = textureGrad(uNoiseTex, floorXZ * jointScale, wbWaterDx * jointScale, wbWaterDy * jointScale).rg;
+      float bedDepth = mix(tintDepth, depth, .58);
+      float shoal = bedDepth + (basinCloud - .5) * 21. + (joint.y - .5) * 3.;
+      float trench = smoothstep(22., 32., shoal);
+      float reef = smoothstep(.52, .63, .55 * joint.x + .45 * nz.g + .11 * (.58 - slope.y));
+      vec3 mint = mix(vec3(.042,.365,.46), vec3(.133,.65,.55), .29 + .71 * face);
+      mint *= .88 + .14 * stone + .12 * caust;
+      // A little ochre from the lit wall remains visible on the shallow
+      // ledges. Recessed outcrops stay cool even in the sun.
+      float rockLight = face * (1. - smoothstep(1., 11., bedDepth));
+      mint = mix(mint, vec3(.32,.53,.34), .67 * rockLight);
+      mint = mix(mint, vec3(.021,.154,.221), reef * (.76 - .28 * skyAccess));
+      vec3 blue = mix(vec3(.022,.087,.239), vec3(.062,.262,.455), smoothstep(.36, .61, basinCloud));
+      vec3 pool = mix(mint, blue, trench) * (.88 + .14 * skyAccess);
+      body = mix(body, pool * cascadeLight, poolWeight * cascade);
+    }`}
   }`, 'cascade shelves and channel');
     water.fragmentShader = insert(water.fragmentShader,
       'float foam = max(cap, wbShoreFoam);', `float foam = max(cap, wbShoreFoam);
@@ -521,7 +561,7 @@ void main(){`, 'cascade rock toes');
     float ledgeFoam = max(rockEdge * (0.07 + 0.70 * brokenEdge), waterline * (0.19 + 0.72 * brokenEdge));
     if (nearPool > 0.0) {
       vec2 ripple = ntex(P.xz * 193.0 + N.xz * 4.9 + uTime * vec2(-8.0, 3.0)).bg;
-      float edge = 1.0 - smoothstep(.017, .048, abs(surfaceDepth - .027) + (ripple.x - .5) * .047);
+      float edge = 1.0 - smoothstep(.017, .048, abs(tintDepth - .027) + (ripple.x - .5) * .047);
       ledgeFoam = mix(ledgeFoam, max(.23 * ledgeFoam, edge * smoothstep(.28, .55, ripple.y)), nearPool);
     }
     vec2 local = P.xz - uFallBase.xy;
@@ -547,6 +587,9 @@ void main(){`, 'cascade rock toes');
     ledgeFoam *= 1.0 - smoothstep(0.85, 3.0, wbWaterFootprint);
     foam = max(cap, mix(wbShoreFoam, ledgeFoam, cascade));
     float flecks = smoothstep(0.72, 0.86, fz2.b) * smoothstep(0.52, 0.73, fz1.a);
+    // Keep isolated glints on the shoals and inside the turbulent outflow.
+    float quiet = smoothstep(8., 23., surfaceDepth) * smoothstep(8., 20., length(local));
+    flecks *= 1. - .85 * quiet;
     col += (uSunColor * sunVis * 0.14 + uAmbSky * 0.53) * flecks * cascade * (1.0 - smoothstep(0.25, 0.95, wbWaterFootprint));
   }`, 'cascade rock-foot foam');
     water.fragmentShader = insert(water.fragmentShader,
@@ -603,11 +646,11 @@ void main(){`, 'cascade rock toes');
     col = mix(col, vec3(0.028, 0.232, 0.30) * (uSunColor * 0.18 + uAmbSky * 0.61) * ${night ? '3.2' : '1.0'}, washMask * 0.87 * uCascadeLod * (1.0 - nearPool * (1.0 - .47 * smoothstep(.12, .9, surfaceDepth))));`, 'cascade impact lace');
     water.fragmentShader = insert(water.fragmentShader, 'col = mix(col, foamCol, foam);',
       `foamCol *= mix(1.0, ${afternoon ? '0.72' : night ? '3.8' : '1.0'}, cascade);
-  if (bankRange > 0.0 && surfaceDepth < .23) {
+  if (bankRange > 0.0 && min(surfaceDepth, tintDepth) < .23) {
     vec2 drift = ntex(P.xz * vec2(104., 139.) + uTime * vec2(-3., 4.)).gb;
-    float fillet = surfaceDepth + (drift.y - .5) * .029;
-    float shore = smoothstep(.001, .062, fillet);
-    float seam = 1.0 - smoothstep(.012, .051, abs(fillet - .047));
+    float shift = (drift.y - .5) * .029;
+    float shore = smoothstep(.001, .062, surfaceDepth + shift);
+    float seam = 1.0 - smoothstep(.012, .051, abs(tintDepth + shift - .047));
     float roll = seam * smoothstep(.34, .59, drift.x + .21 * (drift.y - .5));
     float sheet = smoothstep(.025, .20, surfaceDepth);
     foam = mix(foam, max(.74 * roll, foam * (.41 + .59 * sheet)), bankRange);

@@ -840,6 +840,22 @@ function sideCover(ctx, trees, grid, params, seed, patches, shadeVolumes, banks)
       shadeVolumes.push({ x, y, z, r: radius * sx, h });
     }
   }
+  // At the west saddle a lone broadleaf stands between the two hand-built
+  // stands. Its lowest live fork is above five metres. Grow one short arm
+  // from the lower socket into the trees on the south bank, clear of the trail.
+  const verge = trees.find(t => t.kind === 'broadleafD' && !t.street
+    && Math.abs(t.x + 342.54) < .3 && Math.abs(t.z + 507.75) < .3);
+  if (verge) {
+    const [u, v, w] = lowerJoints[verge.kind];
+    const socket = vec(.91 * u, v, .91 * w).multiply(vec(verge.sx, verge.sy, verge.sx))
+      .applyAxisAngle(vec(0, 1, 0), verge.yaw).add(verge);
+    const arm = new THREE.Matrix4().makeRotationY(-2.19)
+      .multiply(new THREE.Matrix4().makeRotationZ(.29))
+      .scale(vec(1.06, .89, 1.06)).setPosition(socket);
+    const side = [];
+    add(side, arm, lateral, 1.06, 1.08);
+    patches.push({ x: verge.x, z: verge.z, side, y: verge.y, buttress: vergeButtress(ctx, verge, socket, arm) });
+  }
   // Four protected groups per 24 m cell, each culled as one unit. This also
   // leaves an open side even where several close trees share the same cell.
   const planted = new Map();
@@ -1291,6 +1307,61 @@ function westMaterial(gradientMap, aerial, transmission, name) {
   return material;
 }
 
+// Extend the existing flares up to the live fork. The crests lean and
+// taper independently, leaving the original grooved stem between them.
+// Heights below the fork follow the first three rings of canopy D.
+function vergeButtress(ctx, t, socket, arm) {
+  const mesh = surface(), foot = vec(t.x, t.y, t.z);
+  const transform = (x, y, z) => vec(t.sx * x, t.sy * y, t.sx * z)
+    .applyAxisAngle(vec(0, 1, 0), t.yaw).add(foot);
+  const knee = transform(-.03, .5, .05), shoulder = transform(-.2, 1.65, .11);
+  const high = transform(-.22, 3.1, -.2);
+  const roots = [[1.73, 1.35, .88], [2.48, 2.02, 1.04], [3.17, 1.58, .87],
+    [3.79, 2.49, .99], [4.68, 1.27, .81], [5.92, 1.86, .94]];
+  const bark = [.161, .087, .054], moss = [.077, .123, .048];
+  for (const [angle, height, reach] of roots) {
+    const toe = foot.clone().addScaledVector(ring(angle - .19), reach);
+    const buried = ctx.groundY(toe.x, toe.z) - t.y - .22;
+    let previous;
+    for (let j = 0; j <= 17; ++j) {
+      const a = j / 17, y = buried + (t.sy * height - buried) * a;
+      const h = y / t.sy;
+      const base = h < .5 ? foot.clone().lerp(knee, h * 2) : h < 1.65
+        ? knee.clone().lerp(shoulder, (h - .5) / 1.15) : shoulder.clone().lerp(high, (h - 1.65) / 1.45);
+      const r = t.sx * (h < .5 ? .342 - h * .214 : .235 - .037 * Math.min(h - .5, 1.15) - .018 * Math.max(0, h - 1.65));
+      const flare = Math.max(0, 1 - y / .98) ** 2;
+      const axis = angle + .18 * Math.sin(4 * h + angle) - .19 * flare;
+      const rise = (.14 + .06 * Math.cos(h * 6 + angle)) * (1 - a) + .34 * reach * flare;
+      const row = [];
+      for (const [u, rib, tone] of [[-1, -.9, .74], [-.51, .52, .92], [-.23, .67, 1.24],
+        [-.09, .39, .46], [.06, .83, 1.44], [.33, 1, 1.1], [.72, .44, .95], [1, -.9, .7]]) {
+        const width = .36 - .18 * a + .067 * Math.cos(4.3 * h + angle);
+        const dir = ring(axis + u * width);
+        const depth = r + rib * rise - .083 * (a ** 7 + Math.abs(u) ** 4);
+        const p = base.clone().addScaledVector(dir, depth);
+        const green = y < .8 + .32 * Math.sin(4 * angle) && Math.sin(7 * angle + 11 * h + u * 2) > -.18;
+        const light = tone * (.86 + .15 * Math.cos(angle + 5.8 * h + u)) * (1 - .4 * flare);
+        row.push([p, (green ? moss : bark).map(c => c * light)]);
+      }
+      if (previous) for (let i = 1; i < row.length; ++i) {
+        mesh.triangle(previous[i - 1], row[i - 1], previous[i]);
+        mesh.triangle(row[i - 1], row[i], previous[i]);
+      }
+      previous = row;
+    }
+  }
+  // The limb is narrower than the old trunk. Carry a curved heel from
+  // below the socket up its underside to the first elbow of the fork.
+  const throat = vec(.38, .27, .05).applyMatrix4(arm);
+  const bend = vec(.87, .43, -.14).applyMatrix4(arm);
+  const start = knee.clone().lerp(socket, .58);
+  saplingShoot(mesh, [start, start.clone().lerp(socket, .55).add(vec(-.12, 0, .14)),
+    socket.clone().lerp(throat, .44).add(vec(-.086, -.12, 0)), throat, bend],
+  [.152, .183, .152, .09, 0], 12);
+  return mesh.geometry().translate(-t.x, -t.y, -t.z);
+}
+
+
 // West plateau. The gap between the two stands follows the existing
 // walkable saddle. Keep the branch geometry continuous through the clearing.
 function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
@@ -1316,6 +1387,14 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
   leaf.side = THREE.DoubleSide;
   const obstacles = [], matrix = new THREE.Matrix4();
   let triangles = 0, drawCalls = 0;
+  const verge = patches.find(p => p.buttress);
+  if (verge) {
+    const geometry = verge.buttress;
+    const items = [{ x: verge.x, y: verge.y, z: verge.z }];
+    root.add(makeBatch({ name: 'vegetation-west-buttress', model: { geometry }, material: wood, items }));
+    triangles += geometry.attributes.position.count / 3;
+    drawCalls++;
+  }
   for (const seed of [63, 1]) {
     const model = groveTree(seed);
     const variant = trees.filter((_, i) => i % 2 === (seed === 63 ? 0 : 1));

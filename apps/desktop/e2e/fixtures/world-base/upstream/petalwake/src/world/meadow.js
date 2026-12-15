@@ -240,10 +240,13 @@ void main(){
   #ifdef PAINTED_SWARD
   // Broad sweeps of taller grass, interleaved with cropped patches.
   float crest = smoothstep(.34, .65, sweep.b);
-  hgt *= mix(.62, 1.86, crest) * (1.0 - .35 * swardMeadow(xz));
+  // The shortest clumps in this clearing cross a dark band of canopy
+  // shade. Give their side leaves enough height and area to catch skylight.
+  float hollow = westGlade(xz) * (1. - crest);
+  hgt *= (mix(.62, 1.86, crest) + hollow * (.40 + .45 * sweep.a)) * (1.0 - .35 * swardMeadow(xz));
   float tread = westTread(xz);
   hgt *= mix(1.0, .086 + .11 * rnd.w, smoothstep(.1, .75, tread));
-  wid *= smoothstep(0.12, 0.75, cover) * clamp(hgt / uBlade.y, 0.38, 1.0);
+  wid *= smoothstep(0.12, 0.75, cover) * clamp(hgt / uBlade.y, .38 + .34 * hollow, 1.0);
   root.y -= 0.012;
   #endif
 
@@ -311,6 +314,8 @@ void main(){
   float bladeLight = smoothstep(-.16, .39, dot(ldir, uSunDir.xz));
   tint *= mix(vec3(.90, .95, 1.01), vec3(1.12, 1.08, .96), bladeLight * t);
   tint *= 1. - sprout * (.17 - .17 * t);
+  tint *= 1. + hollow * vec3(.34, .34, .24) * (.62 + .38 * t);
+  tint += vec3(.012, .022, .009) * uBladeExposure * hollow * t * (.65 + .55 * sweep.r);
   #else
   vec3 tint = mix(meadowTint(xz, wet), vec3(0.135, 0.170, 0.060), smoothstep(0.25, 0.8, light.a) * 0.62);
   #endif

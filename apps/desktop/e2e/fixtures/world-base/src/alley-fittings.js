@@ -77,6 +77,58 @@ const plain = { rect: [...white, ...white], white };
 const rib = region(16, 372, 190, 116);
 const enamel = '#e6ede2', deep = '#375158', aqua = '#7da19a', bronze = '#c79858', seal = '#34343d';
 
+// Fold the perimeter back into the original steel leaf. Each contour carries
+// its own enamel colour, from the contact groove to the rolled lip and dish.
+function pressedPanel(height) {
+  return rawOf('alley-press-' + height, () => {
+    const positions = [], colours = [], indices = [];
+    const cornerSteps = 6, count = 4 * (cornerSteps + 1);
+    for (const [inset, depth, tint] of [
+      [0, -.001, '#b5b4a8'], [.006, .003, '#768385'], [.012, .004, '#9fa99f'],
+      [.021, .012, '#e1dfc9'], [.027, .013, '#eae8d7'], [.034, .012, '#b6b9a9'],
+      [.046, .005, '#969f99'], [.051, .005, '#adb6ae'], [.062, .005, '#dad7c8'],
+    ]) {
+      const first = positions.length / 3, r = .078 - inset;
+      for (let corner = 0; corner < 4; corner++) {
+        const cx = (corner === 0 || corner === 3 ? 1 : -1) * (.374 - .078);
+        const cy = (corner < 2 ? 1 : -1) * (height / 2 - .078);
+        for (let k = 0; k <= cornerSteps; k++) {
+          const a = (corner + k / cornerSteps) * Math.PI / 2;
+          const y = cy + r * Math.sin(a);
+          positions.push(cx + r * Math.cos(a), y, depth);
+          const c = new THREE.Color(tint).multiplyScalar(.91 + .16 * y / height);
+          colours.push(c.r, c.g, c.b);
+        }
+      }
+      if (first) for (let j = 0; j < count; j++) {
+        const a = first + j, b = first + (j + 1) % count;
+        indices.push(a - count, b - count, b, a - count, b, a);
+      }
+    }
+    const face = positions.length / 3 - count;
+    // Stop the corner fans at their centres. Carrying a narrow triangle
+    // across the dish catches a diagonal glint in the otherwise flat enamel.
+    const centre = face + count, span = cornerSteps + 1;
+    for (let corner = 0; corner < 4; ++corner) {
+      const a = centre + corner, b = centre + (corner + 1) % 4;
+      const j = face + corner * span, next = face + (corner + 1) % 4 * span;
+      const y = (corner < 2 ? 1 : -1) * (height / 2 - .078);
+      positions.push((corner === 0 || corner === 3 ? 1 : -1) * (.374 - .078), y, .005);
+      const c = new THREE.Color('#dad7c8').multiplyScalar(.91 + .16 * y / height);
+      colours.push(c.r, c.g, c.b);
+      for (let k = j; k < j + cornerSteps; ++k) indices.push(a, k, k + 1);
+      indices.push(a, j + cornerSteps, next, a, next, b);
+    }
+    indices.push(centre, centre + 1, centre + 2, centre, centre + 2, centre + 3);
+    const panel = new THREE.BufferGeometry();
+    panel.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    panel.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+    panel.setIndex(indices);
+    panel.computeVertexNormals();
+    return panel;
+  });
+}
+
 export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
   // Mirror the 4F apartment rear frame. Door faces lie at -175 mm, with the
   // existing handles, spyholes and letter slots printed on the steel atlas.
@@ -90,6 +142,23 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
   }
   const alongX = { rz: Math.PI / 2 }, alongZ = { rx: Math.PI / 2 };
   const escutcheon = rawOf('alley-lock', () => new RoundedBoxGeometry(.181, .28, .029, 2, .013));
+  const handle = rawOf('alley-lever', () => {
+    const path = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(.314, 0, -.123), new THREE.Vector3(.314, 0, -.095),
+      new THREE.Vector3(.295, 0, -.073), new THREE.Vector3(.245, -.002, -.066),
+      new THREE.Vector3(.171, -.008, -.071), new THREE.Vector3(.153, -.008, -.089),
+    ]);
+    const tube = new THREE.TubeGeometry(path, 18, .016, 12);
+    const n = tube.attributes.normal, colours = [];
+    for (let j = 0; j < n.count; j++) {
+      const c = new THREE.Color('#926338').lerp(new THREE.Color('#ffda8d'), .5 + .5 * n.getY(j));
+      colours.push(c.r, c.g, c.b);
+    }
+    tube.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+    return tube;
+  });
+  const handleEnd = rawOf('alley-grip-end', () => new THREE.SphereGeometry(.016, 12, 8));
+  const flap = rawOf('alley-mail-flap', () => new RoundedBoxGeometry(.355, .046, .012, 2, .005));
   for (const [i, x] of [-4, 0, 4].entries()) {
     const f = rear.sub(x, .16, 0);
     for (const side of [-1, 1]) {
@@ -110,6 +179,9 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
 
     // Worn brass lock plate and lever, set into the original recessed leaf.
     // The steel sheet has two pressed seams and a recessed rubber seal.
+    for (const [y, h] of [[.452, .468], [1.142, .704], [1.776, .34]]) {
+      f.raw(material, '#ffffff', pressedPanel(h), 0, y, -.175, { uvx });
+    }
     for (const y of [.734, 1.544]) {
       box(f, '#8b908a', .734, .017, .009, 0, y, -.172);
       box(f, '#f3efe2', .734, .007, .011, 0, y + .012, -.171);
@@ -119,16 +191,30 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
       tube(f, '#dfdfd4', .006, 1.92, .41 * side, 1.04, -.165);
     }
     f.raw(material, '#586764', escutcheon, .32, 1.027, -.162, { uvx });
-    for (const y of [.921, 1.135]) tube(f, enamel, .007, .01, .383, y, -.146, alongZ);
+    for (const y of [.921, 1.135]) for (const x of [.257, .383]) {
+      tube(f, '#a3afa9', .007, .01, x, y, -.146, alongZ);
+      box(f, seal, .009, .002, .003, x, y, -.141);
+    }
     tube(f, bronze, .031, .022, .314, 1.1, -.142, alongZ);
-    tube(f, seal, .016, .023, .314, 1.1, -.137, alongZ);
-    tube(f, bronze, .026, .068, .314, 1.015, -.119, alongZ);
-    tube(f, bronze, .018, .18, .239, 1.015, -.085, alongX);
+    tube(f, seal, .022, .018, .314, 1.1, -.137, alongZ);
+    tube(f, '#ecce8c', .017, .012, .314, 1.1, -.13, alongZ);
+    box(f, seal, .005, .021, .004, .314, 1.1, -.124);
+    tube(f, '#956538', .035, .018, .314, 1.015, -.144, alongZ);
+    tube(f, bronze, .026, .048, .314, 1.015, -.124, alongZ);
+    f.raw(material, '#ffffff', handle, 0, 1.015, 0, { uvx });
+    f.raw(material, bronze, handleEnd, .153, 1.007, -.089, { uvx });
     tube(f, bronze, .034, .024, 0, 1.444, -.164, alongZ);
+    tube(f, '#ffe2aa', .025, .008, 0, 1.444, -.152, alongZ);
     tube(f, seal, .017, .01, 0, 1.444, -.15, alongZ);
+    tube(f, '#9abebd', .005, .005, -.006, 1.45, -.144, alongZ);
     box(f, deep, .426, .098, .03, 0, .564, -.161, rib);
-    box(f, seal, .36, .02, .008, 0, .557, -.144);
+    box(f, seal, .369, .059, .008, 0, .557, -.144);
+    f.raw(material, '#c0cabe', flap, 0, .569, -.134, { rx: -.23, uvx });
     tube(f, bronze, .012, .40, 0, .601, -.14, alongX);
+    for (const side of [-1, 1]) {
+      tube(f, '#94623d', .014, .043, side * .158, .601, -.14, alongX);
+      tube(f, enamel, .006, .012, side * .196, .554, -.145, alongZ);
+    }
     box(f, deep, .93, .115, .025, 0, .11, -.164, rib);
     for (const y of [.24, 1.04, 1.86]) tube(f, '#8f9484', .016, .112, -.44, y, -.14);
   }

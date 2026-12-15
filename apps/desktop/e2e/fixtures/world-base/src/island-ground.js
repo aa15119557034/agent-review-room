@@ -47,10 +47,13 @@ vec3 swardDetail(vec2 xz, float pixel) {
 export const SWARD_DAPPLE = /* glsl */`
 // The bend crosses the open shoulder, then fades out before the exposed
 // rim. Soil and individual blade roots use the same world-space footprint.
+float westOffset(vec2 d) {
+  return d.y - .38 * sin(.46 * d.x) + .26 * cos(.74 * d.x);
+}
 float westTread(vec2 xz) {
   vec2 d = xz + vec2(335.0, 510.0);
   if (abs(d.x) > 23.0 || abs(d.y) > 2.4) return 0.0;
-  float track = d.y - .38 * sin(.46 * d.x) + .26 * cos(.74 * d.x);
+  float track = westOffset(d);
   float width = .29 + .47 * vnoise(xz * vec2(.4, 1.6));
   float scuff = vnoise(xz * vec2(1.9, 4.0));
   float edge = abs(track) + .31 * (scuff - .52);
@@ -637,6 +640,15 @@ export function patchPetals(vertexShader, p, shortOpenStems = false) {
 ${SWARD_SHADOW}
 ${SWARD_DAPPLE}
 void main(){`, 'flower bed dapple');
+    const seed = 'vec2 xz = placeInstance(rnd);';
+    shader = insert(shader, seed, `${seed}
+  // Place wildflowers on the verge before sampling the terrain and ranking
+  // candidates. Planted beds use their own root positions above this branch.
+  float worn = westTread(xz);
+  if (worn > 0.) {
+    float side = sign(westOffset(xz + vec2(335., 510.)));
+    xz.y += side * (.54 + .48 * rnd.y) * smoothstep(.08, .63, worn);
+  }`, 'wildflower verge');
     const shadow = 'light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));';
     shader = insert(shader, shadow, `${shadow}
   light.r = max(light.r, 0.38 * swardCrest(xz));
