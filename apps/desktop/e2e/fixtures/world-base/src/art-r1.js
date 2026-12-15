@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeKeiVan } from '../upstream/sakuragaoka/src/world/vehicles/cars.js';
-import { createStock } from './art-stock.js';
+import { createPackDisplay, createStock } from './art-stock.js';
 
 /** Art round 1 (#252 fixed shots A and B): ground-floor density on the main street and the
  *  W1 entrance display. Station-local metres, built before the district is trimmed and batched.
@@ -203,24 +203,24 @@ export function addArtR1Station({ ctx }) {
   // colour zones at three depths (island, end cap, gondola rows) that read through the glass.
   {
     const S = C.space('W1'), k = S.k, FY = 0.30, GH = 1.42, Z1 = -4.6;
-    const stock = createStock(ctx, 'w1-zones');
+    const stock = createPackDisplay(ctx);
     const zones = [
-      { cx: -2.65, label: 'お菓子', sub: 'SNACK', bg: '#f08a24', fg: '#ffffff', goods: ['#f2b53b', '#e36b5d', '#ffd24a', '#f08a4b', '#ffffff'] },
-      { cx: -0.2, label: 'パン・カップ麺', sub: 'BAKERY', bg: '#f2c230', fg: '#5a3a12', goods: ['#f4e2b8', '#d98a2b', '#e36b5d', '#f2c230', '#ffffff'] },
-      { cx: 2.3, label: 'ドリンク', sub: 'DRINK', bg: '#2f78c4', fg: '#ffffff', goods: ['#94d8f6', '#ffcf83', '#fffdf3', '#91d7a5', '#b8e6e4'] },
+      { cx: -2.65, label: 'お菓子', sub: 'SNACK', heading: 'SNACKS', bg: '#f08a24', fg: '#ffffff', goods: ['#f2b53b', '#e36b5d', '#ffd24a', '#f08a4b', '#ffffff'] },
+      { cx: -0.2, label: '麺・軽食', sub: 'BAKERY', heading: 'QUICK MEALS', bg: '#f2c230', fg: '#5a3a12', goods: ['#f4e2b8', '#d98a2b', '#e36b5d', '#f2c230', '#ffffff'] },
+      { cx: 2.3, label: '飲料・日用品', sub: 'DRINK', heading: 'DRINKS & DAILY GOODS', bg: '#2f78c4', fg: '#ffffff', goods: ['#94d8f6', '#ffcf83', '#fffdf3', '#91d7a5', '#b8e6e4'] },
     ];
     for (const z of zones) {
       const panel = M.t(z.bg, { paint: 0.02 });
-      // back panel just in front of the pink one (pink sits at z1 + 0.012..0.022)
-      k.box(0.84, GH - 0.13, 0.008, panel, [z.cx, FY + 0.13 + (GH - 0.13) / 2, Z1 + 0.027]);
-      // shelf lips in the category colour
-      for (const y of [0.52, 0.9]) k.box(0.87, 0.046, 0.016, panel, [z.cx, FY + y - 0.014, Z1 + 0.34 + 0.002]);
-      // lit header over the pink POP
+      // Back the sign on the gondola cap. The model's end board faces +Z
+      // at -4.459 m. Embed both rails 3 mm in it, below the printed card.
+      k.box(.928, .348, .022, panel, [z.cx, FY + GH + .20, Z1 + .033]);
+      for (const y of [.806, 1.137]) k.box(.746, .036, .014, panel, [z.cx, y, -4.455]);
+      // Lit header above the end card.
       k.box(0.94, 0.34, 0.012, flat(256, 92, (g, w, h) => {
         g.fillStyle = z.bg; g.fillRect(0, 0, w, h);
         g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(0, h - 10, w, 4);
         text(g, z.label, w / 2, h * 0.4, 46, z.fg, w - 20);
-        text(g, z.sub, w / 2, h * 0.8, 18, z.fg, w - 40, 700);
+        text(g, z.heading, w / 2, h * 0.8, 18, z.fg, w - 26, 700);
       }, 'art-r3-w1-zone-' + z.sub, 0.95), [z.cx, FY + GH + 0.2, Z1 + 0.05]);
       // low island of goods in the aisle, three tiers stepping back toward the end cap
       const iz = Z1 + 0.62;
@@ -264,7 +264,12 @@ export function addArtR1Station({ ctx }) {
         for (const x of slots) {
           const c = z.goods[Math.floor(r() * z.goods.length)];
           if (tall) stock.bottle(z.cx + x, FY + y, center, .07, .2, c, (c === z.goods[0] || c === z.goods[3] ? Math.PI : 0) + (r() - .5) * .42);
-          else stock.box(z.cx + x, FY + y, center, .11, .12, .09, c, (r() - .5) * .12);
+          else {
+            // Leave some unprinted paper under the flavour tint.
+            const paper = new THREE.Color(c).lerp(new THREE.Color('#fff5e7'), .39);
+            const face = z.sub === 'SNACK' ? Math.PI : 0;
+            stock.box(z.cx + x, FY + y, center, .11, .12, .09, paper, face + (r() - .5) * .12);
+          }
         }
       }
       S.box(z.cx, iz, 0.8, 0.44, -0.05, FY + 0.6);

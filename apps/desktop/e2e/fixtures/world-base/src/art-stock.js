@@ -95,7 +95,108 @@ function bottleInk(ctx) {
   return ctx.mat.toon('#ffffff', { map, paint: 0, name: 'art-citrus-wrap' });
 }
 
-export function createStock(ctx, name, mat = ctx.mat.toon('#ffffff', { vertexColors: true, paint: 0.02, name: 'art-stock' })) {
+// The W1 end displays share a stand-up pouch. Its two illustrated faces
+// turn toward the aisle in different sections. The sealed edge is folded
+// above a tapered shoulder, with a recessed gusset at either side.
+function pouchGeometry() {
+  const half = [[-.89, 0], [-1, .51], [-.96, .79], [-.78, .957], [-.44, .99],
+    [0, 1], [.44, .99], [.78, .957], [.96, .79], [1, .51]];
+  const ring = [...half, ...half.map(([x, z]) => [-x, -z]), half[0]];
+  const profile = [ // height, half width, half depth, fold offset, shade
+    [0, .418, .395, 0, .62], [.036, .466, .446, 0, .81],
+    [.115, .483, .485, 0, .98], [.36, .495, .5, 0, 1],
+    [.65, .49, .47, 0, 1], [.746, .481, .397, -.004, 1],
+    [.848, .473, .192, -.027, .97], [.901, .485, .042, -.046, .86],
+    [.923, .495, .036, -.042, 1], [.968, .496, .035, -.017, 1],
+    [1, .495, .031, .007, .94],
+  ];
+  const points = [], uv = [], colours = [], indices = [], stride = ring.length;
+  for (const [y, w, d, offset, shade] of profile) {
+    for (let i = 0; i < stride; i++) {
+      const [x, z] = ring[i], k = points.length / 3;
+      // The side tuck unfolds as the two sheets meet at the upper seal.
+      const edge = z === 0 ? Math.sign(x) * (1 - .22 * d) : x;
+      points.push(edge * w, y, z * d + offset);
+      uv.push(i / (stride - 1), y);
+      const light = shade * (z === 0 ? .68 : .91 + .09 * Math.abs(z));
+      colours.push(light, light, light);
+      if (y && i) indices.push(k - stride - 1, k - stride, k, k - stride - 1, k, k - 1);
+    }
+  }
+  // Keep the side seam smooth, but use flat normals on the foot and seal.
+  const geo = new THREE.BufferGeometry(), sides = points.length / 3;
+  for (const y of [0, 1]) {
+    const start = points.length / 3, from = y ? sides - stride : 0;
+    points.push(0, y, profile[y ? profile.length - 1 : 0][3]);
+    for (let i = 0; i < stride; i++) {
+      const p = (from + i) * 3;
+      points.push(points[p], y, points[p + 2]);
+      if (i) indices.push(start, start + i + 1 - y, start + i + y);
+    }
+    for (let i = 0; i <= stride; i++) {
+      uv.push(.25, y ? .99 : .01);
+      colours.push(.85, .85, .85);
+    }
+  }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const n = geo.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let i = 0; i < sides; i += stride) {
+    const j = i + stride - 1;
+    a.fromBufferAttribute(n, i).add(b.fromBufferAttribute(n, j)).normalize();
+    n.setXYZ(i, a.x, a.y, a.z); n.setXYZ(j, a.x, a.y, a.z);
+  }
+  return geo;
+}
+
+export function createPackDisplay(ctx) {
+  const map = ctx.tex.draw(768, 256, g => {
+    const band = (y, h, colour) => { g.fillStyle = colour; g.fillRect(0, y, 768, h); };
+    const oval = (x, y, w, h, colour, tilt = 0) => {
+      g.fillStyle = colour; g.beginPath(); g.ellipse(x, y, w, h, tilt, 0, 2 * Math.PI); g.fill();
+    };
+    const ink = '#4b2b37', cream = '#fffbed', crust = '#d77938';
+    band(0, 256, '#fffef9');
+    band(0, 22, '#c35c3a'); band(3, 5, '#ffefc0'); band(19, 4, ink);
+    band(32, 4, '#e88747'); band(62, 5, '#efae55');
+    band(76, 122, '#8e403a'); band(206, 5, '#f3b656'); band(227, 29, '#b55239');
+    g.fillStyle = '#ffdab0';
+    for (let x = 0; x < 768; x += 9) g.fillRect(x, 10, 4, 7);
+    for (const cx of [192, 576]) {
+      for (const side of [-1, 1]) {
+        oval(cx + side * 113, 117, 12, 7, cream, side * .6);
+        oval(cx + side * 123, 138, 10, 6, cream, -side * .32);
+        oval(cx + side * 110, 157, 8, 5, cream, -side * .9);
+      }
+      oval(cx, 137, 97, 77, ink);
+      oval(cx, 135, 93, 73, cream);
+    }
+    // A two-lobed milk loaf with a warm crust and a pat of butter.
+    g.save(); g.translate(192, 137); g.rotate(-.12);
+    for (const [scale, colour] of [[1, ink], [.90, crust], [.76, '#fff1ae']]) {
+      g.save(); g.scale(scale, scale); g.fillStyle = colour; g.beginPath();
+      g.moveTo(-57, 54); g.lineTo(-57, -5);
+      g.bezierCurveTo(-99, -45, -36, -78, 0, -48);
+      g.bezierCurveTo(36, -78, 99, -45, 57, -5);
+      g.lineTo(57, 54); g.closePath(); g.fill(); g.restore();
+    }
+    g.rotate(.35); g.fillStyle = '#cb7129'; g.fillRect(-19, -8, 41, 32);
+    g.fillStyle = '#ffbd35'; g.fillRect(-20, -13, 41, 30); g.restore();
+    // The reverse carries a chocolate-chip biscuit.
+    oval(576, 136, 73, 60, ink);
+    oval(576, 133, 66, 54, crust);
+    oval(576, 129, 61, 49, '#ffce73');
+    for (const [x, y, r] of [[-29, -19, 12], [12, -32, 9], [35, -2, 13],
+      [-6, 2, 11], [-39, 13, 8], [7, 29, 10]]) oval(576 + x, 131 + y, r, .87 * r, ink);
+  }, { key: 'w1-pouch-wrap', anisotropy: 4 });
+  const paper = ctx.mat.toon('#ffffff', { map, paint: 0, vertexColors: true, name: 'w1-pouch-wrap' });
+  return createStock(ctx, 'w1-zones', paper, pouchGeometry());
+}
+
+export function createStock(ctx, name, mat = ctx.mat.toon('#ffffff', { vertexColors: true, paint: 0.02, name: 'art-stock' }), carton = boxGeo()) {
   const boxes = [], bottles = [], q = new THREE.Quaternion(), e = new THREE.Euler();
   const matrix = (x, y, z, sx, sy, sz, ry) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(0, ry || 0, 0)), new THREE.Vector3(sx, sy, sz));
   return {
@@ -104,10 +205,10 @@ export function createStock(ctx, name, mat = ctx.mat.toon('#ffffff', { vertexCol
     /** Bottle with its base at y; d = diameter, h = height. */
     bottle(x, y, z, d, h, colour, ry = 0) { bottles.push([matrix(x, y, z, d, h, d, ry), new THREE.Color(colour)]); },
     get count() { return boxes.length + bottles.length; },
-    get triangles() { return boxes.length * 12 + bottles.length * (bottleGeo().index.count / 3); },
+    get triangles() { return boxes.length * (carton.index.count / 3) + bottles.length * (bottleGeo().index.count / 3); },
     finish(parent) {
       const out = [];
-      for (const [list, geometry, label] of [[boxes, boxGeo(), 'boxes'], [bottles, bottleGeo(), 'bottles']]) {
+      for (const [list, geometry, label] of [[boxes, carton, 'boxes'], [bottles, bottleGeo(), 'bottles']]) {
         if (!list.length) continue;
         const mesh = new THREE.InstancedMesh(geometry, list === bottles ? bottleInk(ctx) : mat, list.length);
         mesh.name = `${name}-${label}`;

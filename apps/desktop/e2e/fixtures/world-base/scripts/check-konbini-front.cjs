@@ -46,11 +46,12 @@ async function main() {
     assert(ceiling(1, -1.46) < 2.68, 'unsealed front lip');
     console.log('PASS W1', index.count / 3, 'triangles, clear sliding leaves, 1.9 m passage and three lamp cups');
     // The stepped display uses one shared bottle skin, including its cap.
-    const { createStock } = await import(url('src/art-stock.js'));
-    const stock = createStock({
+    const { createStock, createPackDisplay } = await import(url('src/art-stock.js'));
+    const displayContext = {
       mat: { toon: (color, { map = null, vertexColors = false }) => new T.MeshToonMaterial({ color, map, vertexColors }) },
       tex: { draw: (width, height) => new T.CanvasTexture({ width, height }) },
-    }, 'w1-zones');
+    };
+    const stock = createStock(displayContext, 'w1-zones');
     for (let i = -4; i <= 4; i++) stock.bottle(i * .0825, 0, 0, .07, .20, '#ffffff');
     const group = new T.Group();
     const [bottles] = stock.finish(group);
@@ -69,6 +70,22 @@ async function main() {
     assert(Math.abs(bottles.boundingBox.max.y - .184) < 1e-6);
     assert(bottles.boundingBox.max.x < .382 && bottles.boundingBox.min.x > -.382, 'bottle overlaps shelf bevel');
     console.log('PASS W1 bottle wrap,', body.index.count / 3, 'triangles each, nine bottles in one draw');
+    const display = createPackDisplay(displayContext);
+    for (let i = 0; i < 6; i++) display.box((i - 2.5) * .13, 0, 0, .11, .12, .09, '#ffffff');
+    const packGroup = new T.Group();
+    const [packs] = display.finish(packGroup);
+    assert.equal(packGroup.children.length, 1);
+    assert.equal(packs.count, 6);
+    packs.computeBoundingBox();
+    assert.equal(packs.boundingBox.min.y, 0);
+    assert(packs.boundingBox.max.x < .382 && packs.boundingBox.min.x > -.382);
+    const pouch = packs.geometry;
+    assert(pouch.attributes.uv.array.every(x => x >= 0 && x <= 1));
+    for (let i = 0; i < pouch.index.count; i += 3) {
+      tri.setFromAttributeAndIndices(pouch.attributes.position, pouch.index.getX(i), pouch.index.getX(i + 1), pouch.index.getX(i + 2));
+      assert(tri.getArea() > 1e-9, 'collapsed pouch triangle');
+    }
+    console.log('PASS W1 printed packs,', pouch.index.count / 3, 'triangles each, six packs in one draw');
   } finally {
     hook.deregister();
   }
