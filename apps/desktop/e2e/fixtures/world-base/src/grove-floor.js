@@ -773,13 +773,28 @@ function saplingStem(mesh, path, detail) {
 }
 
 function secondaryCrown(sapling, detail = false) {
-  const mesh = surface(sapling && detail), rng = rngFrom(sapling ? 2359 : 685);
+  const mesh = surface(detail), rng = rngFrom(sapling ? 2359 : 685);
   const path = sapling
     ? [vec(0, -.12, 0), vec(-.012, .046, .009), vec(-.045, .193, .026),
       vec(-.077, .37, .042), vec(.026, .633, -.013), vec(.13, .95, -.11)]
     : [vec(), vec(.38, .27, .05), vec(.87, .43, -.14), vec(1.66, .48, .05)];
   if (sapling) saplingStem(mesh, path, detail);
-  else for (let i = 1; i < path.length; ++i)
+  else if (detail) {
+    // One swept shoulder from the buried first ring to the last leaf fork.
+    // The arm used to be three separate, open triangular tubes here.
+    const centre = new THREE.CatmullRomCurve3(path).getPoints(12);
+    const tip = path[3].clone().lerp(path[2], -.09);
+    saplingShoot(mesh, [...centre, tip],
+      [.069, .114, .128, .11, .091, .083, .075, .068, .059, .052, .045, .039, .033, 0],
+      14, (p, outward, radius, a) => {
+        const rib = Math.sin(5 * a + 3 * p.x + .61 * Math.cos(8 * p.y - a));
+        const lip = Math.cos(14 * p.x - 3 * a);
+        const depth = radius * (1 + .057 * rib + .035 * lip);
+        const tint = mix([.164, .099, .101], [.438, .233, .124], .52 + .39 * outward.y);
+        const light = .96 + .19 * rib + .16 * lip;
+        return [p.clone().addScaledVector(outward, depth), tint.map(v => v * light), true];
+      });
+  } else for (let i = 1; i < path.length; ++i)
     twig(mesh, path[i - 1], path[i], .139 - .027 * i, .112 - .027 * i);
   const sprays = sapling ? underwood : lateral;
   sprays.forEach((lobe, i) => {
@@ -1408,6 +1423,29 @@ function westMaterial(gradientMap, aerial, transmission, name) {
   return material;
 }
 
+// Ease a side branch out of its parent, leaving the outer segment and
+// all its bud positions fixed. The first ring is buried inside the stem.
+function branchCollar(mesh, base, elbow, tail, root, radius, widths, tone) {
+  const axis = elbow.clone().sub(base);
+  const bow = vec(-axis.z, 0, axis.x).multiplyScalar(.18);
+  const upper = elbow.clone().sub(tail[0]).setLength(.32 * axis.length());
+  const curve = new THREE.CubicBezierCurve3(base,
+    base.clone().lerp(elbow, .26).add(bow).add(vec(0, .07, 0)),
+    elbow.clone().add(upper), elbow);
+  const path = curve.getPoints(6);
+  const flare = [root, radius * 1.24, radius * 1.33, radius * 1.12,
+    radius, .5 * (radius + widths[0]), ...widths];
+  saplingShoot(mesh, [...path, ...tail], flare, 12, (p, outward, width, angle) => {
+    const along = p.distanceTo(base);
+    const grain = angle + .18 * Math.sin(9 * along + angle);
+    const ridge = Math.sin(4 * grain + 5 * along);
+    const light = 1 + .19 * ridge + .13 * Math.sin(21 * along - 3 * angle) + .18 * outward.y;
+    const bark = mix(tone, [.142, .083, .052], THREE.MathUtils.smoothstep(along, .15, .67));
+    return [p.clone().addScaledVector(outward, width * (1 + .071 * ridge)),
+      bark.map(c => c * light), true, grain];
+  });
+}
+
 // Extend the existing flares up to the live fork. The crests lean and
 // taper independently, leaving the original grooved stem between them.
 // Heights below the fork follow the first three rings of canopy D.
@@ -1500,8 +1538,8 @@ function vergeButtress(ctx, t, socket, arm) {
     const base = spine[i], tip = point(x, y, z);
     const elbow = base.clone().lerp(tip, .46).add(vec(-.06, .16, .035));
     const bud = elbow.clone().lerp(tip, .68);
-    saplingShoot(mesh, [base, elbow, bud, tip, tip.clone().add(vec(.05, .05, -.03))],
-      [.074 - .005 * i, .035, .021, .013, 0], 9);
+    branchCollar(mesh, base, elbow, [bud, tip, tip.clone().add(vec(.05, .05, -.03))],
+      .57 * Math.min(.063, widths[i]), .074 - .005 * i, [.035, .021, .013, 0], [.311, .159, .103]);
     let area = 0;
     for (let k = 0; k < 7; ++k) {
       const a = 2.4 * k + i, axis = ring(a), across = ring(a + Math.PI / 2);
@@ -1546,8 +1584,10 @@ function bankSapling() {
     const start = stem[[3, 5, 4][tier]], centre = vec(x, y, z);
     const knee = start.clone().lerp(centre, .55);
     knee.y += tier === 1 ? -.092 : .14;
-    saplingShoot(mesh, [start, knee, centre, centre.clone().add(vec(.03, .08, .02))],
-      [.046, .036, .024, 0], 8);
+    // Take the top shoot through the open last ring of the stem.
+    const socket = tier === 1 ? start.clone().lerp(stem[4], .18) : start;
+    branchCollar(mesh, socket, knee, [centre, centre.clone().add(vec(.03, .08, .02))],
+      .021, .045, [.036, .024, 0], [.157, .088, .063]);
     let joint;
     for (let j = 0; j < 15; ++j) {
       const group = Math.floor(j / 3), forkIndex = j % 3;

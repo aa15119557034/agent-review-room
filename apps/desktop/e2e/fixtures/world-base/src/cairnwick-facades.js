@@ -21,7 +21,18 @@ const TRIM = { uuid: 'cairnwick-trim', vertexColors: true };
 // Align to the existing painted masonry/ashlar grid, including its half
 // bond. Use the noise already bound for cloth to break up the limewash.
 const FINISH = /* glsl */`
-  if (vWorld.z < -1000.0 && mat <= 5) {
+  // Packed town UVs are signed 16-bit fixed-point ([-128,128)). The
+  // separate float trim stream puts dressed returns in the next tile.
+  if (mat == 16 && vUv.x >= 128.0) {
+    vec2 stoneUV = vUv - vec2(128.0, 0.0);
+    vec3 cut = texture(uMatN, vec3(stoneUV, 0.0)).rgb;
+    vec3 wash = ntex(vec2(vWorld.x - vWorld.z, vWorld.y) * vec2(19.0, 35.0)).rgb;
+    float shade = smoothstep(0.38, 0.58, wash.g + 0.22 * (wash.r - 0.5));
+    float tone = 1.21 * cut.b + 0.13 * (shade - 0.5) + 0.21 * (cut.g - 0.5);
+    float nearStone = 1.0 - smoothstep(19.0, 42.0, length(uCamPos - vWorld));
+    alb *= mix(vec3(1.0), vec3(tone) + vec3(-0.024, 0.005, 0.049) * (1.0 - shade), nearStone);
+    rough = 0.95;
+  } else if (vWorld.z < -1000.0 && mat <= 5) {
     vec2 wall = vec2(vWorld.x - vWorld.z, vWorld.y);
     vec3 wash = ntex(wall * vec2(11.0, 18.0)).rgb;
     if (mat <= 2) {
@@ -70,11 +81,21 @@ function finishVillage(material) {
 }
 
 function block(frame, colour, x, y, z, w, h, d, bevel) {
-  const stone = rawOf(`cairn|${w}|${h}|${d}|${bevel}`, () => {
-    const g = new RoundedBoxGeometry(w, h, d, 1, bevel);
-    const p = g.attributes.position, c = [];
+  // Each return samples one block of the same five-by-six course as the
+  // wall. Vary the cut between courses, not between triangles at a seam.
+  const course = Math.floor(y / .43), seed = course + Math.round(z) * 7;
+  const row = seed % 6, col = (course * 3 + Math.round(z)) % 5;
+  const stone = rawOf(`cairn|${seed}|${w}|${h}|${d}|${bevel}`, () => {
+    const g = new RoundedBoxGeometry(w, h, d, 2, bevel);
+    const { position: p, uv } = g.attributes, c = [];
     for (let i = 0; i < p.count; ++i) {
-      const shadedFoot = 0.84 + 0.27 * p.getY(i) / h;
+      const a = p.getX(i) / w, b = p.getY(i) / h, f = p.getZ(i) / d;
+      const chip = Math.sin(a * 4 + b * 7 + seed) * Math.sin(f * 6 - b * 5 + seed * .7);
+      p.setXYZ(i, p.getX(i) + .009 * chip, p.getY(i) + .005 * chip,
+        p.getZ(i) + .008 * Math.sin(a * 5 + b * 3 + seed));
+      const u = (col + .5 * (row % 2) + .016 + .968 * uv.getX(i)) / 5;
+      uv.setXY(i, (128 + u) * 256, (row + .016 + .968 * uv.getY(i)) * (256 / 6));
+      const shadedFoot = 0.855 + .29 * b + .065 * chip;
       c.push(shadedFoot, shadedFoot, shadedFoot + 0.06 * (1 - shadedFoot));
     }
     g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));

@@ -325,7 +325,7 @@ void main(){
   // in perspective. Let the basal fan turn across the verge in light wind.
   float fanSpine = glade * verge * (1. - passing);
   float sideSweep = fanSpine * (.24 + .29 * cl.z) * (rnd.x < .48 ? -1. : 1.);
-  ldir = normalize(ldir + sideSweep * vec2(-ldir.y, ldir.x) + vec2(1e-5, 0.));
+  ldir = (ldir + sideSweep * vec2(-ldir.y, ldir.x)) * inversesqrt(1. + sideSweep * sideSweep);
   tilt = mix(tilt, min(tilt, .57 + .24 * rnd.w), fanSpine);
   #endif
   // ---- bezier blade in the plane of its lean

@@ -213,6 +213,19 @@ async function init() {
   });
   installStationGroundShadows([island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes]);
   worldBase.station = station;
+  // The first frame uses the base island programs. Their directional
+  // shadows are in place, and station lots have yet to load.
+  {
+    const saved = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(look.pipeline.sceneRT);
+      for (const mesh of [island.terrain.mainView.mesh, island.transition, island.water.mesh, island.sky.mesh]) {
+        renderer.compile(mesh, camera, scene);
+      }
+    } finally {
+      renderer.setRenderTarget(saved);
+    }
+  }
   // Interpolate the existing ramp values for softer boundaries between tones.
   const ramp = station.ctx.mat.gradientMap;
   ramp.magFilter = ramp.minFilter = THREE.LinearFilter;

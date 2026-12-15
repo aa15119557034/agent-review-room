@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { loadTable, loadModels, pickWeighted, makeMaterial, makeMaterialSet, makeBatch, makeBatches, partitionOpaqueInstances, limitInstancedDetailDistance, getAerial, getContext, hash32, rngFrom, fbm, noise2, smooth, focusFalloff } from './scatter-common.js';
 import { addStationLawn } from './transition.js';
-import { SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, SWARD_EXPOSURE } from './island-ground.js';
+import { groundFor, SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, SWARD_EXPOSURE } from './island-ground.js';
 import { ATMOSPHERE, CLOUD_SHADOW, NOISE, TERRAIN_LOOKUP, VALUE_NOISE_2D } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
 import { SWARD_SHADOW, createSwardShadows } from './sward-shadows.js';
@@ -187,36 +187,47 @@ function plantShortSward(ctx, habitats, seed) {
   });
 }
 
-// The island's 3 m splat samples admit grass inside river bends. Use a local
-// 1 m planting mask so the painted ground itself stays continuous to the bank.
-function riverMask(rows, terrain) {
-  const bounds = new THREE.Box2();
-  for (const { x, z, hw } of rows) {
-    const r = hw * 1.12 + 3;
-    bounds.expandByPoint(new THREE.Vector2(x - r, z - r));
-    bounds.expandByPoint(new THREE.Vector2(x + r, z + r));
-  }
-  const { x: w, y: h } = bounds.getSize(new THREE.Vector2()).ceil();
+// Project the actual river ribbon and the exposed bank stones onto the
+// same alternating ground triangles used by grass and flowers. At a bend
+// the wet width can be twice the centreline estimate, and differs per side.
+export function riverMask(water, stone, terrain) {
+  const bounds = new THREE.Box3().setFromBufferAttribute(water.attributes.position);
+  bounds.union(new THREE.Box3().setFromBufferAttribute(stone.attributes.position)).expandByScalar(1);
+  const { x: x0, z: z0 } = bounds.min, scale = 3;
+  const w = Math.ceil((bounds.max.x - x0) * scale), h = Math.ceil((bounds.max.z - z0) * scale);
   const data = new Uint8Array(w * h);
-  for (const { x, y, z, hw } of rows) {
-    const cx = x - bounds.min.x - 0.5, cz = z - bounds.min.y - 0.5;
-    const radius = hw * 1.12 + 1.25;
-    for (let j = Math.ceil(cz - radius); j <= cz + radius; j++) {
-      for (let i = Math.ceil(cx - radius); i <= cx + radius; i++) {
-        if ((i - cx) ** 2 + (j - cz) ** 2 > radius * radius) continue;
-        // The nominal river radius includes dry land on the inside of a bend.
-        // Keep a wet margin while letting grass follow the surveyed contour.
-        const bed = terrain.heightAt(bounds.min.x + i + 0.5, bounds.min.y + j + 0.5);
-        const wet = 1 - smooth(0.035, 0.18, bed - y);
+  const floor = groundFor(terrain.heightAt.bind(terrain), terrain.cell);
+  function stamp({ index, attributes: { position: p } }, margin) {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let k = 0; k < index.count; k += 3) {
+      a.fromBufferAttribute(p, index.getX(k));
+      b.fromBufferAttribute(p, index.getX(k + 1));
+      c.fromBufferAttribute(p, index.getX(k + 2));
+      const xMin = Math.ceil((Math.min(a.x, b.x, c.x) - x0) * scale - .5);
+      const xMax = (Math.max(a.x, b.x, c.x) - x0) * scale - .5;
+      const zMin = Math.ceil((Math.min(a.z, b.z, c.z) - z0) * scale - .5);
+      const zMax = (Math.max(a.z, b.z, c.z) - z0) * scale - .5;
+      b.sub(a);
+      c.sub(a);
+      const det = b.x * c.z - b.z * c.x;
+      if (Math.abs(det) < 1e-9) continue;
+      for (let j = zMin; j <= zMax; j++) for (let i = xMin; i <= xMax; i++) {
+        const x = x0 + (i + .5) / scale, z = z0 + (j + .5) / scale;
+        const u = ((x - a.x) * c.z - (z - a.z) * c.x) / det;
+        const v = ((z - a.z) * b.x - (x - a.x) * b.z) / det;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const above = a.y + b.y * u + c.y * v - floor(x, z);
         const at = j * w + i;
-        data[at] = Math.max(data[at], Math.round(255 * wet));
+        data[at] = Math.max(data[at], Math.round(255 * smooth(-margin, .002, above)));
       }
     }
   }
+  stamp(water, .053);
+  stamp(stone, .009);
   const mask = new THREE.DataTexture(data, w, h, THREE.RedFormat);
   mask.minFilter = mask.magFilter = THREE.LinearFilter;
   mask.needsUpdate = true;
-  return { uBankMask: { value: mask }, uBankRect: { value: new THREE.Vector4(bounds.min.x, bounds.min.y, w, h) } };
+  return { uBankMask: { value: mask }, uBankRect: { value: new THREE.Vector4(x0, z0, w / scale, h / scale) } };
 }
 
 // The authored clumps and the moving blades share the terrain palette,
@@ -674,7 +685,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     Object.assign(carpetMaterial.uniforms, shade.uniforms);
     island.meadow.setSward({
       uniforms: carpetMaterial.uniforms,
-      masks: { ...riverMask(island.river.rows, island.terrain), ...shade.uniforms },
+      masks: { ...riverMask(island.river.mesh.geometry, worldBase.cascadeRocks.bend.geometry, island.terrain), ...shade.uniforms },
       shader: `uniform vec3 uSunDir;\n${BLADE_PAINT}`,
     });
   }

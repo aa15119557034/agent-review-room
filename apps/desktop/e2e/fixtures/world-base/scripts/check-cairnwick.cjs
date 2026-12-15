@@ -50,6 +50,17 @@ async function run() {
     assert.equal(attr.count, trim.geometry.attributes.position.count);
     assert(attr.array.every(Number.isFinite));
   }
+  // Dressed returns use the next UV tile above the packed town range.
+  // Eave wood and slate stay in the original untextured trim branch.
+  const uv = trim.geometry.attributes.aUv;
+  let dressed = 0;
+  for (let i = 0; i < uv.count; ++i) {
+    const u = uv.getX(i) / 256, v = uv.getY(i) / 256;
+    if (u < 128) continue;
+    assert.ok(u < 129.1 && v > 0 && v < 1);
+    dressed++;
+  }
+  assert.ok(dressed && dressed < uv.count);
   trim.geometry.computeBoundingBox();
   assert(village.box.containsBox(trim.geometry.boundingBox));
   const ray = (id, origin, direction) => {

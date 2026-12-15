@@ -579,6 +579,48 @@ ${SWARD_EXPOSURE}
     stonePaint *= mix(vec3(.77, .81, .89), vec3(1.05, 1.03, 1.01), .5 * slabWear);
     vec3 dirtPaint = earth > 0.0 ? wbPackedEarth(P.xz, footprint, mc.h) : vec3(0.0);
     dirtPaint *= .78 + .40 * grain;
+    // On the headland, wind and foot traffic expose the slate faces in
+    // patches. Shade the worn lip from the very same cobble height field
+    // as the joints, keeping soil and stone registered as the sun moves.
+    float cairn = (1. - smoothstep(82., 128., length(P.xz - vec2(176., -1211.))))
+                * (1. - smoothstep(.062, .31, footprint));
+    if (cairn > 0.) {
+      vec2 bed = P.xz + vec2(.052, .024) * (nzB.gb - .5);
+      float stain = vnoise(bed * vec2(1.36, .91) + 19.);
+      float grit = vnoise(bed * vec2(6.3, 7.8) + 46.);
+      float breeze = .37 * stain + .32 * wash + .31 * grit;
+      float foot = smoothstep(.32, .59, breeze + .13 * (grain - .5));
+      float halfWidth = clamp(footprint * .51, .009, .091);
+      float exposed = mc.h + .093 * (grit - .5) + .15 * (breeze - .47);
+      float face = smoothstep(.32 - halfWidth, .353 + halfWidth, exposed);
+      float recess = 1. - smoothstep(.25 - halfWidth, .382 + halfWidth, exposed);
+      float highSide = dot(mc.n, uSunDir.xz);
+      float litChip = smoothstep(.055, .24, highSide) * face * (1. - smoothstep(.43,.55, exposed));
+      float inside = smoothstep(.024, .18, -highSide) * smoothstep(.18,.38, exposed);
+      float patina = (1. - smoothstep(.19, .34, grain + .19 * grit)) * (.61 + .39 * stain);
+      float lichen = smoothstep(.64,.76, .37 * stain + .26 * nzC.r + .37 * grain);
+      lichen *= max(.19, 1. - smoothstep(.42,.98,pave));
+      vec3 dust = mix(vec3(.164,.131,.096), vec3(.251,.193,.129), foot);
+      vec3 slate = mix(vec3(.172,.168,.159), vec3(.305,.256,.199), smoothstep(.35,.62,breeze));
+      slate *= .76 + .29 * grain + .12 * grit;
+      slate += vec3(.054,.042,.029) * litChip;
+      slate *= 1. - inside * .21 - recess * .18;
+      vec3 chips = mix(dust * (1. - .24 * recess), slate, face);
+      // Chipped edges, chalk flecks and earth tracked over the joints.
+      float chalk = smoothstep(.65,.78, .47 * grain + .53 * grit) * (1. - face);
+      float dry = smoothstep(.54,.69, .56 * stain + .32 * grit + .12 * nzC.g);
+      chips = mix(chips, dust, .60 * dry);
+      chips += chalk * vec3(.042,.037,.028);
+      chips = mix(chips, vec3(.09,.108,.079), .56 * lichen + .32 * patina);
+      float indirect = 1. - smoothstep(.19, .57, uSunDir.y);
+      chips *= mix(vec3(.92,.93,.96), vec3(1.28,1.24,1.14), indirect);
+      dirtPaint = mix(dirtPaint, chips, .85 * cairn);
+      float margin = (1. - smoothstep(.43, .97, pave)) * cairn;
+      float scuff = smoothstep(.56, .68, breeze + .18 * (grain - .45));
+      stonePaint *= mix(vec3(1.), mix(vec3(.78,.825,.87), vec3(1.11,1.045,.97), foot), .73 * cairn);
+      stonePaint *= 1. - cairn * (.26 * patina + .11 * scuff);
+      stonePaint = mix(stonePaint, vec3(.112,.132,.071), margin * (.21 + .46 * lichen));
+    }
     mp.c = mix(mp.c, mix(stonePaint, dirtPaint, earth), uWbGround);
     mp.n = mix(mp.n, mix(bevel, .21 * mc.n, earth), uWbGround);
     m.c = mix(m.c, mp.c, paved);`, label + ' painted stone road');

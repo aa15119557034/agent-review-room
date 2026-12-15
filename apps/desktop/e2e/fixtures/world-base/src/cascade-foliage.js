@@ -127,6 +127,43 @@ function rootHeight(surface, x, z, radius) {
   return lo - 0.035;
 }
 
+// The instanced ribbon clumps are separate from the meadow shader. Move
+// blocked crowns together with their roots, without consuming another RNG
+// sample (or moving the remaining beds further down the river).
+function settleBankTufts(island, items) {
+  const masks = island.meadow.sward?.masks;
+  if (!masks) return;
+  const { data, width, height } = masks.uBankMask.value.image;
+  const rect = masks.uBankRect.value;
+  const floor = groundFor(island.heightAt, island.terrain.cell);
+  const vacant = (x, z) => {
+    const i = Math.floor((x - rect.x) * width / rect.z), j = Math.floor((z - rect.y) * height / rect.w);
+    return i >= 0 && j >= 0 && i < width && j < height && data[j * width + i] < 26;
+  };
+  for (const item of items) {
+    const { x, z, yaw } = item;
+    if (Math.abs(x + 159) > 18 || Math.abs(z + 445) > 25) continue;
+    const radius = .105 * item.sx;
+    for (let i = 0; i < 96; i++) {
+      const angle = yaw + i * 2.399963, d = .26 * Math.sqrt(i);
+      const u = x + Math.cos(angle) * d, v = z + Math.sin(angle) * d;
+      if (!vacant(u, v) || !vacant(u + radius, v) || !vacant(u - radius, v)
+          || !vacant(u, v + radius) || !vacant(u, v - radius)) continue;
+      const y = rootHeight(floor, u, v, radius);
+      if (y == null) continue;
+      item.x = u;
+      item.z = v;
+      item.y = y;
+      item.sx *= .77;
+      item.sy *= .92;
+      item.tint *= .77 + .11 * Math.cos(yaw);
+      item.tr = .86;
+      item.tb = 1.18;
+      break;
+    }
+  }
+}
+
 // Break up the near bank with clumps of folded grass. Probe outward
 // from the water on both banks, avoiding stems rooted in the river.
 function riverGrass(island, model, material) {
@@ -149,6 +186,7 @@ function riverGrass(island, model, material) {
       items.push({ x, y, z, yaw: random() * 6.28, sx, sy: sx * (0.82 + random() * 0.61), tint: 0.72 + random() * 0.22 });
     }
   }
+  settleBankTufts(island, items);
   const mesh = makeBatch({ name: 'riverbank-ribbon-grass', model, material, items });
   limitInstancedDetailDistance(mesh, 270);
   group.add(mesh);
@@ -251,6 +289,7 @@ export async function addCascadeFoliage(island, { gradientMap = null, shelves = 
 
   const material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap, name: 'vegetation-cascade-bank' });
   bankBeds(island, positions);
+  for (const items of positions.slice(2, 4)) settleBankTufts(island, items);
   let triangles = 0;
   models.forEach((model, i) => {
     const items = positions[i];

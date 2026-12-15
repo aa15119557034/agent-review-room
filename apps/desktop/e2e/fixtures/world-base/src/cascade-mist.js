@@ -107,7 +107,19 @@ void main(){
         lane = vec2(side * (7.57 + cos(a) * radius), -.12 + sin(a) * (radius + .32));
         h = -.24 + bank * (fold + .19 * sin(3.14159 * v));
       } else if (side > 0. && aJet.w > 2.6) {
-        h += edge * rise * (.29 + .24 * force + .13 * eddy);
+        // Throw the crest out over the pool. At the two high folds the
+        // downstream wave used to pierce the curtain and read as a separate
+        // vertical spike from the shallow bank. Use the same lateral scale
+        // and landing profile as the joined channels in River.
+        h += edge * rise * (.26 + .17 * force + .09 * eddy);
+        float highFoam = max(0., h - .74);
+        h -= highFoam * (.38 + .08 * rise);
+        float b = (lane.x + .04) / 2.17;
+        float landing = 1.24 - .057 * b*b + .48 * sin(2.87 * b + .8)
+                          + .22 * sin(5.35 * b + 2.1) - 1.06 * smoothstep(2.35, 3.33, b);
+        float rolling = smoothstep(.02, .71, h) * (1. - smoothstep(7.28, 8.8, abs(x)));
+        float gap = landing + .32 + .73 * smoothstep(.28, 1.58, h) - lane.y;
+        lane.y += rolling * .5 * (gap + sqrt(gap*gap + .056));
       } else if (side < 0. && aJet.w < 2.5) {
         // The bank return runs sideways. Broad crests stretch across
         // neighbouring grids, then tip into the outflow at different times.

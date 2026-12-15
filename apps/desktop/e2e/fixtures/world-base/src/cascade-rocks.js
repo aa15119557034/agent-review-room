@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundFor } from './island-ground.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ATMOSPHERE, TERRAIN_LOOKUP, NOISE_TEX } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
@@ -438,6 +439,179 @@ function westLedges(terrain, material) {
   return mesh;
 }
 
+// Individual fractures on either side of the last bend. Coordinates are
+// metres along/across the bank from (-157,-429), then half axes and skew.
+const BEND_STONE = [
+  [4.48, 0.17, 1.44, 0.72, 0.32], [3.29, -0.54, 0.64, 0.36, -0.14],
+  [0.04, -0.08, 1.34, 0.77, 0.08], [-1.23, 0.75, 0.91, 0.63, -0.28],
+  [0.57, 1.15, 0.69, 0.47, 0.48], [-1.47, -0.23, 0.49, 0.41, 0.29],
+  [-4.62, 0.18, 0.82, 0.53, -0.11], [-5.97, -0.05, 1.08, 0.64, 0.24],
+  [-6.88, 0.97, 1.01, 0.61, -0.41], [-5.24, 1.23, 0.66, 0.39, 0.18],
+  [-15.33, 0.57, 0.87, 0.48, -0.07], [-17.87, 1.21, 1.32, 0.66, 0.17],
+  [-19.45, 0.71, 1.03, 0.6, -0.26], [-20.57, 0.99, 0.67, 0.4, 0.23],
+  [-3.74, -21.76, 1.34, 0.67, 0.28], [-4.85, -22.43, 0.68, 0.49, -0.28],
+  [-6.72, -21.64, 0.72, 0.52, -0.16], [-7.81, -21.78, 1.04, 0.73, 0.35],
+  [-32.19, -17.56, 1.27, 0.65, 0.35], [-34.28, -17.16, 1.17, 0.59, -0.12],
+  [-35.36, -17.66, 0.81, 0.47, 0.13],
+];
+
+// Above 0.5 the broken faces emerge. Sink the margins into the bank.
+function bendStoneCover(x, z) {
+  if (x < -176 || x > -141 || z < -470 || z > -422) return 0;
+  const s = 0.73 * (x + 157) + 0.68 * (z + 429);
+  const t = -0.68 * (x + 157) + 0.73 * (z + 429);
+  let cover = 0;
+  for (const stone of BEND_STONE) {
+    const u = (s - stone[0]) / stone[2];
+    if (Math.abs(u) > 1.4) continue;
+    const v = (t - stone[1] - stone[4] * u) / stone[3];
+    if (Math.abs(v) > 1.4) continue;
+    // Clip a corner across the grain, then scallop the worn shoulder.
+    const edge = Math.max(1.44 * Math.abs(u + 0.17 * v) - 0.45,
+      1.48 * Math.abs(v - 0.14 * u) - 0.46, 1.39 * Math.abs(u - 0.54 * v) - 0.41,
+      1.12 * Math.abs(u + 0.79 * v) - 0.39);
+    const chip = 0.17 * Math.sin(6.2 * s + 2.4 * t) + 0.11 * Math.cos(11.3 * t - 3.7 * s);
+    cover = Math.max(cover, 0.5 + 0.83 * (1 - edge + chip));
+  }
+  return Math.min(1, cover);
+}
+
+// Surveyed crossings of the terrain triangles and river ribbon at the
+// two exposed corners of this terrace. The second coordinate is the
+// distance across the bend in the same local frame as BEND_STONE.
+const BEND_EDGE = [
+  [-9, -1.55], [-7.5, -1.17], [-6.25, -1.12], [-4.5, -1.11],
+  [-3, -0.91], [-2.5, -0.78], [-1.5, -1.08], [-1, -1.31],
+  [-0.29, -1.68], [0.33, -1.34], [1, -1.36], [1.83, -1.74],
+  [2.57, -1.33], [3.25, -1.30], [4, -1.48], [4.5, -1.16],
+];
+
+function bendEdge(s) {
+  let k = 1;
+  while (s > BEND_EDGE[k][0]) ++k;
+  const a = BEND_EDGE[k - 1], b = BEND_EDGE[k];
+  return THREE.MathUtils.lerp(a[1], b[1], (s - a[0]) / (b[0] - a[0]));
+}
+
+function bendWash(x, z) {
+  const s = 0.73 * (x + 157) + 0.68 * (z + 429);
+  const t = -0.68 * (x + 157) + 0.73 * (z + 429);
+  if (s < -9 || s > 4.5 || t < -2 || t > 0.2) return 0;
+  const d = t - bendEdge(s);
+  // Sediment settles on the inside of a kink. Leave gaps between pockets.
+  const pocket = Math.max(1 - Math.abs(s + 7.18) / 1.63, 1 - Math.abs(s + 5.03) / 1.31,
+    1 - Math.abs(s + 2.15) / 0.96, 1 - Math.abs(s + 0.28) / 1.56,
+    1 - Math.abs(s - 1.86) / 1.11, 1 - Math.abs(s - 3.7) / 0.71);
+  const width = 0.12 + 0.51 * pocket + 0.085 * Math.sin(7.12 * s + 2.3 * t)
+    + 0.08 * Math.cos(14.36 * t - 4.8 * s);
+  const { smoothstep } = THREE.MathUtils;
+  return smoothstep(d, -0.05, 0.13) * (1 - smoothstep(d, width - 0.14, width + 0.12))
+    * smoothstep(pocket, 0.02, 0.34);
+}
+
+function bendStone(terrain, material) {
+  const floor = groundFor((x, z) => terrain.heightAt(x, z), terrain.cell);
+  const { smoothstep } = THREE.MathUtils;
+  const position = [], color = [], weather = [], indices = [];
+  const step = terrain.cell / 12;
+  // Subdivide the same alternating triangles as groundFor. Cutting across
+  // the other diagonal can lift a sliver of rock above a sharp terrain fold.
+  for (const [x0, z0, x1, z1] of [
+    [-166, -437, -151, -422], [-176, -446, -166, -437],
+    [-152, -453, -141, -444], [-176, -470, -166, -460],
+  ]) {
+    const cols = Math.ceil((x1 - x0) / step) + 1;
+    const rows = Math.ceil((z1 - z0) / step) + 1;
+    const cover = new Float32Array(cols * rows);
+    const ids = new Int32Array(cover.length).fill(-1);
+    function vertex(k) {
+      if (ids[k] >= 0) return ids[k];
+      const x = x0 + step * (k % cols), z = z0 + step * Math.floor(k / cols);
+      const q = bendStoneCover(x, z);
+      const wash = smoothstep(bendWash(x, z) - q, -0.18, 0.34);
+      const plane = Math.sin(3.2 * x + 1.1 * z) * Math.cos(1.3 * x - 3.1 * z);
+      const cut = smoothstep(Math.cos(5.2 * x + 1.8 * z) + 0.31 * plane, 0.90, 1.23);
+      const rise = (cover[k] - 0.5) * (0.039 + 0.009 * plane - 0.014 * cut) * (1 - 0.68 * wash);
+      const rim = 1 - smoothstep(q, 0.45, 0.91);
+      const moss = (1 - 0.82 * wash) * smoothstep(0.63 * Math.sin(2.13 * x - z) + 0.41 * plane + 0.59 * rim, 0.24, 0.92);
+      const weathered = (0.194 + 0.044 * plane) * (1 - 0.56 * rim) * (1 - 0.46 * cut);
+      const value = THREE.MathUtils.lerp(weathered, 0.104 + 0.041 * plane - 0.029 * cut, wash);
+      ids[k] = position.length / 3;
+      position.push(x, floor(x, z) + rise, z);
+      color.push(value * (0.91 - 0.48 * moss), value * 0.87,
+        value * (0.64 - 0.37 * moss), 0.06 + 0.68 * moss);
+      weather.push(0.89 - 0.18 * cut - 0.42 * rim, 0.74 * cut);
+      return ids[k];
+    }
+    for (let j = 0; j < rows; ++j) for (let i = 0; i < cols; ++i) {
+      const k = j * cols + i, x = x0 + i * step, z = z0 + j * step;
+      cover[k] = Math.max(bendStoneCover(x, z), bendWash(x, z));
+      if (!i || !j || Math.max(cover[k], cover[k - 1], cover[k - cols], cover[k - cols - 1]) < 0.36) continue;
+      const a = vertex(k - cols - 1), b = vertex(k - cols), c = vertex(k - 1), d = vertex(k);
+      const ix = Math.floor((x - step / 2) / terrain.cell - 0.5);
+      const iz = Math.floor((z - step / 2) / terrain.cell - 0.5);
+      if ((ix + iz) & 1) indices.push(a, c, b, b, c, d);
+      else indices.push(a, c, d, a, d, b);
+    }
+  }
+  // Fragments of the exposed beds rest against the wet soil, with a few
+  // splinters carried out to the shallows. Each tuple gives station, dry
+  // offset, length and breadth radii, and rotation in the bedding plane.
+  const fragments = [
+    [-7.62, 0.31, 0.17, 0.09, 0.36], [-7.29, 0.18, 0.23, 0.11, -0.49],
+    [-7.04, 0.47, 0.14, 0.17, -0.18], [-6.88, 0.25, 0.07, 0.05, 0.81],
+    [-6.61, 0.87, 0.21, 0.10, 0.22], [-6.19, 1.57, 0.22, 0.15, -0.11],
+    [-5.53, 0.09, 0.13, 0.08, 0.37], [-5.28, 0.27, 0.16, 0.11, -0.62],
+    [-5.07, 0.14, 0.085, 0.06, 0.05], [-4.92, 0.48, 0.22, 0.17, 0.12],
+    [-4.51, 0.54, 0.12, 0.08, 0.61], [-4.15, 1.06, 0.24, 0.15, -0.23],
+    [-2.35, 0.23, 0.17, 0.14, 0.31], [-2.12, 0.49, 0.26, 0.14, -0.32],
+    [-1.78, 0.33, 0.12, 0.09, 0.90], [-1.72, 0.73, 0.22, 0.11, -0.29],
+    [-0.87, 0.39, 0.12, 0.09, -0.36], [-0.49, 0.28, 0.23, 0.13, 0.89],
+    [-0.24, 0.42, 0.24, 0.14, -0.18], [-0.12, 0.14, 0.093, 0.073, 0.62],
+    [0.12, 0.28, 0.15, 0.09, -0.31], [0.57, 0.65, 0.16, 0.12, 0.71],
+    [1.03, 1.82, 0.21, 0.16, 0.33], [1.49, 0.39, 0.12, 0.08, -0.37],
+    [1.71, 0.24, 0.19, 0.10, -0.79], [1.95, 0.13, 0.14, 0.09, 0.41],
+    [2.08, 0.36, 0.16, 0.15, 0.51], [2.28, 0.24, 0.063, 0.07, -0.72],
+  ];
+  const contour = [[1, 0.3], [0.63, 0.92], [-0.36, 1], [-0.89, 0.54],
+    [-1, -0.41], [-0.34, -0.96], [0.46, -0.86], [0.92, -0.38]];
+  for (const [s, depth, rx, rz, yaw] of fragments) {
+    const t = bendEdge(s) + depth, ca = Math.cos(yaw), sa = Math.sin(yaw);
+    const base = position.length / 3;
+    const tone = 0.19 + 0.072 * Math.sin(9.7 * s);
+    for (const [u, v] of contour) {
+      const chip = 0.95 + 0.14 * Math.sin(15 * s + 4.5 * u - 3.2 * v);
+      for (const [scale, lift, shade] of [[1, -0.016, 0.32], [0.89, 0.013, 0.54], [0.63, 0.023, 1]]) {
+        const a = s + scale * chip * (ca * u * rx - sa * v * rz);
+        const b = t + scale * chip * (sa * u * rx + ca * v * rz);
+        const x = -157 + (0.73 * a - 0.68 * b) / 0.9953, z = -429 + (0.68 * a + 0.73 * b) / 0.9953;
+        const pigment = tone * shade * chip;
+        position.push(x, floor(x, z) + lift + 0.003 * v, z);
+        color.push(pigment, pigment * 0.91, pigment * 0.74, 0.05);
+        weather.push(0.34 + 0.58 * shade, 1 - shade);
+      }
+    }
+    for (let j = 0; j < contour.length; ++j) {
+      const p = base + 3 * j, q = base + 3 * ((j + 1) % contour.length);
+      for (let k = 0; k < 2; ++k) {
+        const a = p + k, b = q + k;
+        indices.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+      if (j && j < contour.length - 1) indices.push(base + 2, q + 2, p + 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(weather, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'river-bend-stone';
+  mesh.userData.walkable = false;
+  return mesh;
+}
+
 export async function addCascadeRocks(island) {
   const loader = new GLTFLoader();
   const [gltf, wall, erosion] = await Promise.all([
@@ -458,7 +632,9 @@ export async function addCascadeRocks(island) {
   const ledgePaint = island.timeOfDay === 'afternoon' ? paintMaterial(island, true) : material;
   const { group, placed } = placeCascadeRocks(island, gltf, gorge, material, ledgePaint);
   riverShingle(island, material);
+  const bend = bendStone(island.terrain, gorge.material);
+  island.root.add(bend);
   // The western tip lies outside the spray bounds. Cull against its own sphere.
   island.root.add(group, westLedges(island.terrain, gorge.material));
-  return { group, shelves: placed.slice(0, CASCADE_ROCK_SHELVES.length), ledge: placed.at(-1) };
+  return { group, bend, shelves: placed.slice(0, CASCADE_ROCK_SHELVES.length), ledge: placed.at(-1) };
 }

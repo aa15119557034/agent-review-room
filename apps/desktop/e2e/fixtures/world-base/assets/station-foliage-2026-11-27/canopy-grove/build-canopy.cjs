@@ -130,12 +130,48 @@ function part() {
 
 function wood(tree, far, bake, middle) {
   const mesh = part();
+  // Round the turn into a joint without moving its socket or the leaf tips.
+  // Restrict the length of the tangent on the short side of an elbow.
+  function round(points, radii, sides, phase, trunk = false) {
+    const path = [], widths = [], steps = [];
+    const last = points.length - 1;
+    const tangent = points.map((p, i) => {
+      const a = p.clone().sub(points[i - 1] ?? p);
+      const b = (points[i + 1] ?? p).clone().sub(p);
+      return a.normalize().add(b.normalize()).normalize();
+    });
+    for (let i = 0; i < last; ++i) {
+      const a = points[i], b = points[i + 1], length = a.distanceTo(b);
+      // The low rings on D also receive the hand-built western root folds.
+      const fixed = trunk && i < (tree === trees.d ? 2 : 1);
+      const count = fixed ? 1 : trunk ? (i < 5 ? 4 : 2) : (i === 0 ? 4 : i < 3 ? 2 : 1);
+      for (let j = 0; j < count; ++j) {
+        const t = j / count, s = 1 - t;
+        const p = a.clone().lerp(b, t * t * (3 - 2 * t))
+          .addScaledVector(tangent[i], length * s * s * t)
+          .addScaledVector(tangent[i + 1], -length * s * t * t);
+        let r = radii[i] * s + radii[i + 1] * t;
+        if (!trunk && i === 0) {
+          // A buried socket, then a flared branch collar that runs out
+          // along the grain before the limb returns to its natural taper.
+          r *= [ .61, 1.18, 1.09, 1.02 ][j];
+        }
+        path.push(p);
+        widths.push(r);
+        steps.push(i + t);
+      }
+    }
+    limb([...path, points[last]], [...widths, radii[last]], sides, phase, [...steps, last], trunk);
+  }
   // Transport a radial frame along each bough, with a slight twist in the grain.
-  function limb(points, radii, sides, phase) {
+  function limb(points, radii, sides, phase, steps, trunk) {
     let u = circle(phase), distance = 0;
     for (let k = 0; k < points.length; ++k) {
       if (k) distance += points[k].distanceTo(points[k - 1]);
-      const axis = (points[k + 1] ?? points[k]).clone().sub(points[k - 1] ?? points[k]).normalize();
+      const step = steps ? steps[k] : k;
+      const fixed = trunk && step <= (tree === trees.d ? 2 : 1);
+      const next = fixed ? vec(...tree.stem[k + 1]) : points[k + 1] ?? points[k];
+      const axis = next.clone().sub(points[k - 1] ?? points[k]).normalize();
       if (Math.abs(u.dot(axis)) > .97) u = up.clone();
       const v = u.clone().cross(axis).normalize();
       u = axis.clone().cross(v);
@@ -148,14 +184,37 @@ function wood(tree, far, bake, middle) {
         break;
       }
       for (let i = 0; i <= sides; ++i) {
-        const angle = tau * i / sides + k * .091;
+        const angle = tau * i / sides + step * .091;
         const radial = u.clone().multiplyScalar(Math.cos(angle)).addScaledVector(v, Math.sin(angle));
         const flute = Math.sin(3 * angle + phase) * .65 + Math.cos(5 * angle - phase) * .35;
-        const p = points[k].clone().addScaledVector(radial, radii[k] * (1 + flute * (k ? .066 : .18)));
+        const detailed = steps && !fixed;
+        const grain = angle + .15 * Math.sin(4 * distance + phase + angle);
+        const rib = detailed ? Math.cos(5 * grain + phase - .81 * distance) : 0;
+        // The pale roll runs out from the collar. Sunken furrows pick up
+        // the cooler sky colour. Vary the growth lines along the bough,
+        // keeping both copies of the seam on the same turn of the grain.
+        const collar = detailed && !trunk ? Math.exp(-((step - .36) ** 2) * 24) : 0;
+        const split = detailed ? Math.cos(grain * 3 + distance * 4.9 + Math.sin(2 * angle)) : 0;
+        const scale = 1 + flute * (k || detailed ? .066 : .18) + .057 * rib + .035 * split + .075 * collar;
+        const p = points[k].clone().addScaledVector(radial, radii[k] * scale);
         if (points[k].y === 0) p.y = 0;
-        const light = (.62 + .55 * bake(p)) * (1 + .23 * flute + .18 * radial.y);
-        const base = Math.min(1, .48 + p.y * .86);
-        mesh.add(p, radial, [.254 * light * base, .141 * light * base, .098 * light], i / sides, distance / 2);
+        if (detailed) {
+          const patch = Math.sin(13 * distance + 3 * angle) * Math.cos(3 * grain - distance);
+          const peeled = Math.max(0, .62 * split + .42 * patch + .34 * rib);
+          const edge = Math.min(1, Math.max(0, .38 + .31 * flute + .20 * rib + .21 * radial.y + .32 * peeled + .32 * collar));
+          const value = (.68 + .49 * bake(p)) * (1 + .27 * peeled + .19 * collar + .13 * patch);
+          const color = [.134 + .306 * edge, .092 + .137 * edge, .104 + .028 * edge].map(x => x * value);
+          const axisBend = Math.sin(5 * grain + phase - .81 * distance);
+          const normal = radial.addScaledVector(axis.clone().cross(radial), -.17 * axisBend);
+          const uBark = i / sides + .032 * Math.sin(5 * distance + angle) + .026 * split;
+          const from = trunk ? tree.stem[1][1] : 0;
+          const vBark = distance / 2 + Math.max(0, distance - from) * 1.08 + .055 * rib;
+          mesh.add(p, normal, color, uBark, vBark);
+        } else {
+          const light = (.62 + .55 * bake(p)) * (1 + .23 * flute + .18 * radial.y);
+          const base = Math.min(1, .48 + p.y * .86);
+          mesh.add(p, radial, [.254 * light * base, .141 * light * base, .098 * light], i / sides, distance / 2);
+        }
       }
       if (k) mesh.bridge(start - sides - 1, start, sides, true);
     }
@@ -165,7 +224,7 @@ function wood(tree, far, bake, middle) {
   if (far) limb([stem[0], ...stem.slice(2)], [.31, ...radii.slice(2)], 4, .7);
   else if (middle) limb(stem, radii, 5, .7);
   else {
-    limb(stem, radii, 12, .7);
+    round(stem, radii, 12, .7, true);
     // Tapered buttresses emerge naturally out of the lower trunk and end
     // below the 20 cm planting line, even on the allowed shallow slopes.
     for (let i = 0; i < 5; ++i) {
@@ -198,7 +257,7 @@ function wood(tree, far, bake, middle) {
       tip.y -= Math.min(.21, (end.y - fork.y) * .33);
       const bend = fork.clone().lerp(second, .55).addScaledVector(cross, -.16);
       bend.y -= .14;
-      limb([origin, elbow, fork, tip, end], [radius, radius * .8, .083, .049, .015], i === 0 ? 8 : 5, i);
+      round([origin, elbow, fork, tip, end], [radius, radius * .8, .083, .049, .015], i === 0 ? 9 : 6, i);
       limb([fork, bend, second], [.075, .039, .012], 4, i);
       for (const [start, target, direction] of [[tip, end, 1], [bend, second, -1]]) {
         const shoot = start.clone().lerp(target, .28).addScaledVector(cross, direction * .23);

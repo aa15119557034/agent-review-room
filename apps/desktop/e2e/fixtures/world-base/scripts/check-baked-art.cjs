@@ -135,6 +135,31 @@ async function checkDecals(T) {
   }
 }
 
+async function checkRiverMask(T) {
+  const { riverMask } = await import(url('src/vegetation-scatter.js'));
+  const terrain = { cell: 1.5, heightAt: (x, z) => 10 + .2 * x + .1 * z };
+  // Both surfaces cross the soil, with opposite windings. The water runs
+  // out on the right, while the stone has its buried toe on the left.
+  const face = (x, y, indices) => {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute([
+      x, y, 0, x + 5, y + (x > 0 ? 2 : 0), 0, x, y + .5, 5,
+    ], 3));
+    g.setIndex(indices);
+    return g;
+  };
+  const { uBankMask, uBankRect } = riverMask(face(-3, 10, [0, 2, 1]), face(5, 10.6, [0, 1, 2]), terrain);
+  const { width, height, data } = uBankMask.value.image, rect = uBankRect.value;
+  const mask = (x, z) => data[Math.floor((z - rect.y) * height / rect.w) * width
+    + Math.floor((x - rect.x) * width / rect.z)];
+  assert.equal(mask(-1, 1), 255, 'underwater grass');
+  assert.equal(mask(1, .4), 0, 'dry bank erased');
+  assert.equal(mask(5.5, 1), 0, 'buried rock erased turf');
+  assert.equal(mask(8, 1), 255, 'exposed stone grew grass');
+  assert.equal(mask(8, 4), 0, 'bounding rectangle erased turf beyond triangle');
+  console.log('PASS river mask, dry bank, submerged roots and exposed rock');
+}
+
 async function checkCascade(T) {
   const { River } = await import(url('upstream/petalwake/src/world/river.js'));
   const terrain = { heightAt: (_x, z) => z <= 40 ? 112.57 : -3 };
@@ -233,12 +258,16 @@ async function checkShopSpill(T) {
 
 async function main() {
   const hook = registerHooks({ resolve(specifier, ctx, next) {
+    if (specifier.startsWith('three/addons/')) {
+      return { url: url(vendor + 'examples/jsm/' + specifier.slice(13)), shortCircuit: true };
+    }
     return specifier === 'three' ? { url: three, shortCircuit: true } : next(specifier, ctx);
   } });
   try {
     const T = await import(three);
     await checkModels(T);
     await checkCascade(T);
+    await checkRiverMask(T);
     await checkHarbourLod(T);
     await checkDecals(T);
     await checkShopSpill(T);
