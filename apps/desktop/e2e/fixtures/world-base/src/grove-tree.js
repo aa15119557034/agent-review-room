@@ -47,8 +47,8 @@ export function groveTree(seed = 63) {
 
   const grain = rngFrom(seed + 1987);
   const spreading = seed === 63;
-  const collars = [], sections = [];
-  const barkSun = [.227, .133, .073], barkMid = [.126, .076, .057], barkShade = [.074, .059, .066];
+  const collars = [], sections = [], boughs = [];
+  const barkSun = [.198, .124, .073], barkMid = [.119, .079, .059], barkShade = [.079, .067, .067];
   const lichen = [.149, .152, .072];
   function barkAt(n, patch) {
     const light = n.y + .55 * n.x - .26 * n.z + .19 * patch;
@@ -111,12 +111,13 @@ export function groveTree(seed = 63) {
             const lip = edge === 2 ? -.032 : edge === 1 ? .019 : .008;
             let radius = r * (.92 + .085 * value + open * lip);
             let k = value * (.95 + .13 * Math.sin(wave * .47) + .16 * patch);
-            if (edge === 2) k *= .86 - .61 * open;
-            if (edge === 1) k *= 1 + .53 * open;
+            if (edge === 2) k *= .89 - .54 * open;
+            if (edge === 1) k *= 1 + .19 * open;
             // Bleached scales sit on the high side of a split. In the
             // hollows, broken patches of lichen climb above the root moss.
             const scale = Math.cos(8 * a + 4.9 * p.y + seed) + .55 * Math.sin(2.7 * wave);
-            if (scale > .93 && edge !== 2) k *= 1 + .62 * open;
+            const flake = Math.sin(p.y * 21 + bend + 1.8 * Math.sin(2 * wave)) + .53 * scale;
+            if (edge !== 2) k *= flake > 1.02 ? 1.27 : flake < -.84 ? .75 : 1;
             const colony = scale < -.95 && patch < -.02 && p.y < 2.8 && edge !== 2;
             if (colony) {
               bark = lichen;
@@ -141,7 +142,7 @@ export function groveTree(seed = 63) {
           }
         }
         if (previous) connect(previous, row, sides);
-        sections.push({ p, row });
+        sections.push({ p, row, radius: r });
         previous = row;
       }
     }
@@ -194,7 +195,7 @@ export function groveTree(seed = 63) {
           const k = relief[j][strip];
           const split = .56 + .39 * Math.sin(strip * 2.46 + .91 * j);
           const lip = edge === 1 ? .027 : edge === 2 ? -.043 : 0;
-          const tone = edge === 1 ? 1 + .39 * split : edge === 2 ? .78 - .55 * split : 1;
+          const tone = edge === 1 ? 1 + .21 * split : edge === 2 ? .86 - .50 * split : 1;
           const heel = Math.max(0, -normal.y) * Math.max(0, 1 - Math.abs(j - 4) * .37);
           const rib = .56 * Math.sin(3 * angle + collar) + .44 * Math.cos(2 * angle);
           const radius = radii[j] * (.76 + .24 * k + split * lip + (.15 + .19 * rib) * heel);
@@ -214,6 +215,7 @@ export function groveTree(seed = 63) {
         if (moss && normal.y > .71) mossLip(q, normal, tangent, .032 + .014 * Math.cos(13 * q.x));
         row.push(wood.point(q, moss ? [.104, .143, .042] : bark, k * k * ao));
       }
+      if (radii[0] >= .1) boughs.push({ row, radius: radii[j] });
       // On a triangular twig the two adjacent faces turn 120 degrees.
       // Give each side its own corners along the full length of the twig.
       if (sides === 3) {
@@ -425,6 +427,17 @@ export function groveTree(seed = 63) {
   // Transfer bark from the closest trunk cross-section. A collar turns
   // away from the parent, so its own grain takes over beyond the fork.
   const bark = wood.geometry(), { normal, position, color } = bark.attributes;
+  // Carry the cross-section around every bend. Two projections of the
+  // circle give the bark grain a continuous tangent with no back seam.
+  const arc = new THREE.BufferAttribute(new Int16Array(position.count * 2), 2, true);
+  for (const { row, radius } of [...sections, ...boughs]) {
+    const width = Math.min(1, radius / .19);
+    for (let i = 0; i < row.length; i++) {
+      const a = i * TAU / row.length;
+      arc.setXY(row[i], width * Math.cos(a), width * Math.sin(a));
+    }
+  }
+  bark.setAttribute('uv', arc);
   const v = vec(), other = vec();
   for (const { id, ring } of collars) {
     let nearest = sections[0];

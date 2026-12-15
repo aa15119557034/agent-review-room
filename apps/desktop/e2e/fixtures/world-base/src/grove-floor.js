@@ -1333,6 +1333,32 @@ function westMaterial(gradientMap, aerial, transmission, name) {
     const { uSwardProjection, uSwardDepth, uSwardShade } = aerial.island.terrain.material.uniforms;
     if (!uSwardDepth?.value) return;
     Object.assign(shader.uniforms, transmission.uniforms, { uSwardProjection, uSwardDepth, uSwardShade });
+    if (material.side === THREE.FrontSide) {
+      shader.uniforms.uNoiseTex = aerial.island.U.uNoiseTex;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRind;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRind = vec3(uv, position.y);');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying vec3 vRind;
+          ${NOISE_TEX}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          // The trunk, large limbs and root folds share one continuous grain scale.
+          vec4 plate = ntex(vec2(97. * vRind.x, 82. * vRind.z) + 33. * vRind.y);
+          vec4 split = ntex(vec2(245. * vRind.y, 132. * vRind.z) + 19. * plate.rg);
+          vec4 chips = ntex(vec2(609. * vRind.x, 345. * vRind.z) + 29. * split.gb);
+          float scab = .52 * plate.b + .32 * split.r + .16 * chips.a;
+          float lip = smoothstep(.57, .605, scab);
+          float seam = abs(split.g - .46) + .105 * chips.r;
+          float cut = 1. - smoothstep(.039, .069, seam);
+          float edge = 1. - smoothstep(.008, .031, abs(seam - .079));
+          float fibre = 1. + .59 * (split.b - .5) + .28 * (chips.g - .5);
+          vec3 flecks = vec3(fibre - .51 * cut) + vec3(.34, .34, .24) * (lip + edge * chips.a);
+          float cling = smoothstep(.598, .638, .64 * plate.a + .22 * split.a + .14 * chips.b);
+          flecks *= mix(vec3(1.), vec3(.86, 1.26, .84), cling);
+          float extent = dot(vRind.xy, vRind.xy) * (1. - smoothstep(6., 14., distance(vBkPos, cameraPosition)));
+          diffuseColor.rgb *= mix(vec3(1.), flecks, extent);`);
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform mat4 uWestProjection;
@@ -1417,7 +1443,14 @@ function vergeButtress(ctx, t, socket, arm) {
   saplingShoot(mesh, [start, start.clone().lerp(socket, .55).add(vec(-.12, 0, .14)),
     socket.clone().lerp(throat, .44).add(vec(-.086, -.12, 0)), throat, bend],
   [.152, .183, .152, .09, 0], 12);
-  return mesh.geometry().translate(-t.x, -t.y, -t.z);
+  const g = mesh.geometry().translate(-t.x, -t.y, -t.z);
+  const pos = g.attributes.position;
+  const grain = new THREE.BufferAttribute(new Int16Array(pos.count * 2), 2, true);
+  for (let i = 0; i < pos.count; ++i) {
+    const angle = Math.atan2(pos.getZ(i), pos.getX(i));
+    grain.setXY(i, .83 * Math.cos(angle), .83 * Math.sin(angle));
+  }
+  return g.setAttribute('uv', grain);
 }
 
 
