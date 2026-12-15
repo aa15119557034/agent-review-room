@@ -367,10 +367,28 @@ export function createLook(renderer, camera) {
   float shorePaint = gorge * lowW * (1.0 - smoothstep(4.0, 14.0, dist));
   if (shorePaint > 0.) {
     float chip = mix(.48, shingle(P.xz, dPx.xz, dPy.xz), .42 + .24 * smoothstep(.31, .64, nzC.g));
+    // Water drains along the strike of the gravel bar. Wet streaks extend
+    // inland from the tide line, separated by exposed warm sand.
+    vec2 bar = P.xz + vec2(211.22, 494.87);
+    float along = dot(bar, vec2(.613, -.790));
+    float inland = dot(bar, vec2(.790, .613));
+    float reach = 1. - smoothstep(5.6, 8.5, abs(along));
+    reach *= 1. - smoothstep(.85, 2.6, abs(inland));
+    float trace = .56 * nzC.r + .28 * nzA.g + .16 * chip - .5;
+    float soak = 1. - smoothstep(.04, .19, P.y + .105 * inland + .51 * trace);
     float dry = smoothstep(.05, .53, P.y + .18 * (nzC.r - .5));
     vec3 pigment = mix(vec3(.073,.079,.089), vec3(.267,.218,.167), smoothstep(.29, .72, chip));
     pigment *= mix(vec3(.73,.88,.95), vec3(1.26,1.19,1.09), dry) * (.62 + .81 * chip);
-    m.c = mix(m.c, pigment, shorePaint * .70);
+    vec3 gravel = mix(vec3(.055, .063, .082), vec3(.275, .243, .201), smoothstep(.30, .66, chip));
+    gravel *= mix(vec3(1.19, 1.08, .96), vec3(.54, .83, 1.06), soak);
+    pigment = mix(pigment, gravel * (.78 + .49 * chip), reach * .89);
+    m.c = mix(m.c, pigment, shorePaint * (.70 + .13 * reach));
+    vec2 bankUV = (P.xz + vec2(219., 503.)) / 16.;
+    float bound = max(abs(bankUV.x - .5), abs(bankUV.y - .5));
+    if (bound < .47) {
+      float occlusion = textureGrad(uMatN, vec3(bankUV, 6.), dPx.xz / 16., dPy.xz / 16.).a;
+      m.c *= 1. - .87 * shorePaint * min(1., 1.54 * occlusion) * (1. - smoothstep(.42, .47, bound));
+    }
     m.r = mix(m.r, .84, shorePaint);
     m.n *= 1.0 - shorePaint * .79;
   }
@@ -461,7 +479,8 @@ export function createLook(renderer, camera) {
     sh *= 1.0 - shade * rockAmt * 0.36;
   }`, 'cascade ledge contact light');
     ground.fragmentShader = insert(ground.fragmentShader, 'vec3 col = m.c * (uSunColor * dif * sh + amb',
-      `amb *= mix(vec3(1.0), vec3(0.80, 0.87, 1.12), gorge * rockAmt * (1.0 - smoothstep(0.12, 0.56, dif * sh)));
+      `${afternoon || night ? '' : 'amb += shorePaint * vec3(.065, .077, .10);'}
+  amb *= mix(vec3(1.0), vec3(0.80, 0.87, 1.12), gorge * rockAmt * (1.0 - smoothstep(0.12, 0.56, dif * sh)));
   vec3 col = m.c * (uSunColor * dif * sh + amb`, 'cascade cool shadow');
     ground.needsUpdate = true;
 

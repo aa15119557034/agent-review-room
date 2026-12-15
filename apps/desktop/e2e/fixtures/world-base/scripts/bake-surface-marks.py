@@ -68,8 +68,16 @@ def bake():
     soil += .039 * field(118, 66) + .022 * field(328, 221)
     soil += chips(5000, 1.5, 13, (.28, .81))
     sand = .46 + .075 * field(11, 9) + .046 * field(68, 51) + .025 * field(318, 238)
-    sand += chips(3500, 2, 26, (.49, .93))
-    return np.uint8(np.rint(np.clip(np.stack([soil, sand, foam()], axis=2), 0, 1) * 255))
+    grit = chips(3500, 2, 26, (.49, .93))
+    lace = foam()
+    # Swept gravel banks alternate with bands of fine sand. Larger plates
+    # have a quieter crown and a few exposed chips along the lower lip.
+    ridge = field(7, 3) + .43 * field(19, 9) + .16 * field(50, 24)
+    fan = ramp(-.58, .46, ridge)
+    slate = chips(410, 9, 54, (.34, .78))
+    sand = .46 + (sand - .46) * .60 + .065 * ramp(.28, .76, ridge) - .02
+    sand += (.24 + .59 * fan) * grit + (.87 - .41 * fan) * slate
+    return np.uint8(np.rint(np.clip(np.stack([soil, sand, lace], axis=2), 0, 1) * 255))
 
 
 if __name__ == "__main__":

@@ -285,10 +285,11 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   const index = await json(`${assetBase}/town/index.json`);
   if (!index.towns.some((town) => town.id === 'larkhaven')) throw new Error('Petalwake assets contain no Larkhaven harbour.');
   await json(`${assetBase}/town/masks.json`);
-  const [terrain, town, marks, contacts, dressing] = await Promise.all([
+  const [terrain, town, marks, contacts, bank, dressing] = await Promise.all([
     Terrain.load(renderer, assetBase), Town.load(renderer, assetBase),
     loadImage(new URL('./surface-marks.png', import.meta.url)),
     loadImage(new URL('./pool-contacts.png', import.meta.url)),
+    loadImage(new URL('./bank-shade.png', import.meta.url)),
     loadImage(new URL('./dressed-stone.png', import.meta.url)),
   ]);
   // Terrain already uses all 16 fragment samplers. Its normal array only
@@ -303,7 +304,7 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
     image.close();
     return ctx.getImageData(0, 0, width, height).data;
   }
-  const pixels = readMask(marks), levels = readMask(contacts);
+  const pixels = readMask(marks), levels = readMask(contacts), shade = readMask(bank);
   const stride = pixels.length;
   for (let i = 0; i < stride; i += 4) {
     // Rock contacts sampled at the trough, mean water level and crest.
@@ -313,6 +314,7 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
     normals.data[3 * stride + i + 3] = pixels[i];     // ground: dry earth
     normals.data[5 * stride + i + 3] = pixels[i + 1]; // pebbles: wet shingle
     normals.data[4 * stride + i + 3] = pixels[i + 2]; // sand: foam pocket distance
+    normals.data[6 * stride + i + 3] = shade[i];      // cobble: bank occlusion
   }
   // Painted masonry and ashlar skip the source normal map. Install both
   // 512² relief tiles in that array before its first upload.

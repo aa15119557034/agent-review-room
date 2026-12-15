@@ -421,13 +421,29 @@ for (const [id, [a, d, top, width, depth, turn, da, dd, run]] of spurs.concat(ro
       const step = ramp(-0.08, 0.045, rise) - (rise + 0.5);
       const depth = scale * (0.22 * (fold - 0.5) + 0.16 * (rift - 0.5) - 0.109 * cut - 0.068 * groove + 0.083 * step);
       p.addScaledVector(radial, depth);
+      // Two slipped beds below the south crown. Recess only the outer
+      // shoulder; leave the rim, buried back and planted foot in place.
+      let parting = 0;
+      if (id === 12 && t > .55 && t < .97) {
+        const shoulder = ramp(5.3, 6.25, u) * (1 - ramp(8.8, 9.75, u));
+        const seam = u - 8.13 - .34 * (t - .7);
+        const slip = ramp(-.24, .26, seam);
+        const lower = t - .684 - .036 * slip + .009 * (u - 7.5);
+        const upper = t - .841 + .049 * slip - .012 * (u - 7.5);
+        const shelf = ramp(-.102, -.018, lower) * (1 - ramp(-.012, .023, lower));
+        const cap = ramp(-.022, .014, upper) * (1 - ramp(.039, .113, upper));
+        const joint = (1 - ramp(.033, .31, Math.abs(seam))) * ramp(.59, .68, t) * (1 - ramp(.82, .93, t));
+        const setback = shoulder * ((1.65 - .88 * slip) * shelf + (1.28 + .24 * slip) * cap + .57 * joint);
+        p.addScaledVector(radial, -setback);
+        parting = shoulder * (.54 * shelf + .30 * cap + .47 * joint);
+      }
       if (bench) {
         const [x, z, y, radius] = bench;
         const edge = Math.hypot(x - p.x, z - p.z);
         const weight = (1 - ramp(0.21 * radius, radius, edge)) * (1 - ramp(0.54 * radius, radius, Math.abs(y - p.y)));
         p.y = lerp(p.y, y, 0.82 * weight);
       }
-      const cleft = clamp((0.65 * cut + 0.45 * groove) * scale / size);
+      const cleft = clamp((0.65 * cut + 0.45 * groove) * scale / size + parting);
       const foot = ramp(-0.5, 3.5, p.y - height(p.x, p.z));
       append(p, (0.76 + 0.24 * foot) * (0.80 + 0.20 * ramp(0.09, 0.9, t)), cleft);
       if (!level) continue;

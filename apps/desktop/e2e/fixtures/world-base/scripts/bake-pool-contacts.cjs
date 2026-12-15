@@ -95,6 +95,60 @@ function chunk(name, body) {
   return out;
 }
 
+// Ground occlusion at the gravel bar. A 16 m square resolves a pebble
+// separately from its neighbour. Project the actual exposed triangles,
+// then integrate the local horizon over eight directions on the beach.
+function bankShade(stones, floor) {
+  const scale = size / 16, height = new Float32Array(size * size);
+  const point = stones.geometry.getAttribute('position');
+  const a = new THREE.Vector3(), b = a.clone(), c = a.clone();
+  const read = (v, i) => {
+    v.fromBufferAttribute(point, i).applyMatrix4(stones.matrixWorld);
+    v.x = (v.x + 219) * scale - .5;
+    v.z = (v.z + 503) * scale - .5;
+  };
+  for (let i = 0; i < point.count; i += 3) {
+    read(a, i); read(b, i + 1); read(c, i + 2);
+    const x0 = Math.max(0, Math.ceil(Math.min(a.x, b.x, c.x)));
+    const x1 = Math.min(size - 1, Math.floor(Math.max(a.x, b.x, c.x)));
+    const z0 = Math.max(0, Math.ceil(Math.min(a.z, b.z, c.z)));
+    const z1 = Math.min(size - 1, Math.floor(Math.max(a.z, b.z, c.z)));
+    b.sub(a); c.sub(a);
+    const det = b.x * c.z - b.z * c.x;
+    if (Math.abs(det) < 1e-7) continue;
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const u = ((x - a.x) * c.z - (z - a.z) * c.x) / det;
+      const v = ((z - a.z) * b.x - (x - a.x) * b.z) / det;
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      const y = a.y + u * b.y + v * c.y - floor((x + .5) / scale - 219, (z + .5) / scale - 503);
+      height[z * size + x] = Math.max(height[z * size + x], y * scale);
+    }
+  }
+  const data = Buffer.alloc(size * (size + 1));
+  const rays = [];
+  for (let i = 0; i < 8; ++i) {
+    const angle = i * Math.PI / 4;
+    rays.push([1, 2, 3, 5, 8, 12, 17, 23].map(r => {
+      const dx = Math.round(r * Math.cos(angle)), dz = Math.round(r * Math.sin(angle));
+      return { offset: dx + dz * size, radius: Math.hypot(dx, dz) };
+    }));
+  }
+  for (let z = 23; z < size - 23; z++) for (let x = 23; x < size - 23; x++) {
+    const index = z * size + x;
+    let sum = 0;
+    for (const ray of rays) {
+      let horizon = 0;
+      for (const { offset, radius } of ray) {
+        const h = height[index + offset];
+        if (h > 0) horizon = Math.max(horizon, h * h / (h * h + radius * radius) * (1 - radius / 24));
+      }
+      sum += horizon;
+    }
+    data[z * (size + 1) + x + 1] = Math.round(255 * sum / rays.length);
+  }
+  return data;
+}
+
 async function main() {
   const hook = registerHooks({ resolve(specifier, ctx, next) {
     if (specifier === 'three') return { url: three, shortCircuit: true };
@@ -109,25 +163,31 @@ async function main() {
       const b = fs.readFileSync(path.join(dir, name + '.glb'));
       return new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '');
     };
-    const terrain = { heightAt };
+    const terrain = { heightAt, cell };
     const river = new River(terrain, meta, { cloudTex: new THREE.Texture() });
     const wall = await load('cascade-gorge'), gltf = await load('cascade-rocks');
     const gorge = wall.scene.getObjectByName('cascade-gorge');
     const { group } = placeCascadeRocks({ terrain, river }, gltf, gorge, null, null);
     bakePoolContacts(group, river.fall.impact);
+    const { groundFor } = await import(url('src/island-ground.js'));
+    save('bank-shade', bankShade(group.getObjectByName('cascade-bank-stones'), groundFor(heightAt, cell)), 0);
+    save('pool-contacts', pixels, 2);
   } finally {
     hook.deregister();
   }
+}
+
+function save(name, rows, colourType) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
   header[8] = 8;
-  header[9] = 2;
+  header[9] = colourType;
   const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
-    chunk('IDAT', deflateSync(pixels, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
-  const file = path.join(root, 'src/pool-contacts.png');
-  if (process.argv.includes('--check')) assert.ok(fs.readFileSync(file).equals(png), 'Outdated pool contact map');
+    chunk('IDAT', deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+  const file = path.join(root, 'src', name + '.png');
+  if (process.argv.includes('--check')) assert.ok(fs.readFileSync(file).equals(png), 'Outdated ' + name);
   else fs.writeFileSync(file, png);
-  console.log('Pool contacts', size, 'pixels per side,', png.length, 'bytes');
+  console.log(name, size, 'pixels per side,', png.length, 'bytes');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

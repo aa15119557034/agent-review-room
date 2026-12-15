@@ -367,6 +367,7 @@ export function placeCascadeRocks(island, gltf, gorge, material, ledgePaint) {
   // long axes follow the oblique strike of the neighbouring shelves. Leave
   // open patches between the exposed ribs where the wash can reach the bank.
   const { dir } = island.river.fall;
+  const bed = groundFor((x, z) => island.terrain.heightAt(x, z), island.terrain.cell);
   const ribs = [
     // world XZ, half length, height and half width
     [-211.79, -491.58, .14, .067, .11], [-211.57, -491.83, .074, .04, .05],
@@ -381,9 +382,26 @@ export function placeCascadeRocks(island, gltf, gorge, material, ledgePaint) {
     [-206.89, -495.62, .27, .12, .17], [-207.23, -495.90, .09, .052, .085],
     [-207.38, -495.64, .061, .043, .092], [-208.59, -495.75, .145, .067, .12],
     [-208.64, -495.58, .10, .051, .075], [-208.81, -495.61, .05, .037, .04],
+    // Low strays where the first runnel crosses the bar, followed by two
+    // part-submerged outcrops. The tread ends at z = -491.
+    [-214.32, -491.54, .13, .069, .097], [-214.14, -491.52, .054, .038, .067],
+    [-214.04, -491.73, .064, .033, .051], [-213.85, -491.57, .028, .022, .026],
+    [-213.64, -492.04, .11, .048, .074], [-213.53, -492.16, .068, .029, .051],
+    [-213.43, -492.10, .039, .03, .023], [-213.33, -492.04, .043, .021, .036],
+    [-212.46, -493.29, .30, .148, .19], [-212.08, -493.32, .135, .079, .094],
+    [-212.36, -493.04, .104, .059, .123], [-212.73, -493.12, .09, .055, .081],
+    [-212.20, -492.92, .039, .034, .054], [-212.16, -493.54, .068, .046, .07],
+    [-211.79, -493.50, .124, .059, .093], [-211.77, -493.82, .054, .034, .054],
+    [-211.98, -493.88, .128, .06, .13], [-211.44, -493.30, .06, .029, .034],
+    [-210.56, -495.54, .097, .06, .10], [-210.34, -495.78, .23, .105, .21],
+    [-209.87, -496.29, .52, .29, .31], [-209.42, -496.12, .22, .13, .19],
+    [-209.60, -496.66, .12, .084, .11], [-209.52, -495.82, .107, .074, .095],
+    [-209.22, -496.54, .29, .12, .135], [-209.27, -496.33, .1, .069, .09],
+    [-208.91, -496.84, .115, .069, .1], [-208.81, -497.04, .049, .04, .055],
+    [-208.37, -497.48, .083, .045, .078], [-208.52, -497.22, .044, .025, .035],
   ].map(([x, z, w, h, depth]) => {
     const dx = x - base.x, dz = z - base.z;
-    const y = island.terrain.heightAt(x, z) - .27 * h;
+    const y = bed(x, z) - .27 * h;
     return [dz * dir.x - dx * dir.y, dx * dir.x + dz * dir.y, y, w, h, depth];
   });
   const rocks = shingleMesh(island.river.fall, material, [

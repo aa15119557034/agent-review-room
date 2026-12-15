@@ -80,6 +80,68 @@ function freezerTrim(F, enamel) {
   F.box(enamel, '#86dcc0', .026, .012, .006, .414, .165, .323);
 }
 
+// The existing concrete tread, approach ramp, tactile tiles and walk boxes
+// belong to shopsA. Add only the folded nosings and surface joints here.
+function entranceSteps(W, material, ground) {
+  const face = '#b9bbc0', joint = '#8a8c93';
+  const landing = .30, tread = .14;
+
+  function edge(x0, x1, y, z) {
+    // The last 30 mm of the tread are clear of the warning dots. Roll the
+    // metal lip over the corner and inset the non-slip strip behind it.
+    const length = x1 - x0, x = (x0 + x1) / 2;
+    const trim = rawOf(`w1-nosing|${length}`, () => {
+      const geo = new RoundedBoxGeometry(length, .041, .028, 3, .010);
+      const { position, normal } = geo.attributes, shade = [];
+      for (let i = 0; i < position.count; i++) {
+        const light = .88 + .33 * position.getY(i) / .041 + .085 * normal.getY(i);
+        shade.push(light, light, light + .05 * (1 - light));
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+      return geo;
+    });
+    W.raw(material, '#c0cbd0', trim, x, y - .0165, z - .001);
+    W.box(material, '#566575', length - .026, .006, .014, x, y + .001, z - .019,
+      { skip: 'df' });
+    W.box(material, '#747983', length - .012, .011, .008, x, y - .038, z + .002,
+      { skip: 'b', contact: [1, 1.04, .69] });
+  }
+
+  // Continue the native two-metre joints around the front face in 50 cm
+  // panels. The dark foot follows the pitched pavement outside the stairs.
+  function course(x0, x1, y, z, depth, floor, divisions) {
+    const ends = [x0, ...divisions, x1];
+    for (let i = 1; i < ends.length; i++) {
+      const a = ends[i - 1], b = ends[i], x = (a + b) / 2;
+      const low = floor(a), high = floor(b), toe = (low + high) / 2;
+      const slope = Math.atan2(high - low, b - a);
+      W.box(material, face, Math.hypot(b - a, high - low), .028, .005,
+        x, toe + .012, z + .001, { rz: slope, skip: 'blrd', contact: [1, .44, 1] });
+      if (i === ends.length - 1) continue;
+      const h = y - .044 - high;
+      W.box(material, joint, .006, h, .008, b, high + h / 2, z,
+        { skip: 'blrdt', contact: [1, .7, 1] });
+      W.box(material, joint, .006, .005, depth - .034, b, y, z - depth / 2 - .013,
+        { skip: 'dbflr' });
+    }
+  }
+  edge(-.30, 2.30, tread, -1.04);
+  edge(-2.2, 2.60, landing, -1.4);
+  // The two short returns beside the lower tread meet the pavement;
+  // between them the landing meets the level concrete below.
+  course(-.30, 2.30, tread, -1.04, .36, x => ground(W, x, -1.04) + .02,
+    [.2, .7, 1.2, 1.7, 2.2]);
+  course(-2.2, -.3, landing, -1.4, 1.2, x => ground(W, x, -1.4) + .02,
+    [-1.7, -1.2, -.7]);
+  course(-.3, 2.3, landing, -1.4, 1.2, () => tread, [-.2, .3, .8, 1.3, 1.8]);
+  course(2.3, 2.6, landing, -1.4, 1.2, x => ground(W, x, -1.4) + .02, []);
+  // Anchor the two landing posts where the handrail ends.
+  for (const x of [-1.3, -.4]) {
+    W.cyl(material, '#6b7482', .068, .009, x, .302, -1.47, { seg: 16 });
+    W.cyl(material, '#b5c2c9', .062, .026, x, .315, -1.47, { seg: 16, rTop: .036 });
+  }
+}
+
 // All frames look out from their wall. This batch is separate from the buildings:
 // price cards, foliage and small fittings should never receive wall posters.
 export function addLaneDetails(ctx, root) {
@@ -151,6 +213,7 @@ export function addLaneDetails(ctx, root) {
     const W = Frame.at(gb, f.x, f.y, f.z, f.rotY);
     const F = W.sub(fx, base, fz);
     freezerTrim(F, M.plain);
+    entranceSteps(W, M.plain, H.gy);
     print(F, 0, 0.89, 0.228, 0, 0.36, 0.315);
     print(W, 1, 0.99, 0.131, rx, ry + 1.38, rz + 0.22);
     contact(W, fx, fz, 1.32, 0.95, 0.02);
