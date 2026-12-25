@@ -725,6 +725,7 @@ void main(){`, 'cascade rock toes');
   float surfaceDepth = 0.0;
   vec2 bankSlope = vec2(0.);
   float tintDepth = 0.0;
+  ${night ? '' : 'float poolBand = 0., shelfRay = 0.; vec2 shelfXZ = refr;'}
   // The low camera can see a long way along the gravel line. Resolve the
   // water/ground intersection independently of the close-up foam texture.
   float bankRange = cascade * (1.0 - smoothstep(9.0, 16.0, dist));
@@ -740,10 +741,20 @@ ${shingleSlope}
     // trench doesn't drag the gravel right across the point of contact.
     vec3 ray = refract(-V, N, .7502);
     vec2 bottom = P.xz + ray.xz * (min(surfaceDepth, 1.35) / max(.32, -ray.y));
-    refr = mix(refr, bottom, bankRange * (1. - smoothstep(.85, 2., surfaceDepth)));
+    refr = mix(refr, bottom, bankRange * (1. - smoothstep(.85, 2., surfaceDepth)));${night ? '' : `
+    // Bend the mineral detail and transmitted light together. Leave the
+    // bathymetry fixed: a single offset sample can cross the entire drop.
+    float poolRange = distance(P.xz, uFallBase.xy);
+    poolBand = smoothstep(4.5, 10., poolRange) * (1. - smoothstep(32., 51., poolRange));
+    shelfRay = poolBand * cascade * smoothstep(1.1, 3.5, surfaceDepth)
+             * (1. - smoothstep(14., 29., surfaceDepth));
+    float travel = 4. * surfaceDepth / (4. + surfaceDepth);
+    shelfXZ = mix(refr, P.xz + ray.xz * (travel / max(.32, -ray.y)), shelfRay);`}
   }
   float bedH = terrainH(refr);
   if (cascade > 0.) bedH = mix(bedH, cascadeBed(refr, bedH), uCascadeLod);`, 'cascade region');
+    if (!night) water.fragmentShader = insert(water.fragmentShader, 'vec2 cuv = refr * 0.19 + N.xz * 0.6;',
+      'vec2 cuv = shelfXZ * 0.19 + N.xz * (.6 - .32 * shelfRay);', 'cascade transmitted light');
     water.fragmentShader = insert(water.fragmentShader, 'vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);', `vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);
   if (cascade > 0.0){
     vec3 cascadeLight = (uSunColor * (0.10 + 0.34 * sunVis) + uAmbSky * 0.60) * ${afternoon ? '0.70' : night ? '3.2' : '1.0'};
@@ -787,11 +798,9 @@ ${shingleSlope}
     body = mix(body, mix(shelfCol, channelCol, channel) * cascadeLight, cascade);${night ? '' : `
     // The basin falls to 40 m just beyond the shelves. Read
     // the slope in world space and let the water bend its visible edge.
-    float poolRange = distance(P.xz, uFallBase.xy);
-    float poolWeight = smoothstep(4.5, 10., poolRange) * (1. - smoothstep(32., 51., poolRange));
-    poolWeight *= smoothstep(.12, .94, tintDepth) * ${afternoon ? '.94' : '.52'};
+    float poolWeight = poolBand * smoothstep(.12, .94, tintDepth) * ${afternoon ? '.94' : '.52'};
     if (poolWeight > 0.) {
-      vec2 floorXZ = mix(P.xz, refr, .58);
+      vec2 floorXZ = mix(P.xz, shelfXZ, .58);
       vec3 slope = terrainN(floorXZ, 0.);
       float face = smoothstep(.49, .96, dot(slope, uSunDir)) * sunVis;
       float skyAccess = smoothstep(.26, .39, light.g);
@@ -802,12 +811,18 @@ ${shingleSlope}
       float trench = smoothstep(22., 32., shoal);
       float reef = smoothstep(.52, .63, .55 * joint.x + .45 * nz.g + .11 * (.58 - slope.y));
       vec3 mint = mix(vec3(.042,.365,.46), vec3(.133,.65,.55), .29 + .71 * face);
-      mint *= .88 + .14 * stone + .12 * caust;
+      // The moving light field resolves on sunward rock and diffuses
+      // below the ledge. Preserve its measured mean as contrast falls off.
+      float sunward = sunVis * saturate(dot(slope, uSunDir));
+      float beam = sunward * exp2(-.118 * bedDepth);
+      float focus = (caust - .398) * (.096 + .64 * beam);
+      mint *= .928 + .14 * stone;
       // A little ochre from the lit wall remains visible on the shallow
       // ledges. Recessed outcrops stay cool even in the sun.
       float rockLight = face * (1. - smoothstep(1., 11., bedDepth));
       mint = mix(mint, vec3(.32,.53,.34), .67 * rockLight);
       mint = mix(mint, vec3(.021,.154,.221), reef * (.76 - .28 * skyAccess));
+      mint *= 1. + focus * vec3(.78, 1., .95);
       vec3 blue = mix(vec3(.022,.087,.239), vec3(.062,.262,.455), smoothstep(.36, .61, basinCloud));
       vec3 pool = mix(mint, blue, trench) * (.88 + .14 * skyAccess);
       body = mix(body, pool * cascadeLight, poolWeight * cascade);

@@ -61,7 +61,7 @@ function impactFoam(island) {
     // coordinate with the lower outgoing fold. Keep the two returns low.
     // Halve the spacing across this tight inner curl without subdividing
     // the much flatter spray and the outgoing sheets.
-    for (let x = -7.5; x < 8; x++) fans.push(x, side, .5, 4.5);
+    for (let x = -7.5; x < 8; x++) fans.push(x, side, .5, side < 0 ? 4.25 : 4.5);
     // Return the breaker around each end of the impact. Adjacent grids
     // follow a common semicircle, including the roll of its crest.
     for (const arc of [-2, 0, 2]) fans.push(arc, side, 1, 3.5);
@@ -244,8 +244,27 @@ void main(){
         float curl = .24 + .16 * roll + .083 * swell + .76 * drift;
         curl += vImpact * (.053 + .055 * roll - .068 * vNotch);
         lift += vImpact * (.031 * tongue - .064 * vNotch) * tip;
-        float throwD = crestRun + curl * tip + .066 * tongue * rise;
+        // The backwash surges sideways in short packets. Let a trough
+        // collapse across the full section before the next shoulder rises.
+        float washBack = vImpact * (1. - step(0., side));
+        float runBack = .5 + .5 * sin(3.61 * x + 3.8 * uTime - 1.87 + .69 * eddy + .48 * swell);
+        float trough = runBack * runBack * (.86 - .13 * split);
+        float spread = washBack * (.36 + .092 * eddy + .084 * roll);
+        float throwD = crestRun + (curl - .092 * washBack) * tip + .066 * tongue * rise;
+        throwD += spread * (v - .14);
+        lift *= 1. - washBack * (.045 + .108 * gap);
+        // Carry water out of the trough along the pool instead of
+        // stretching a tall perforated sheet straight down from the rim.
+        float skirt = smoothstep(.31, .82, v);
+        float spillOut = washBack * (.31 + .08 * trough + .14 * roll);
+        throwD += spillOut * skirt;
+        lift += washBack * (.033 * (1. - trough) - (.115 + .32 * lift) * trough);
         lane.x = x + rise * (.135 * swell + .069 * eddy + .018 * tongue);
+        lane.x += washBack * (.135 + .035 * swell) * skirt;
+        // Small pulses overtake the crest. Their ridges travel with
+        // the bubbles that emerge from the cross-current below.
+        float rip = sin(12.1 * x + 4.86 * uTime + 1.23 * ripple);
+        lift += washBack * (.027 * rip + .017 * spume) * tip;
         float contact = curtainLanding(lane.x);
         lane.y = contact + side * throwD;
         // Carry the high shoulder past the start of each turn. The lower
@@ -438,11 +457,42 @@ void main(){
     // Tinted depths on the underside and flecks of air crossing the top.
     vec2 jet = vec2(127. * vSheet.x + 63. * uTime, dot(vWorld.xz,uFlow) * 96. + vWorld.y * 93.);
     vec2 swirl = ntex(jet).rg;
-    float froth = ntex(jet * 2.15 + 17. * swirl).b;
+    float froth = ntex(jet * 3.45 + 22. * swirl).b;
     float cloud = .51 * swirl.r + .28 * swirl.g + .21 * froth;
     float top = smoothstep(-.59, .74, vSheet.y + .67 * (swirl.r - .5));
-    cover = smoothstep(.36,.57,cloud + .092 * top - .21 * vNotch + .21 * (froth - .5));
+    cover = smoothstep(.36,.57,cloud + .069 * top - .21 * vNotch + .33 * (froth - .5));
     white = mix(.128, .47, top) + .5 * smoothstep(.4, .68, cloud + .51 * (froth - .5));
+  } else if (vSeed > 4. && vSeed < 4.375) {
+    // The inward surge entrains air at impact. Carry the bubbles over
+    // the rim with the flow, stretching them down the faster face.
+    float t = vSheet.y - .43;
+    float x = vSheet.x * 10.;
+    vec2 roll = vec2(109. * x + 42. * uTime, 254. * t - 129. * uTime);
+    vec3 foam = ntex(roll).rgb;
+    vec2 curl = ntex(roll * vec2(2.16,1.74) + 31. * foam.gb).ga;
+    vec2 spray = ntex(roll * vec2(5.1,3.4) + 26. * curl).rb;
+    float lip = t + .23 * (foam.g - .5) + .14 * (curl.r - .5);
+    float top = 1. - smoothstep(.035,.229,abs(lip));
+    float gap = vNotch * smoothstep(-.22,.07,lip);
+    float air = dot(foam,vec3(.39,.17,.12)) + .21 * curl.g + .11 * spray.r;
+    float fizz = .5 * curl.r + .32 * spray.g + .18 * foam.b;
+    float lace = 1. - smoothstep(.012,.106,abs(curl.g - foam.b));
+    // The white crest splits into ribs. Leave deeper blue pockets at
+    // the base and let the whitewater close up where it meets the pool.
+    float base = 1. - smoothstep(.14,.48,vWorld.y + .29 * (foam.g - .5));
+    float face = air + .39 * (fizz - .5) + .09 * lace;
+    float aerated = smoothstep(.389,.615,face + .077 * top - .118 * gap);
+    float bubble = smoothstep(.43,.64,spray.r + .14 * (curl.r - .5));
+    float window = smoothstep(.15, .46, abs(lip));
+    float holes = face + .062 * top - .15 * gap - .09 * window;
+    cover = smoothstep(.39,.55,holes + .103 * (spray.g - .5));
+    cover *= smoothstep(-.036, .203, vWorld.y + .42 * (fizz - .5));
+    float detail = .48 * bubble + .28 * lace + .24 * curl.g;
+    float spill = smoothstep(.026,.19,lip) * (1. - base);
+    float shade = (.064 + .54 * aerated + .31 * detail) * (1. - .43 * spill);
+    float thread = smoothstep(.38, .68, .5 * curl.g + .33 * foam.g + .17 * spray.r);
+    float rim = .29 + .23 * thread + .18 * aerated + .30 * detail;
+    white = mix(shade,rim,top * (1. - gap));
   } else if (vSeed < 0.0) {
     // Curved droplets have a cool core and an off-centre glint.
     vec2 drop = vec2(vSheet.x, vSheet.y * 2. - 1.);
