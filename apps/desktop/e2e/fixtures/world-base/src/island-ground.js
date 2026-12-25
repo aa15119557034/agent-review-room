@@ -673,6 +673,42 @@ ${SWARD_EXPOSURE}
 }
 
 /** Flower petals (meadow flower shells, vertex shader). */
+// The paired banks follow the winding trail. A fixed mip keeps the same
+// broad shoulders in every blade shell and in the flower field between them.
+const WEST_BANKS = /* glsl */`
+vec2 westBanks(vec2 xz) {
+  vec2 p = xz + vec2(335., 510.);
+  if (abs(p.x) >= 18. || abs(p.y) >= 6.7) return vec2(0.);
+  float edge = abs(westOffset(p));
+  float band = smoothstep(.92, 1.55, edge) * (1. - smoothstep(4.1, 6., edge))
+             * (1. - smoothstep(12., 18., abs(p.x)));
+  if (band <= 0.) return vec2(0.);
+  vec2 q = vec2(p.x + .41 * p.y, p.y - .32 * p.x);
+  vec2 mass = textureLod(uNoiseTex, q / vec2(32., 10.) + vec2(.37, .61), 2.).rg;
+  float ridge = smoothstep(.36, .68, mass.x + .14 * (mass.y - .5));
+  float pocket = smoothstep(.43, .70, mass.y) * (1. - .78 * ridge);
+  return vec2(ridge, pocket) * band;
+}
+`;
+
+export function patchGladeBlades(shader) {
+  shader = insert(shader, 'void main(){', `${WEST_BANKS}
+void main(){`, 'west grass shoulders');
+  const fan = 'tilt = mix(tilt, min(tilt, .57 + .24 * rnd.w), fanSpine);';
+  shader = insert(shader, fan, `${fan}
+  // Raise the crest and let the shorter basal shoots spill out along it.
+  // A passing wake still flattens the tuft. No root or LOD weights move.
+  vec2 banks = westBanks(xz);
+  float bankLift = banks.x * (1. - passing);
+  hgt *= 1. + bankLift * (.30 + .23 * rnd.z);
+  tilt += bankLift * (.12 + .23 * sprout) * (1. - .65 * tilt);`, 'west grass height');
+  const tint = 'tint *= 1. - sprout * (.17 - .17 * t);';
+  return insert(shader, tint, `${tint}
+  // Keep the foot cool under the taller shoots. Only tips already receiving
+  // light pick up the warm straw colour.
+  tint *= mix(vec3(1.), mix(vec3(.65,.76,.83), vec3(1.14,1.08,.94), smoothstep(.28, .94, t)), banks.x);`, 'west grass folds');
+}
+
 export function patchPetals(vertexShader, p, shortOpenStems = false) {
   let shader = insert(vertexShader, 'vec3 petal = flowerPetal(species, rnd.z);',
     `vec3 petal = flowerPetal(species, rnd.z);
@@ -681,6 +717,7 @@ export function patchPetals(vertexShader, p, shortOpenStems = false) {
     shader = insert(shader, 'void main(){', `
 ${SWARD_SHADOW}
 ${SWARD_DAPPLE}
+${WEST_BANKS}
 void main(){`, 'flower bed dapple');
     const seed = 'vec2 xz = placeInstance(rnd);';
     shader = insert(shader, seed, `${seed}
@@ -694,6 +731,7 @@ void main(){`, 'flower bed dapple');
     const shadow = 'light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));';
     shader = insert(shader, shadow, `${shadow}
   light.r = max(light.r, 0.38 * swardCrest(xz));
+  vec2 banks = westBanks(xz);
   float canopyShade = swardTreeShade(root, distance(root, uCamPos));
   light.r *= 1.0 - 0.81 * canopyShade;
   #ifndef FLOWER_BED
@@ -715,11 +753,16 @@ void main(){`, 'flower bed dapple');
   stemH *= mix(0.47, 0.64, smoothstep(0.13, 0.38, splat.r));
   stemH *= 1.0 - .32 * canopyShade;
   #endif`, 'short open-meadow stems');
+    const place = 'float wood = westWood(xz) * smoothstep(1.25, 1.85, abs(xz.y + 510.));';
+    shader = insert(shader, place, `${place}
+  stemH += .112 * banks.x + .056 * banks.y;`, 'west flower stem reach');
     const habitats = p.flowerBeds.map(({ bounds: [x0, z0, x1, z1], feather }) =>
       `smoothstep(0.0, ${f(feather)}, min(min(xz.x - ${f(x0)}, ${f(x1)} - xz.x), min(xz.y - (${f(z0)}), (${f(z1)}) - xz.y)))`);
     const cover = habitats.reduce((a, b) => `max(${a}, ${b})`, '0.0');
     const keep = 'float keep = step(r2.x, dens * 1.08) * step(0.03, dens);';
-    shader = insert(shader, keep, `${keep}
+    shader = insert(shader, keep, `// Bloom in the gaps between sweeps. Native and planted stems remain.
+  dens += .24 * banks.y * smoothstep(.64, .89, splat.a) * (1. - smoothstep(.16, .62, dens));
+  ${keep}
   // Leave a few smaller wildflowers in the gaps between authored clusters.
   float bedMix = ${cover};
   keep *= step(bedMix * 0.78, r2.w);`, 'flower bed spacing');

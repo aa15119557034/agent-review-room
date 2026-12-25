@@ -95,6 +95,7 @@ export function createStationWalker(station, dom) {
 
   const walker = {
     position, worldPosition,
+    get grounded() { return grounded; },
     get enabled() { return enabled; },
     set enabled(value) { walker.setEnabled(value); },
     get view() { return mode; },

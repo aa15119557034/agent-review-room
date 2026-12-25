@@ -9,15 +9,102 @@
 </head>
 <body>
   <canvas id="world" tabindex="0" aria-label="桜ヶ丘车站与港湾岛"></canvas>
-  <div id="loading"><strong>桜ヶ丘 · 港湾岛</strong><span id="load-message">正在铺开岛屿…</span></div>
+  <div id="loading">
+    <svg class="coast" viewBox="0 0 1500 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop stop-color="#388cce"/><stop offset=".44" stop-color="#8bdafa"/><stop offset=".71" stop-color="#fff2d6"/>
+        </linearGradient>
+        <linearGradient id="sea" x2=".18" y2="1">
+          <stop stop-color="#50add1"/><stop offset=".45" stop-color="#71e2e3"/><stop offset="1" stop-color="#2586af"/>
+        </linearGradient>
+        <radialGradient id="sun"><stop stop-color="#fffdf1"/><stop offset=".22" stop-color="#fff9d7" stop-opacity=".83"/><stop offset="1" stop-color="#fff5cd" stop-opacity="0"/></radialGradient>
+        <g id="cloud">
+          <path fill="#fffefa" d="M0 211q31-22 62-15 10-19 37-15 6-44 55-41-4-31 33-35-11-27 17-40 0-25 25-26 39-68 106-18 24-3 31 22 53-3 54 59 40-17 58 19 35-12 51 30 50-9 69 33l57 11-73 2 119 12Z"/>
+          <path fill="#dceffc" d="M51 209l90-25q10-32 54-23-16-24 13-29-9-39 36-39-6-46 43-47 39-21 57 26 43-2 33 41 22-15 36 10-13 3-16 19 65-13 70 36 58-22 78 14l67 14Z"/>
+          <path fill="#cbe3f6" d="M148 207l111-24q9-37 55-31 29-20 50 8-23-3-36 17 32-8 55 20l81 9Z"/>
+        </g>
+        <g id="house"><path fill="#fff5de" d="M0 0h40v26H0z"/><path fill="#95b4c8" d="M28 0h12v26H28zM6 8h7v10H6zm11 0h7v10h-7z"/><path fill="#e57659" d="M-4 1l9-13h26L43 1z"/></g>
+        <path id="gull" d="M0 0Q15-3 22 6q9-12 24-11Q32-2 22 12 12 3 0 0" fill="#447199"/>
+        <path id="glint" fill="white" d="M0-14Q1-1 15 0 1 1 0 14-1 1-15 0-1-1 0-14"/>
+      </defs>
+      <path fill="url(#sky)" d="M0 0h1500v900H0z"/>
+      <path d="M-40 211Q560 97 1190 47L487 136 88 196l345-50Z" fill="#fff" opacity=".46"/>
+      <use href="#cloud" transform="translate(-375 270) scale(1.27)"/>
+      <use href="#cloud" transform="translate(650 370) scale(.85)"/>
+      <use href="#cloud" transform="translate(838 116) scale(1.75 1.94)"/>
+      <use href="#cloud" transform="translate(1140 315) scale(1.2)"/>
+      <circle cx="688" cy="469" r="427" fill="url(#sun)"/>
+      <circle cx="688" cy="469" r="48" fill="#fffff8"/>
+      <path fill="#9fc8dc" d="M0 546l115-52 65 12 42-11 82 41 48-3 70 26 96 9 117 35 139-34 55-37 46-12 92-68 63 9 179-59 61 30 125-72 105 28v268H0Z"/>
+      <path fill="#639bb8" d="M0 502l77 7 110 49 84-4 66 31 136 33h253l71-33 72-5 45-23 35-1 146-54 113 6 192-82 53 10 47-14v237H0Z"/>
+      <path fill="url(#sea)" d="M0 611h1500v289H0z"/>
+      <ellipse cx="673" cy="633" rx="297" ry="248" fill="url(#sun)" opacity=".78"/>
+      <path fill="#fffde9" d="M220 611h760l-355 3 169 1-97 4 71 3-208 1 111-5-170-3Zm353 22 170-6-41 6 149 2-237 4 98 5-147 1 93-9Zm-31 27 195-6-69 7 168 4-281 3 120-5Zm24 30 119-10 124 4-122 2 55 5-239 4Zm-89 37 174-8 85 6-136 2 75 7-157 3 65-8Zm93 42 155-9 97 7-217 6Zm-98 39 224-14-25 9 173 3-264 8Z"/>
+      <path fill="#e4fffe" opacity=".72" d="M0 650l282 4-282 2Zm198 39 215-6 51 5Zm99 43 146-6-73 7Zm-179 47 240-7-104 8Zm613-75 491-19-189 12Zm144 50 490-29-50 18Zm-148 79 347-18-116 13ZM0 854l452-13L0 871Z"/>
+      <g transform="translate(1020 409)">
+        <path fill="#fffae6" d="M-21 0h42l16 150h-74Z"/>
+        <path fill="#abcad4" d="M6 0h15l16 150H10Z"/>
+        <path fill="#e96656" d="M-24 30h48l4 32h-56zM-31 100h62l4 30h-70z"/>
+        <path fill="#315772" d="M-29-8h58v12h-58zM-20-41h40v33h-40zM-28-41l28-21 28 21zM-3-79h5v27h-5zM-10 75h8v13h-8z"/>
+        <path fill="#ffe3a5" d="M-16-36h10v21h-10zM-2-36h11v21H-2z"/>
+        <path fill="none" stroke="#315772" stroke-width="2" d="M-29-5v-16h58v16m-54 0v-16m50 0v16"/>
+      </g>
+      <path fill="#30798a" d="M852 610l24-32 33-2 45-37 63-7 51 9 25-20 59 6 53-38 61 5 98-52 136 8v231l-563-32Z"/>
+      <path fill="#82b962" d="M864 603q35-23 53-24l47-34 54-13 43 7 33-18 58 6 53-38 61 5 98-52 136 8-156 49-103 45-182 17-97 30Z"/>
+      <use href="#house" x="944" y="561"/><use href="#house" x="1083" y="551"/><use href="#house" x="1124" y="563"/>
+      <use href="#house" x="1180" y="533"/><use href="#house" x="1213" y="549"/>
+      <path fill="#36637b" d="M780 644l88-33 33-3 44-20 87-4 69-26 56 11 41-10 116-61 54 2 132-44v248l-251 16-96-38-199-20Z"/>
+      <path fill="#589467" d="M842 621l89-36 50 1 37-11 26 5 65-29 53 13 106-43 33-26 52 6 147-70v184l-324 39-70-27-110 21Z"/>
+      <path fill="#d9dbb7" d="M779 643l71-22 149 22 103-23 183 60-67 36-134-36-82-13-47 5Z"/>
+      <path fill="#fff" d="M755 643l245 20 120 18-154-10-110-17-131-6 85 1Z"/>
+      <path fill="#256473" d="M835 900l143-55 25-5 54-77 62-21 45-69 71-23 22-48 77-26 18-42 148-69v435Z"/>
+      <path fill="#7aac61" d="M855 900l121-53 62-65 101-51 36-63 60-18 22-48 77-26 18-42 148-69v153l-134-6 35 43-161 11 44 22-123 16-53 70-83 30Z"/>
+      <path fill="#224965" d="M0 900V718l46 56 34-30 63 60 41-26 91 78 87 5 105 39Z"/>
+      <use href="#gull" transform="translate(786 252) rotate(-11)"/><use href="#gull" transform="translate(882 214) scale(.71) rotate(15)"/>
+      <use href="#gull" transform="translate(833 296) scale(.49)"/>
+      <use href="#glint" x="570" y="680"/><use href="#glint" x="784" y="738"/><use href="#glint" x="385" y="770"/>
+    </svg>
+    <div class="title">
+      <small>SAKURAGAOKA</small>
+      <strong>港湾岛</strong>
+      <span>桜ヶ丘</span>
+    </div>
+    <div class="status"><span role="status" id="load-message">正在铺开岛屿…</span></div>
+  </div>
   <header id="panel">
-    <div><span class="eyebrow">WORLD STUDY · X-51</span><h1>桜ヶ丘 · 港湾岛</h1></div>
-    <nav aria-label="固定机位">
+    <div class="bar">
+      <button class="toggle" aria-controls="atlas" aria-expanded="false" aria-label="海岛地图">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5l6-3 8 3 6-3v17l-6 3-8-3-6 3zM8 2v17M16 5v17"/></svg>
+        地图
+      </button>
+      <button id="walk">进入步行</button>
+      <button class="toggle" aria-controls="settings" aria-expanded="false" aria-label="设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+      </button>
+    </div>
+    <section id="atlas" hidden>
+      <div class="heading"><h1>桜ヶ丘 · 港湾岛</h1><button class="close" aria-label="关闭地图">×</button></div>
+      <div class="map">
+        <canvas id="relief" width="540" height="360" aria-label="港湾岛地形"></canvas>
+        <button data-pin="sample-h-north">村道</button>
+        <button data-pin="cascade-overview">瀑布</button>
+        <button data-pin="sample-f-hillside">山坡</button>
+        <button data-pin="sample-e-harbour">码头</button>
+        <button data-pin="station-street">车站</button>
+      </div>
+      <h2>步行路线</h2>
+      <nav aria-label="自然步行">
+        <button data-walk="trail">林缘望瀑</button><button data-walk="shore">浅滩踏水</button>
+      </nav>
+      <h2>固定机位 <small>1 – 6</small></h2>
+      <nav aria-label="固定机位">
       <button data-view="station-street">1 街道</button><button data-view="station-port">2 港镇</button>
       <button data-view="island-aerial">3 全岛</button><button data-view="shop-interior">4 店内</button>
       <button data-view="service-corner">5 服务角</button><button data-view="laundry-details">6 店前细节</button>
     </nav>
-    <nav aria-label="美术对照机位">
+    <h2>街区特写</h2>
+      <nav aria-label="美术对照机位">
       <button data-view="art-a-street">A 主街</button><button data-view="art-b-konbini">B 便利店正面</button>
       <button data-view="art-c-alley">C 公寓后巷</button><button data-view="art-d-laundry">D 洗衣店</button>
     </nav>
@@ -29,17 +116,33 @@
         <button data-view="cascade-overview">峡谷瀑布</button><button data-view="cascade-bank">瀑布岩岸</button>
       </nav>
     </details>
-    <nav aria-label="自然步行">
-      <button data-walk="trail">林缘望瀑</button><button data-walk="shore">浅滩踏水</button>
-    </nav>
-    <div class="options">
-      <button id="walk">进入步行</button><button id="camera">第三人称 · V</button>
-      <label><input type="checkbox" id="toon" checked> 统一色阶与描边</label>
-      <label><input type="checkbox" id="effects"> 运动模糊与光束</label>
-    </div>
-    <details class="credits"><summary>场景与素材来源</summary><p><a href="https://github.com/jjcm/petalwake">Petalwake · Jacob Miller</a> · <a href="https://github.com/kiarashfa/sakuragaoka">桜ヶ丘 · kiarashfa</a><br><a href="https://polyhaven.com/a/plastic_crate_02">Plastic Crate 02 · Fabi_G</a> · <a href="https://polyhaven.com/a/worn_shutter">Worn Shutter · Dimitrios Savva</a><br><a href="https://polyhaven.com/a/white_plaster_02">White Plaster 02 · Rob Tuytel</a> · <a href="https://polyhaven.com/a/rectangular_facade_tiles">Rectangular Facade Tiles · Charlotte Baglioni</a>（<a href="https://polyhaven.com/license">CC0</a>）<br>完整来源、适配与历史候选见 <a href="./THIRD-PARTY.md">素材说明</a>。</p></details>
+
+    </section>
+    <section id="settings" hidden>
+      <div class="heading"><h2>设置</h2><button class="close" aria-label="关闭设置">×</button></div>
+      <h2>画面与视角</h2>
+      <div class="options">
+        <label>统一色阶与描边<input type="checkbox" id="toon" checked></label>
+        <label>运动模糊与光束<input type="checkbox" id="effects"></label>
+        <div>步行视角<button id="camera">第三人称 · V</button></div>
+      </div>
+      <h2>声音</h2>
+      <div class="options">
+        <div><button id="sound-toggle" aria-pressed="false"><span id="sound-label">开启声音</span></button><span id="sound-status" role="status"></span></div>
+        <label>音乐<input type="range" min="0" max="100" id="music-volume" value="38"></label>
+        <label>音效<input type="range" min="0" max="100" id="effects-volume" value="65"></label>
+      </div>
+      <h2>操作</h2>
+      <p>WASD 移动 · Shift 跑步 · 空格跳跃<br>鼠标拖动转向 · V 切换步行视角<br>1–6 切换固定机位 · H 隐藏或显示界面<br>Esc 收起菜单或释放鼠标</p>
+      <details class="credits"><summary>场景与素材来源</summary><p><a href="https://github.com/jjcm/petalwake">Petalwake · Jacob Miller</a> · <a href="https://github.com/kiarashfa/sakuragaoka">桜ヶ丘 · kiarashfa</a><br><a href="https://polyhaven.com/a/plastic_crate_02">Plastic Crate 02 · Fabi_G</a> · <a href="https://polyhaven.com/a/worn_shutter">Worn Shutter · Dimitrios Savva</a><br><a href="https://polyhaven.com/a/white_plaster_02">White Plaster 02 · Rob Tuytel</a> · <a href="https://polyhaven.com/a/rectangular_facade_tiles">Rectangular Facade Tiles · Charlotte Baglioni</a>（<a href="https://polyhaven.com/license">CC0</a>）<br>完整来源、适配与历史候选见 <a href="./THIRD-PARTY.md">素材说明</a>。</p></details>
+    </section>
   </header>
-  <footer id="help"><span id="mode">固定机位</span><span>WASD 移动 · Shift 跑步 · 鼠标转向 · V 切视角 · Esc 释放鼠标 · H 隐藏面板</span><output id="performance"></output></footer>
+  <footer id="help">
+    <span id="mode">固定机位</span>
+    <span class="hint"><kbd>H</kbd> 隐藏界面</span>
+    <output id="performance"></output>
+  </footer>
+  <script type="module" src="./src/island-ui.js"></script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

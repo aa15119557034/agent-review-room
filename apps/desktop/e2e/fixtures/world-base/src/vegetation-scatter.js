@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadTable, loadModels, pickWeighted, makeMaterial, makeMaterialSet, makeBatch, makeBatches, partitionOpaqueInstances, limitInstancedDetailDistance, getAerial, getContext, hash32, rngFrom, fbm, noise2, smooth, focusFalloff } from './scatter-common.js';
 import { addStationLawn } from './transition.js';
+import { NANO_E } from '../upstream/sakuragaoka/src/world/environment/common.js';
 import { groundFor, SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, SWARD_EXPOSURE } from './island-ground.js';
 import { ATMOSPHERE, CLOUD_SHADOW, NOISE, TERRAIN_LOOKUP, VALUE_NOISE_2D } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
@@ -386,6 +387,39 @@ function orientCrowns(trees, species, [sunX, , sunZ]) {
   });
 }
 
+// The bank beside the rapeseed field is seen along its length. Bury
+// the tapered cores up to their broad shoulders, then carry leaves down
+// the field side with the same shrub batches used along the lawn.
+function fieldBorder({ rows, x1, seed, bushes, models, ctx, addShrub, room, nearProp, onRoad }) {
+  const tilt = new THREE.Matrix4();
+  for (const { x, y, z, matrix } of rows) {
+    if (x !== x1 || z < ctx.oz + NANO_E.z0 - 5 || z > ctx.oz + NANO_E.z1 + 9) continue;
+    const random = rngFrom(hash32(seed, 918, x * 100, z * 100));
+    const sweep = smooth(.31, .72, noise2(x, z, 5.7, seed + 82));
+    const sy = .55 + .36 * matrix.elements[5] + .21 * sweep + .14 * random();
+    const pitch = Math.atan2(ctx.groundY(x, z - 1) - ctx.groundY(x, z + 1), 2);
+    const yaw = (random() < .5 ? 1 : -1) * Math.PI / 2 + .45 * (random() - .5);
+    matrix.makeRotationY(yaw).premultiply(tilt.makeRotationX(pitch))
+      .scale(new THREE.Vector3(.99 + .16 * random(), sy, .93 + .23 * random()));
+    matrix.setPosition(x + .17 * (random() - .5), y - .32 * sy, z);
+
+    const shoots = random() < .31 ? 2 : 3;
+    for (let i = 0; i < shoots; ++i) {
+      const low = i < 2;
+      const px = x + (low ? -.43 : .13) + .16 * (random() - .5);
+      const pz = z + (low ? i - .5 : 0) + (low ? .53 : 1.54) * (random() - .5);
+      const kind = pickWeighted(random, bushes.models);
+      const scale = low ? .42 + .15 * random() : .59 + .21 * random();
+      const size = models[kind].size;
+      const r = Math.hypot(size[0], size[2]) * scale / 2;
+      if (room(px, pz, r, { corr: 1.5 }) || onRoad(px, pz, r + 1.2) || nearProp(px, pz, r + .4)) continue;
+      const height = low ? .42 + .25 * random() + .11 * sweep : .83 + .34 * random() + .31 * sweep;
+      addShrub({ x: px, y: ctx.groundY(px, pz) - .078, z: pz, r, kind, yaw: random() * Math.PI * 2,
+        sx: scale, sz: scale, sy: height, tint: (low ? .71 : .86) + .26 * random(), tr: .87, tb: .96 });
+    }
+  }
+}
+
 // Break the long clipped silhouette into low banks under groups of taller
 // shoots. Only the two sides facing the south-east lawn take this treatment.
 function lawnBorder({ rows, x1, z1, seed, bushes, models, ctx, addShrub, room, nearProp, onRoad }) {
@@ -576,11 +610,13 @@ export async function createVegetation({ scene, worldBase, island, station, flow
         }
       }
     }
-    lawnBorder({ rows: items[hk] ?? [], x1, z1, seed: P.seed, bushes: SP.bush, models: model,
+    const border = { rows: items[hk] ?? [], x1, z1, seed: P.seed, bushes: SP.bush, models: model,
       ctx, room, nearProp, onRoad, addShrub(shrub) {
         hedgeBushes.push(shrub);
         push(shrub.kind, shrub);
-      } });
+      } };
+    lawnBorder(border);
+    fieldBorder(border);
   }
 
   // ---- grass: tuft rings at tree feet and clusters along roads and walls ----

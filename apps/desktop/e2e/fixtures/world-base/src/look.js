@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { patchGladeBlades } from './island-ground.js';
 import { CURTAIN_LANDING } from './cascade-mist.js';
-import { shingleDisplacement } from './shore-water.js';
+import { shingleDisplacement, shingleSlope } from './shore-water.js';
 import { Pipeline } from '../upstream/petalwake/src/core/pipeline.js';
 import { distanceToRoom } from './shadow-tint.js';
 import { toonEnabled, gradeEnabled, setToonLit } from './toon.js';
@@ -382,6 +383,14 @@ export function createLook(renderer, camera) {
     vec3 gravel = mix(vec3(.055, .063, .082), vec3(.275, .243, .201), smoothstep(.30, .66, chip));
     gravel *= mix(vec3(1.19, 1.08, .96), vec3(.54, .83, 1.06), soak);
     pigment = mix(pigment, gravel * (.78 + .49 * chip), reach * .89);
+    // The height-field normal includes the submerged cliff one cell beyond
+    // the shingle. The flat lip itself must not switch to the cliff material.
+    vec3 facet = normalize(cross(dPx, dPy));
+    float beachLip = (1. - smoothstep(3.8, 6.6, length(P.xz + vec2(214., 490.))))
+                   * (1. - smoothstep(.34, .89, abs(P.y))) * smoothstep(.64, .92, abs(facet.y));
+    beachLip *= shorePaint * smoothstep(.045, .24, slope);
+    rockW *= 1. - beachLip;
+    N = normalize(mix(N, facet * sign(facet.y), beachLip * .88));
     m.c = mix(m.c, pigment, shorePaint * (.70 + .13 * reach));
     vec2 bankUV = (P.xz + vec2(219., 503.)) / 16.;
     float bound = max(abs(bankUV.x - .5), abs(bankUV.y - .5));
@@ -457,6 +466,17 @@ export function createLook(renderer, camera) {
         vec3 relief = vec3(.0, .33 * lip - .23 * cut + .18 * (plane - .5), .35 * (beds.b - .5));
         wallNormal = normalize(wallNormal + westWall * relief);
         seam = max(seam, westWall * cut);
+      }
+      // On a falling tide the narrow cut face behind the pebbles is exposed.
+      // Project wet grit onto that face rather than stretching the top UVs.
+      float cutBank = shorePaint * (1. - smoothstep(.35, 1.15, abs(P.y)))
+                    * (1. - smoothstep(3.3, 6.6, length(P.xz + vec2(214., 490.))));
+      if (cutBank > .0) {
+        vec2 grain = vec2(P.x - .47 * P.z, P.y + .28 * P.z);
+        float chip = shingle(grain, vec2(dPx.x - .47 * dPx.z, dPx.y + .28 * dPx.z),
+                                    vec2(dPy.x - .47 * dPy.z, dPy.y + .28 * dPy.z));
+        vec3 damp = mix(vec3(.037,.049,.059), vec3(.176,.158,.128), smoothstep(.21,.81,chip));
+        stone = mix(stone, damp * (.59 + .8 * chip), cutBank);
       }
       rc = mix(rc, stone, gorge);
       rh = mix(rh, 0.70 - 0.28 * seam, gorge);
@@ -598,6 +618,12 @@ export function createLook(renderer, camera) {
   vec3 foamFace = mix(vec3(.027,.18,.32), vec3(.16,.46,.55), air);
   veil = mix(veil, foamFace, .72 * cover);
   white = mix(white, .12 + .40 * air + crestRim * (.22 + .22 * air), cover);
+  // Aerated strands accelerate down the last few metres with the sheet.
+  float footAir = 1. - smoothstep(.35, 4.3, vWorld.y);
+  float tendril = .46 * pen.g + .30 * folds.y + .24 * pockets;
+  float bubblesAtToe = smoothstep(.36, .69, tendril + .08 * vBend);
+  veil = mix(veil, vec3(.095,.37,.49), footAir * (.21 + .41 * bubblesAtToe));
+  white = max(white, footAir * (.1 + .61 * bubblesAtToe) * (.24 + .76 * smoothstep(.25,.71,front.x)));
   ` + toe, 'fall cross light');
       fall.needsUpdate = true;
     }
@@ -642,8 +668,7 @@ float cascadeBed(vec2 p, float bed){
   return bed;
 }
 void main(){`, 'cascade rock toes');
-    water.fragmentShader = insert(water.fragmentShader, 'float bedH = terrainH(refr);', `float bedH = terrainH(refr);
-  float cascade = (1.0 - smoothstep(55.0, 145.0, distance(P.xz, uFallBase.xy))) * uCascadeLod;
+    water.fragmentShader = insert(water.fragmentShader, 'float bedH = terrainH(refr);', `float cascade = (1.0 - smoothstep(55.0, 145.0, distance(P.xz, uFallBase.xy))) * uCascadeLod;
   float surfaceDepth = 0.0;
   float tintDepth = 0.0;
   // The low camera can see a long way along the gravel line. Resolve the
@@ -651,17 +676,27 @@ void main(){`, 'cascade rock toes');
   float bankRange = cascade * (1.0 - smoothstep(9.0, 16.0, dist));
   float nearPool = cascade * (1.0 - smoothstep(3.0, 8.0, dist)) * (1.0 - smoothstep(.008, .024, wbPoolFootprint));
   if (cascade > 0.0) {
-    bedH = mix(bedH, cascadeBed(refr, bedH), uCascadeLod);
     float ground = terrainH(P.xz);
-    if (bankRange > 0.0 && abs(P.y - ground) < 1.5) ground = mix(ground, beachGround(P.xz), bankRange);
+    if (bankRange > 0.0) ground = mix(ground, beachGround(P.xz), bankRange);
     surfaceDepth = max(P.y - cascadeBed(P.xz, ground), 0.0);
-  }`, 'cascade region');
+    // The short waves displace the mesh after the ocean normal is built.
+    // Restore their analytic slope for refraction and the reflected skyline.
+${shingleSlope}
+    // Snell's law for air into fresh water. Clamp at the shelf so a distant
+    // trench doesn't drag the gravel right across the point of contact.
+    vec3 ray = refract(-V, N, .7502);
+    vec2 bottom = P.xz + ray.xz * (min(surfaceDepth, 1.35) / max(.32, -ray.y));
+    refr = mix(refr, bottom, bankRange * (1. - smoothstep(.85, 2., surfaceDepth)));
+  }
+  float bedH = terrainH(refr);
+  if (cascade > 0.) bedH = mix(bedH, cascadeBed(refr, bedH), uCascadeLod);`, 'cascade region');
     water.fragmentShader = insert(water.fragmentShader, 'vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);', `vec3 body = bedLit * absorb + scat * (1.0 - absorb * 0.9);
   if (cascade > 0.0){
     vec3 cascadeLight = (uSunColor * (0.10 + 0.34 * sunVis) + uAmbSky * 0.60) * ${afternoon ? '0.70' : night ? '3.2' : '1.0'};
     float shelf = smoothstep(0.06, 2.9, depth);
     float basinCloud = ntex(P.xz * 1.54 + N.xz * 5.5).b;
     float channel = smoothstep(4.0, 37.0, depth + (basinCloud - 0.5) * 18.0);
+    channel *= 1. - nearPool * (1. - smoothstep(.20, 1.1, surfaceDepth));
     float stone = smoothstep(0.38, 0.63, nz.g * 0.65 + nz.r * 0.35);
     vec3 shelfRock = mix(vec3(0.08, 0.15, 0.155), vec3(0.28, 0.29, 0.19), stone);
     vec3 shallows = mix(vec3(0.092, 0.432, 0.31), vec3(0.031, 0.306, 0.317), smoothstep(1.6, 12.0, depth));
@@ -676,13 +711,21 @@ void main(){`, 'cascade rock toes');
         float floorY = .25 * (terrainH(at + offset) + terrainH(at - offset)
           + terrainH(at + vec2(offset.y, -offset.x)) + terrainH(at - vec2(offset.y, -offset.x)));
         float band = smoothstep(.006, .046, surfaceDepth) * (1. - smoothstep(.64, 1.4, surfaceDepth));
-        tintDepth = mix(tintDepth, max(0., P.y - floorY), .91 * nearPool * band);
+        // A steep drop beyond the bank should not colour an exposed gravel
+        // triangle with the depth of the adjacent trench.
+        float smoothed = clamp(P.y - floorY, .62 * surfaceDepth, 1.38 * surfaceDepth);
+        tintDepth = mix(tintDepth, smoothed, .91 * nearPool * band);
       }
-      vec2 stones = mix(P.xz, refr, .27 * smoothstep(.01, .43, tintDepth));
-      float gravel = mix(.48, shingle(stones, wbWaterDx, wbWaterDy), .60 - .35 * smoothstep(.04, .38, tintDepth));
+      vec2 stones = mix(P.xz, refr, .72 * smoothstep(.0, .18, surfaceDepth));
+      float gravel = mix(.48, shingle(stones, wbWaterDx, wbWaterDy), .96 - .39 * smoothstep(.12, .86, tintDepth));
       vec3 wet = mix(vec3(.050,.070,.081), vec3(.206,.188,.143), smoothstep(.29, .72, gravel));
-      shelfRock = mix(shelfRock, wet, nearPool);
-      shelf = mix(shelf, smoothstep(.02, .59, tintDepth) * (.76 + .23 * gravel), nearPool);
+      // Keep gravel visible through the first half metre. Warm wavelengths
+      // attenuate fastest and caustics lose contrast below the ledge.
+      float travel = min(tintDepth, 3.) / sqrt(.4375 + .5625 * V.y * V.y);
+      vec3 transmission = exp(-travel * vec3(1.54, .62, .48));
+      vec3 through = wet * (1. + .48 * caust * sunVis) * transmission + shallows * (1. - transmission);
+      shelfRock = mix(shelfRock, through, nearPool);
+      shelf = mix(shelf, smoothstep(.66, 1.9, tintDepth), nearPool);
     }
     vec3 shelfCol = mix(shelfRock, shallows, shelf);
     shelfCol *= 0.74 + 0.32 * stone + caust * 0.24;
@@ -721,7 +764,27 @@ void main(){`, 'cascade rock toes');
   if (cascade > 0.0){
     // Restrict the sea's broad reflection and specular lobe in the sheltered pool.
     vec3 glint = spec / (vec3(1.) + spec * 1.8);
-    col = mix(col, mix(body, refl, F * 0.55) + glint * 0.32, cascade);
+    // A low sight line reflects the enclosed gorge before it reaches sky.
+    // Sample its actual height field at three scales and include the falling
+    // sheet where the reflected ray crosses the plane of the two jets.
+    vec3 poolSky = refl;
+    float closeWater = 1. - smoothstep(13., 34., dist);
+    if (closeWater > 0. && R.y < .82) {
+      vec3 h = vec3(terrainH(P.xz + R.xz * 7.), terrainH(P.xz + R.xz * 17.),
+                    terrainH(P.xz + R.xz * 36.)) - P.y - R.y * vec3(7.,17.,36.);
+      float gorge = smoothstep(-1.2, 2., max(h.x, max(h.y,h.z)));
+      vec3 wall = uAmbSky * mix(vec3(.095,.122,.16), vec3(.28,.32,.29), fz1.r);
+      vec2 lateral = vec2(-uCascadeFlowDir.y, uCascadeFlowDir.x);
+      float approach = -dot(R.xz, uCascadeFlowDir);
+      float hit = dot(P.xz - uFallBase.xy, uCascadeFlowDir) / max(.025, approach);
+      float along = dot(P.xz + R.xz * hit - uFallBase.xy, lateral);
+      float fan = max(1. - smoothstep(1.2, 3., abs(along + 4.7)), 1. - smoothstep(1.7, 4., abs(along - 2.55)));
+      fan *= smoothstep(.04, .28, approach) * smoothstep(0., .8, hit) * (1. - smoothstep(14., 25., hit * R.y));
+      vec3 reflected = mix(refl, wall, gorge);
+      reflected = mix(reflected, (uAmbSky + .24 * uSunColor * sunVis) * vec3(.24,.50,.71), fan * (.54 + .36 * fz2.g));
+      poolSky = mix(refl, reflected, closeWater * (1. - smoothstep(.54, .82, R.y)));
+    }
+    col = mix(col, mix(body, poolSky, F * (.61 + .35 * closeWater)) + glint * .38, cascade);
     float rockEdge = 1.0 - smoothstep(0.04, 0.66, surfaceDepth + (stretch - 0.5) * 1.25);
     float brokenEdge = smoothstep(0.44, 0.64, bubbles * 0.7 + fz2.b * 0.3);
     // A thin broken line at the actual rock contact, inside the drifting lace.
@@ -828,8 +891,13 @@ void main(){`, 'cascade rock toes');
       splash = mix(splash, max(max(crest, beads), torn) * washMask, nearPool);
       breaker *= 1.0 - nearPool * (.26 + .52 * smoothstep(.41, .62, fringe.x));
     }
-    foam = max(foam, max(splash, breaker) * uCascadeLod);
-    col = mix(col, vec3(0.028, 0.232, 0.30) * (uSunColor * 0.18 + uAmbSky * 0.61) * ${night ? '3.2' : '1.0'}, washMask * 0.87 * uCascadeLod * (1.0 - nearPool * (1.0 - .47 * smoothstep(.12, .9, surfaceDepth))));`, 'cascade impact lace');
+    // Foam density thins with travel and shear. Keep the individual
+    // ripples and the walker's wake independent of that decay.
+    float filmAge = smoothstep(1.3, 8., surgeDist);
+    float density = mix(1., .42 + .52 * smoothstep(.32,.71,cellNoise.x), filmAge);
+    float aeration = .53 + .47 * smoothstep(.21, .73, fz2.g + .27 * (fz1.b - .5));
+    foam = max(foam, max(splash, breaker) * mix(1., density * aeration, 1. - distant) * uCascadeLod);
+    col = mix(col, vec3(0.028, 0.232, 0.30) * (uSunColor * 0.18 + uAmbSky * 0.61) * ${night ? '3.2' : '1.0'}, washMask * (.76 - .43 * bankRange) * uCascadeLod * (1.0 - nearPool * (1.0 - .47 * smoothstep(.12, .9, surfaceDepth))));`, 'cascade impact lace');
     water.fragmentShader = insert(water.fragmentShader, 'col = mix(col, foamCol, foam);',
       `foamCol *= mix(1.0, ${afternoon ? '0.72' : night ? '3.8' : '1.0'}, cascade);
   if (bankRange > 0.0 && min(surfaceDepth, tintDepth) < .23) {
@@ -901,6 +969,7 @@ void main(){`, 'cascade rock toes');
         Object.assign(m.uniforms, uniforms);
         m.vertexShader = insert(m.vertexShader, 'void main(){', `${TOWN}\nvoid main(){`, 'meadow town entry');
         if (this.kind === 'grass') {
+          if (this.meadow.sward) m.vertexShader = patchGladeBlades(m.vertexShader);
           // Round 27: coverage mask 0 (alpha is unused by the pipeline, colour is unchanged) so blades take no outline.
           m.fragmentShader = insert(m.fragmentShader, 'gl_FragColor = vec4(col, 1.0);', 'gl_FragColor = vec4(col, 0.0);', 'grass outline mask');
           m.vertexShader = insert(m.vertexShader, '* mix(0.88, 1.14, cl.w);',

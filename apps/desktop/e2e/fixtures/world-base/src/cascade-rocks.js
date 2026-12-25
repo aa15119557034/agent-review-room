@@ -18,36 +18,36 @@ const HIGH_LEDGE = { name: 'cascade-high-ledge', offset: [20.013, 2.524], outwar
 // Fine joints and moss share a world-space field, so neither stops at a
 // triangulation edge. Frequencies below are in texels per metre (ntex).
 const STONE_DETAIL = /* glsl */ `
+uniform sampler2D uKarst;
 vec3 stoneDetail(vec3 rock, vec3 p, float up, float damp, float cover) {
   vec2 slope = vec2(dot(p.xz, vec2(0.81, -0.59)) + 0.27 * p.y, p.y + dot(p.xz, vec2(0.21, 0.46)));
   vec2 cap = p.xz + p.y * vec2(-0.53, 0.34);
   vec4 bed = ntex(slope * vec2(32.0, 89.0));
   vec4 rag = ntex(cap * 118.0 + bed.ba * 9.0);
-  vec4 fleck = ntex(slope * vec2(245.0, 320.0) + rag.rg * 12.0);
-  // A broken dark joint with a pale worn edge on the higher plane.
-  float seam = bed.r + 0.12 * (rag.b - 0.5) + 0.042 * (fleck.r - 0.5) - 0.51;
-  float width = clamp(fwidth(seam), 0.005, 0.12);
-  float gate = smoothstep(0.41, 0.59, bed.g) * (1.0 - smoothstep(0.026, 0.072, width));
-  float joint = (1.0 - smoothstep(0.004, 0.019 + width, abs(seam))) * gate;
-  float lip = (1.0 - smoothstep(0.005, 0.022 + width, abs(seam - 0.035))) * gate;
-  float wash = 0.43 * bed.a + 0.42 * rag.r + 0.15 * fleck.b;
-  float mineral = smoothstep(0.41, 0.48, wash) * 0.13 + smoothstep(0.56, 0.62, wash) * 0.14;
-  rock *= 0.88 + mineral - 0.46 * joint + 0.18 * lip;
-  // The moss recedes below the splash line and catches the bevels in
-  // small islands. Keep its underside cooler than the exposed yellow tips.
-  float tuft = 0.48 * rag.g + 0.32 * fleck.a + 0.20 * bed.b;
+  // Linear masks: chipped calcite and branching joints in R, tufts in G.
+  // Interrupt repeated joints with the existing, independently scaled beds.
+  vec2 uv = slope / vec2(6.8, 4.9) + .031 * (bed.ba - .5);
+  vec2 paint = texture(uKarst, uv).rg;
+  float gate = smoothstep(.27, .61, bed.g);
+  float mineral = (paint.r - .50) * (.51 + .69 * gate);
+  float wash = .51 * bed.a + .49 * rag.r;
+  rock *= .90 + .115 * smoothstep(.39, .50, wash)
+               + .10 * smoothstep(.53, .64, wash) + mineral;
+  // Preserve the canopy-sized patches while breaking their margins into tufts.
+  float tuft = .45 * rag.g + .33 * paint.g + .22 * bed.b;
   float bias = 0.22 * (up - 0.72) + 0.16 * (damp - 0.5) + 0.24 * (cover - 0.5);
-  float moss = smoothstep(0.499, 0.544, tuft + bias) * smoothstep(0.20, 0.90, p.y);
-  float tips = smoothstep(0.49, 0.62, rag.a * 0.68 + fleck.g * 0.32);
+  float moss = smoothstep(0.481, 0.562, tuft + bias) * smoothstep(0.20, 0.90, p.y);
+  float tips = smoothstep(0.49, 0.62, rag.a * 0.45 + paint.g * 0.55);
   vec3 leaf = mix(vec3(0.072, 0.105, 0.036), vec3(0.235, 0.301, 0.067), tips);
   return mix(rock, leaf * (0.84 + 0.38 * bed.a), moss * 0.92);
 }
 `;
 
-function paintMaterial(island, dayLedge = false) {
+function paintMaterial(island, karst, dayLedge = false) {
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uWorld', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uNoiseTex']
     .map(name => [name, island.U[name]]));
   const { timeOfDay } = island;
+  uniforms.uKarst = { value: karst };
   uniforms.uRockExposure = { value: timeOfDay === 'afternoon' ? 0.68 : timeOfDay === 'night' ? 0.40 : 0.54 };
   const material = new THREE.ShaderMaterial({
     name: 'cascade-ledge-stone', uniforms, vertexColors: true,
@@ -118,9 +118,10 @@ void main(){
 
 // Vertex colour carries the broad occlusion bake. The texture adds sharper
 // pockets of shade, exposed mineral veins and moisture between ledges.
-function gorgeMaterial(island, erosion) {
+function gorgeMaterial(island, erosion, karst) {
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uWorld', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uNoiseTex']
     .map(name => [name, island.U[name]]));
+  uniforms.uKarst = { value: karst };
   uniforms.uErosion = { value: erosion };
   const { top, impact, dir } = island.river.fall;
   uniforms.uGorgeAxis = { value: new THREE.Vector4(impact.x, impact.z, dir.x, dir.y) };
@@ -298,13 +299,20 @@ function shingleMesh({ base, dir }, material, stones, bevel = false) {
   const contour = [[-1,-0.4],[-0.7,-1],[0.54,-1],[0.97,-0.34],[0.86,0.56],[0.39,1],[-0.47,0.84],[-1,0.52]];
   let seed = 7199;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  for (const [a, d, y, w, h, depth] of stones) {
+  for (const [a, d, y, w, h, depth, worn] of stones) {
     const lean = random() * 0.46 - 0.23, tilt = random() * 0.38 - 0.19;
     const value = 0.27 + random() * 0.11;
     const stone = [value * 1.12, value * 0.89, value * 0.76];
     const moss = [0.125, 0.185, 0.055];
     const sections = [[-1, 0.80], [-0.52, 1], [0.59, 0.96], [0.92, 0.76], [1, 0.49]];
+    // The loose pebbles at the waterline have lost their square corners.
+    // Taper the upper rings, leaving the embedded foot and its apron solid.
     const rings = sections.map(([v, radius]) => contour.map(([u, z]) => {
+      if (worn) {
+        const round = (1 - .35 * Math.max(v, 0) ** 2) / Math.hypot(u, z);
+        u *= round;
+        z *= round;
+      }
       const x = a + w * (u * radius + lean * v + (random() - 0.5) * 0.12);
       const apron = Math.min(v + 0.51, 0) * Math.min(3.2, h / depth);
       const s = d + depth * (z * radius + tilt * u + (random() - 0.5) * 0.22 + apron);
@@ -454,15 +462,26 @@ export function placeCascadeRocks(island, gltf, gorge, material, ledgePaint) {
     [-209.22, -496.54, .29, .12, .135], [-209.27, -496.33, .1, .069, .09],
     [-208.91, -496.84, .115, .069, .1], [-208.81, -497.04, .049, .04, .055],
     [-208.37, -497.48, .083, .045, .078], [-208.52, -497.22, .044, .025, .035],
-  ].map(([x, z, w, h, depth]) => {
+  ];
+  const pebbles = [
+    // The lip just beyond the wading limit. Short parallel seams of broken
+    // bedrock continue below the trough, with clear gaps for the backwash.
+    [-216.47, -491.275, .19, .13, .18], [-216.17, -491.23, .17, .094, .15],
+    [-215.98, -491.27, .089, .052, .081], [-215.89, -491.22, .044, .037, .07],
+    [-215.60, -491.26, .10, .11, .09], [-215.36, -491.295, .21, .125, .16],
+    [-215.13, -491.26, .13, .122, .12], [-215.05, -491.42, .10, .077, .104],
+    [-214.85, -491.55, .105, .082, .13], [-214.74, -491.64, .06, .051, .11],
+    [-214.42, -492.01, .15, .095, .106], [-214.28, -492.18, .084, .061, .078],
+  ];
+  function place([x, z, w, h, depth], worn) {
     const dx = x - base.x, dz = z - base.z;
     const y = bed(x, z) - .27 * h;
-    return [dz * dir.x - dx * dir.y, dx * dir.x + dz * dir.y, y, w, h, depth];
-  });
+    return [dz * dir.x - dx * dir.y, dx * dir.x + dz * dir.y, y, w, h, depth, worn];
+  }
   const rocks = shingleMesh(island.river.fall, material, [
     [19, 0, 0, 5.6, 2.5, 3.7], [23, 4, -0.4, 3, 2, 2.4],
     [-18, 7, -0.5, 3.3, 2, 3], [-16, 10, -0.7, 1.4, 1.4, 1.7],
-    ...ribs,
+    ...ribs.map(s => place(s, false)), ...pebbles.map(s => place(s, true)),
   ], true);
   rocks.name = 'cascade-bank-stones';
   group.add(rocks);
@@ -736,11 +755,13 @@ function bendStone(terrain, material) {
 
 export async function addCascadeRocks(island) {
   const loader = new GLTFLoader();
-  const [gltf, wall, erosion] = await Promise.all([
+  const [gltf, wall, erosion, karst] = await Promise.all([
     loader.loadAsync(MODEL_URL.href),
     loader.loadAsync(new URL('cascade-gorge.glb', MODEL_URL).href),
     new THREE.TextureLoader().loadAsync(new URL('gorge-erosion.png', MODEL_URL).href),
+    new THREE.TextureLoader().loadAsync(new URL('./karst.png', import.meta.url).href),
   ]);
+  karst.wrapS = karst.wrapT = THREE.RepeatWrapping;
   erosion.anisotropy = 4;
   erosion.flipY = false;
   erosion.wrapS = erosion.wrapT = THREE.RepeatWrapping;
@@ -749,10 +770,10 @@ export async function addCascadeRocks(island) {
     throw new Error('Missing cascade-gorge mesh or bake attributes');
   }
   gorge.material.dispose();
-  gorge.material = gorgeMaterial(island, erosion);
+  gorge.material = gorgeMaterial(island, erosion, karst);
   gorge.userData.walkable = false;
-  const material = paintMaterial(island);
-  const ledgePaint = island.timeOfDay === 'afternoon' ? paintMaterial(island, true) : material;
+  const material = paintMaterial(island, karst);
+  const ledgePaint = island.timeOfDay === 'afternoon' ? paintMaterial(island, karst, true) : material;
   const { group, placed } = placeCascadeRocks(island, gltf, gorge, material, ledgePaint);
   riverShingle(island, material);
   const bend = bendStone(island.terrain, gorge.material);

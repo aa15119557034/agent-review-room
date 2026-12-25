@@ -1,9 +1,110 @@
 import * as THREE from 'three';
-import { Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
+import { Frame, rawOf } from '../upstream/sakuragaoka/src/world/houses/gb.js';
+import { PLANT, dotRaw } from '../upstream/sakuragaoka/src/world/houses/props.js';
 import { MeshBuilder } from '../upstream/sakuragaoka/src/world/street/mesh.js';
 import { UTIL, uvOf } from '../upstream/sakuragaoka/src/world/street/textures.js';
 import { townSortingBins } from './city-apartments.js';
 import { makeNeighborhoodLabels, addShopMenu, addMaintenanceRack } from './neighborhood-props.js';
+
+// A rolled lip and recessed foot within the existing W3 walk box. Only the
+// foot follows the pavement grade. The top stays level with its support.
+function planterBowl(F, M, length, finish, slope) {
+  const raw = { p: [], n: [], u: [], i: [], c: [] };
+  // Section from bottom to inner wall: inset, height, baked light.
+  const section = [
+    [.034, -.003, .34], [.034, .024, .57], [.026, .031, .82],
+    [.015, .185, 1.04], [.014, .212, .71], [.004, .217, .65],
+    [0, .224, 1.06], [0, .252, 1.13], [.008, .260, 1.34],
+    [.026, .260, 1.12], [.034, .252, .77], [.034, .218, .36],
+  ];
+  const count = 16, radius = .019;
+  for (let j = 1; j < section.length; j++) {
+    const [a, low] = section[j - 1], [b, high] = section[j];
+    const start = raw.p.length / 3;
+    for (const [inset, y, light] of [section[j - 1], section[j]]) {
+      for (let i = 0; i < count; i++) {
+        const corner = Math.floor(i / 4), angle = (corner * 3 + i % 4) * Math.PI / 6;
+        const nx = Math.cos(angle), nz = Math.sin(angle);
+        const x = (corner === 0 || corner === 3 ? 1 : -1) * (length / 2 - inset - radius) + nx * radius;
+        const z = (corner < 2 ? 1 : -1) * (.14 - inset - radius) + nz * radius;
+        raw.p.push(x, y + (y < 0 ? slope * x : 0), z);
+        raw.n.push(nx * (high - low), b - a, nz * (high - low));
+        raw.u.push(0, 0);
+        raw.c.push(light, light, light + (1 - light) * .14);
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      const p = start + i, q = start + (i + 1) % count;
+      raw.i.push(p, p + count, q + count, p, q + count, q);
+    }
+  }
+  F.raw(M.plain, finish, raw, 0, 0, 0);
+  F.boxB(M.soil, '#79604c', length - .056, .021, .224, 0, .216, 0, { uv: { world: .5 } });
+}
+
+// Closed folded sections. The ridge and the cooler underside carry the
+// colour variation, so narrow leaves still read from across the street.
+function planterBlade(petal) {
+  return rawOf(petal ? 'w3-pansy' : 'w3-leaf', () => {
+    const p = [], c = [], indices = [];
+    // Distance along blade, rise, half-width, light.
+    const rows = petal
+      ? [[0, 0, .08, .52], [.48, .24, .41, .9], [.83, .54, .48, 1.12], [1, .68, .22, 1.22]]
+      : [[0, 0, .045, .33], [.34, .85, .4, .67], [.72, 1, .49, 1.12], [1, .72, .035, .94]];
+    for (const [z, y, width, light] of rows) {
+      const fold = width * .28;
+      // Separate top and underside normals at the thin margins.
+      p.push(-width, y, z, 0, y + fold, z, width, y, z, width, y, z, 0, y - fold, z, -width, y, z);
+      for (const shade of [1, 1.18, .86, .74, .57, .81]) {
+        const v = light * shade;
+        c.push(v, v, v + (1 - v) * .15);
+      }
+    }
+    for (let row = 0; row < 3; row++) for (const j of [0, 1, 3, 4]) {
+      const a = row * 6 + j;
+      indices.push(a, a + 6, a + 7, a, a + 7, a + 1);
+    }
+    for (const cap of [[0, 1, 2, 4], [18, 22, 20, 19]]) {
+      const start = p.length / 3;
+      for (const v of cap) {
+        p.push(...p.slice(v * 3, v * 3 + 3));
+        c.push(...c.slice(v * 3, v * 3 + 3));
+      }
+      indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+function sidewalkFlowers(F, M, length, r, slope) {
+  // Match the house kit's seeded pot finish and flower colours per position.
+  planterBowl(F, M, length, r.pick(['#8a6446', '#d9d2c2', '#6b6e73', '#b48a62']), slope);
+  const count = Math.round(length / .14), leaf = planterBlade(false), petal = planterBlade(true);
+  for (let i = 0; i < count; i++) {
+    const x = -length / 2 + .08 + i * (length - .16) / (count - 1);
+    const baseZ = (r() - .5) * .1, colour = r.pick(PLANT.flowers), z = (r() - .5) * .1;
+    const phase = i * 2.4 + baseZ * 17, h = .348 + .019 * Math.sin(phase);
+    F.beam(M.plain, '#59834c', [x, .232, baseZ], [x + .02, h, z], .006, .006);
+    for (let j = 0; j < 8; j++) {
+      const k = j / 7, reach = .075 - k * .025, root = k * .27;
+      F.raw(M.plain, PLANT.green[(i + j) % PLANT.green.length], leaf, x + .02 * root,
+        .236 + (h - .236) * root, baseZ + (z - baseZ) * root,
+        { ry: phase + j * 2.4, sx: .048 - .012 * k, sy: .046 + .022 * k, sz: reach });
+    }
+    const head = F.sub(x + .02, h, z, .5 * Math.cos(phase));
+    head.m.multiply(new THREE.Matrix4().makeRotationX(.65 + .25 * Math.sin(phase)));
+    for (let j = 0; j < 5; j++) {
+      head.raw(M.plain, colour, petal, 0, 0, 0,
+        { ry: j * Math.PI * .4 + phase, sx: .038, sy: .014, sz: j === 0 ? .038 : .032 });
+    }
+    head.raw(M.plain, '#f6cb63', dotRaw(), 0, .005, 0, { sx: .017, sy: .013, sz: .017 });
+  }
+}
 
 /** Small additions to existing frontage assets. Call once after module builds,
  * before station trim/batching, while the district root is still at identity.
@@ -37,14 +138,13 @@ export function addStreetscape({ ctx, root }) {
   const frame = Frame.at(H.gb, lot.x, lot.y, lot.z, lot.rotY);
   // Outside the wall cap (front edge z=0), away from its gate x=-2.1..-0.5.
   // The front edge is only 0.11m inside the existing 1.6m-wide sidewalk.
-  const previousLod = H.lod;
-  H.lod = 2; // These foreground flowers use the existing detailed leaf variant.
-  try {
+  {
     // The existing red bicycle occupies lot x=1.5..3.3; leave it and its
     // leaning footprint clear instead of placing a planter under its frame.
     for (const [id, x, length] of [['w3-planter-south', -3.2, 1.4], ['w3-planter-north', 0.6, 1.2]]) {
       const z = 0.17, y = ground(frame, x, z);
-      H.P.planter(frame, x, y, z, length, ctx.rng(id));
+      const slope = (ground(frame, x + length / 2, z) - ground(frame, x - length / 2, z)) / length;
+      sidewalkFlowers(frame.sub(x, y, z), H.M, length, ctx.rng(id), slope);
       const meshes = H.gb.flush(group, id);
       const position = frame.w(x, 0, z);
       const collision = { id, type: 'walk', x: position.x, z: position.z, width: length, depth: 0.28,
@@ -57,8 +157,6 @@ export function addStreetscape({ ctx, root }) {
       instances.push({ id, kind: 'planter', lot: 'W3', lotPosition: [x, y, z],
         size: [length, 0.26, 0.28], meshes, footprint: collision });
     }
-  } finally {
-    H.lod = previousLod;
   }
 
   // W2 south-facing upper side wall: above the 2.9m rose trellis, ahead

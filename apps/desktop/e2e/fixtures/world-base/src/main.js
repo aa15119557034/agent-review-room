@@ -1,3 +1,4 @@
+import { createIslandAudio } from './island-audio.js';
 import { createTrailWalker, createShoreWalker } from './trail-walk.js';
 import * as THREE from 'three';
 import { createIsland, clearVegetationAreas } from './island.js';
@@ -64,6 +65,7 @@ if (toonEnabled()) installToonHook(); // round 28: before any material exists
 const look = createLook(renderer, camera);
 worldBase.look = look;
 worldBase.styleState = { toon: true, flightEffects: false };
+let audio, walkArea;
 let island, station, stationWalker, walker, cascadeMist;
 let mistIdle;
 function prepareMist() {
@@ -107,6 +109,7 @@ function setView(name) {
 }
 worldBase.setView = setView;
 function startWalking(area = 'station') {
+  walkArea = area;
   leaveWalk();
   if (area === 'trail') {
     walker = createTrailWalker(island, camera, canvas, worldBase.vegetation?.trailObstacles ?? []);
@@ -371,6 +374,7 @@ async function init() {
     { name: 'cascade-overview', label: '峡谷瀑布', fov: 56, position: [-262.654, 151.125, -587.576], target: [-216.281, 51.125, -494.488] },
     { name: 'cascade-bank', label: '瀑布岩岸', fov: 59, position: [-226.416, 23.125, -527.081], target: [-220.060, 0.125, -497.762] },
   ];
+  audio = createIslandAudio(camera, island.river.fall.impact);
   setView('station-street');
   document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
   document.querySelectorAll('[data-walk]').forEach(button => button.addEventListener('click', () => startWalking(button.dataset.walk)));
@@ -382,7 +386,7 @@ async function init() {
   document.querySelector('#toon').addEventListener('change', event => worldBase.setToon(event.target.checked));
   document.querySelector('#effects').addEventListener('change', event => worldBase.setFlightEffects(event.target.checked));
   addEventListener('keydown', event => {
-    if (event.code === 'KeyH') document.body.classList.toggle('hide-ui');
+    if (event.code === 'KeyH' && !event.repeat) document.body.classList.toggle('hide-ui');
     if (!/^[1-6]$/.test(event.key)) return;
     const view = worldBase.views[Number(event.key) - 1];
     if (view) setView(view.name);
@@ -510,6 +514,7 @@ async function init() {
     worldBase.weatheringDecals.dispose();
     worldBase.weathering.dispose();
     leaveWalk();
+    audio.dispose();
     station.dispose();
     look.pipeline.dispose();
     renderer.dispose();
@@ -521,6 +526,7 @@ async function init() {
       renderer.info.reset();
       station.update(dt, now / 1000, walker.worldPosition);
       walker.update(dt, now / 1000);
+      audio.update(walker, walkArea);
       island.update(dt, now / 1000);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       look.render(scene, dt);

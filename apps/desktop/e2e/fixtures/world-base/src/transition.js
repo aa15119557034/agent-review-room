@@ -8,13 +8,21 @@ import { ownedByOthers, inCorridor, inRect, roadDist, pathDist, smoothstep,
 // grass, or guessing a surface from RGB. A core cell is 1m: the guard keeps
 // interpolation from introducing grass inside these original surface areas.
 const parkingGround = { ...VACANT_W, x1: -76, z0: -13.5 };
-export function stationGroundGrassWeight(name, x, z) {
+export function stationGroundGrassWeight(name, x, z, edgeBounds) {
   if (name === 'env-terrain-levee') {
     if (z >= LEV.shoulderR - 1 && z <= LEV.shoulderT + 1) return 0;
     return 1;
   }
   if (name !== 'env-terrain-ground' || ownedByOthers(x, z, 1) || inCorridor(x, z, 1)) return 0;
-  if (inRect(x, z, parkingGround, 1) || inRect(x, z, ALLOT_W, 3) || inRect(x, z, NANO_E, 2.5)) return 0;
+  if (inRect(x, z, parkingGround, 1) || inRect(x, z, ALLOT_W, 3)) return 0;
+  if (inRect(x, z, NANO_E, 2.5)) {
+    // Keep the full planting setback. Only the base colour runs through it
+    // to meet the island at the east edge, one metre past the flower rows.
+    if (!edgeBounds) return 0;
+    const east = smoothstep(NANO_E.x1 - 0.8 + 0.2 * Math.sin(z * 1.3), edgeBounds.x1, x);
+    const end = smoothstep(0, 2.5, Math.max(NANO_E.z0 - z, z - NANO_E.z1));
+    return Math.max(east, end);
+  }
   const path = pathDist(x, z);
   const pathWeight = smoothstep(1.4, 1.4 + 1 / path.w, path.d);
   return pathWeight * smoothstep(1.4, 2.4, roadDist(x, z));
@@ -462,7 +470,7 @@ export function blendStationGround({ root, terrainMaterial, bounds, width = 12 }
       for (let corner = 0; corner < 3; corner++) {
         const index = indices.getX(i + corner);
         if (!visited[index]) {
-          grass[index] = stationGroundGrassWeight(source.name, vertices[corner].x, vertices[corner].z);
+          grass[index] = stationGroundGrassWeight(source.name, vertices[corner].x, vertices[corner].z, bounds);
           visited[index] = 1;
         }
         selected.push(index);

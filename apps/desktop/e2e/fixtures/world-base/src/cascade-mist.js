@@ -88,6 +88,7 @@ varying vec2 vSheet;
 varying float vSeed;
 varying float vRoll;
 varying float vImpact;
+varying float vNotch;
 ${CURTAIN_LANDING}
 void main(){
   vec2 lane = aJet.xy;
@@ -101,6 +102,7 @@ void main(){
   // One gain per impact, including both ends of every neighbouring fan.
   vImpact = 1. - smoothstep(43., 75., impactRange);
   vSeed = aJet.w;
+  vNotch = 0.;
   vSheet = vec2(u, v);
   if (r > 0.2) {
     float pulse = sin(phase + uTime * (3.4 + seed));
@@ -142,11 +144,16 @@ void main(){
         float pressure = .26 + .53 * force + .46 * roll + .22 * swell;
         float height = side > 0. ? .96 + .95 * pressure : .48 + .41 * pressure;
         float split = smoothstep(.19, 1.12, .66 * sin(x * 3.42 - 1.95 * uTime + swell) + .48 * tongue);
+        // Use the same moving trough for the silhouette and the foam mask.
+        vNotch = vImpact * smoothstep(.19, .90, .71 * split + .57 * gap + .19 * (1. - roll));
         float lift = height * shoulder + .095 * surge + .074 * tongue - .17 * split;
         lift += .079 * sin(7.28 * x - 2.85 * uTime + 1.24 * eddy) * rise;
         float curl = .27 + .21 * roll + .11 * swell;
         float crestRun = v * (1.83 + .34 * force + .23 * eddy) - .18;
         float tip = rise * (1. - smoothstep(.43, .80, v));
+        float breaking = vImpact * (1. - smoothstep(.025, .275, abs(v - crest + .016)));
+        curl += breaking * (.063 + .09 * roll - .11 * vNotch);
+        lift += breaking * (.056 * tongue - .094 * vNotch);
         float throwD = crestRun + curl * tip + .12 * tongue * rise;
         lane.x = x + rise * (.21 * swell + .12 * eddy + .046 * tongue);
         float contact = curtainLanding(lane.x);
@@ -155,7 +162,14 @@ void main(){
         // tongue on the bank side slips back under it, leaving a blue slot.
         float join = smoothstep(4.8, 6.85, abs(x)) * vImpact;
         width = mix(width, 1. - smoothstep(7.13, 8., abs(x)), join);
-        lift += join * (.11 + .18 * roll - .19 * gap);
+        // Follow the turn toward the pool. Spill the tall end of the
+        // main breaker outward into a foreshortened, overhanging lip.
+        float spill = join * max(0., side);
+        float excess = max(0., lift - 1.14);
+        lift += join * (.11 + .18 * roll - .19 * gap) - spill * (.13 + .65 * excess);
+        float sheet = rise * (1. - smoothstep(.36, .70, v));
+        lane.y += spill * (.18 * rise + (.51 + .23 * roll) * sheet);
+        lane.x += spill * sign(x) * (.27 + .18 * swell) * sheet;
         h = -.18 + width * (rise * lift + .22 * sin(3.14159 * v));
       } else if (aJet.w > 3.) {
         float a = x * 0.5235988;
@@ -172,10 +186,18 @@ void main(){
         float turn = sin(a);
         float push = sin(1.37 * x - 2.83 * uTime + .51 * side + .43 * eddy);
         float heave = sin(.84 * x + 2.04 * uTime - .82 * side + .35 * push);
-        float breakAt = -.64 + .46 * sin(2.16 * uTime + side);
-        float bay = 1. - smoothstep(.03, .91, abs(x - breakAt + .12 * surge));
+        // Two unequal scallops pass along the breaker. Separate the
+        // forward throw from the height, so troughs push out low tongues.
+        float run = sin(.91 * x - 2.09 * uTime + side + .39 * heave);
+        float bill = smoothstep(-.75, .45, run + .26 * surge);
+        float valley = 1. - smoothstep(.04, .54, abs(x - .86 * push + .44));
+        float slit = sin(2.96 * x - 3.76 * uTime + .74 * heave + 3.8 * v);
+        vNotch = vImpact * smoothstep(.34, .81, .79 * slit + .21 * surge);
         float arm = mix(8.61, 7.25, right) - mix(1., .61, right) * turn;
-        float reach = (v - .40) * 1.84 + .33 * (rise - 1.) + .42 * toe;
+        // The lip overtakes its base, rolls under, then eases out onto the water.
+        float over = 1. - smoothstep(.006, .19, abs(v - crest + .025));
+        float rake = over * (.40 + .19 * bill + .11 * valley - .21 * vNotch);
+        float reach = (v - .40) * 1.71 + .24 * (rise - 1.) + .56 * toe + rake;
         // The gravel bar shoals under the rear return on the negative
         // bank. Shorten only its run-out, before the skirt reaches dry land.
         float bar = (1. - right) * smoothstep(-.22, .62, -turn);
@@ -183,11 +205,16 @@ void main(){
         float span = 1.55 + .105 * heave + .09 * push - .11 * bar;
         vec2 rim = vec2(side * (arm + cos(a) * (span + reach)),
                         mix(-.09, .19, right) + turn * (mix(1.42, 1.94, right) + reach));
-        rim.y += rise * (.16 * push + .065 * tongue);
-        float swell = .59 + .41 * smoothstep(-.67, .65, turn + .42 * heave);
-        float height = .38 + swell * (.94 + .22 * heave + .14 * push) - .48 * bay;
-        float shoulder = -.24 + bank * (.19 * sin(3.14159 * v)
-                       + rise * (height + .084 * surge + .12 * tongue + .068 * spume));
+        rim.y += rise * (.17 * push + .26 * right * run + .057 * tongue)
+               + right * (.23 * turn + over * (.28 + .10 * heave));
+        float swell = smoothstep(-.91, .84, turn + .44 * heave);
+        float height = .98 + .27 * swell + .14 * push + .096 * run - .17 * valley - .153 * vNotch;
+        float foldBack = rise + .42 * rise * (1. - rise);
+        float shoulder = -.24 + bank * (.23 * sin(3.14159 * v)
+                       + foldBack * (height + .045 * surge + .048 * tongue)
+                       + over * (.061 * spume + .064 * heave));
+        // The undercut stays in blue shadow, above the perforated skirt.
+        shoulder -= bank * .15 * smoothstep(.05, .21, v - crest) * rise;
         lane = mix(lane, rim, vImpact);
         h = mix(h, shoulder, vImpact);
       } else if (side > 0. && aJet.w > 2.6) {
@@ -214,7 +241,14 @@ void main(){
         lane.y = -.88 - .14 * eddy - (1.45 + .14 * sweep) * run;
         float wash = vImpact * (.19 + .11 * sweep) * smoothstep(-2., 1., x);
         lane.y -= wash * (.56 * rise + .31 * toe);
-        h = -.21 + edge * (rise * (crestH + wash) + .122 * sin(3.14159 * v));
+        vNotch = vImpact * smoothstep(.18, .85, .59 * rush + .27 * tongue - .24 * sweep);
+        // Roll across the shoulder. A short lateral shove here folds
+        // neighbouring rows through each other at the tip of the return.
+        float tuck = vImpact * (1. - smoothstep(.01, .245, abs(v - crest + .025)));
+        lane.x += tuck * (.12 + .065 * sweep);
+        lane.y -= tuck * (.164 + .124 * spilling - .1 * vNotch + .038 * tongue);
+        h = -.21 + edge * (rise * (crestH + wash) + .122 * sin(3.14159 * v)
+                         + tuck * (.064 - .078 * spilling - .042 * rush + .033 * tongue - .11 * vNotch));
       } else if (side < 0.) {
         float bank = -.83 - .18 * sin(x * 1.34 + .72 * eddy) + .09 * tongue;
         lane.y = bank - (1.32 + .11 * eddy) * (v - .48 + .17 * rise + .33 * toe);
@@ -282,6 +316,7 @@ varying vec2 vSheet;
 varying float vSeed;
 varying float vRoll;
 varying float vImpact;
+varying float vNotch;
 uniform float uTime;
 uniform vec2 uFlow;
 ${NOISE_TEX}
@@ -289,8 +324,14 @@ ${ATMOSPHERE}
 void main(){
   float cover, white, foamCap = 0.;
   if (vSeed < 0.0) {
-    cover = 1.0 - smoothstep(0.58, 0.98, length(vSheet * vec2(1.0, 2.0) - vec2(0.0, 1.0)));
-    white = 0.98;
+    // Curved droplets have a cool core and an off-centre glint.
+    vec2 drop = vec2(vSheet.x, vSheet.y * 2. - 1.);
+    drop.x += .16 * drop.y;
+    float radius = length(drop);
+    cover = 1. - smoothstep(.38, .76, radius);
+    float point = 1. - smoothstep(.05, .28, length(drop - vec2(-.13,.18)));
+    white = .28 + .34 * smoothstep(.22, .6, radius) + .52 * point;
+    white = mix(white, .83, smoothstep(4.,13.,distance(cameraPosition,vWorld)));
   } else {
     vec2 uv = vSheet * vec2(114.0, 132.0) + vec2(vSeed * 118.0, -uTime * 61.0);
     if (vSeed > 2.0) uv = vec2(753.0 * vSheet.x - 14.0 * uTime, 175.0 * vSheet.y - 87.0 * uTime);
@@ -373,15 +414,48 @@ void main(){
         cover = mix(cover, body, gain);
         white = mix(white, mix(.16 + .68 * lace, .86 + .14 * fleck, head), gain);
         if (vSeed > 4.) {
-          // Keep the inner impact white in broad, broken lobes. The
-          // returning water and the outward-moving net of foam stay clear.
-          float pulse = .5 + .5 * sin(2.02 * arc - 2.62 * uTime + 2.16 * billow.g);
-          float gap = .47 + .53 * smoothstep(.26, .64, film + .23 * pulse);
-          float wash = 1. - smoothstep(.12, .21 + .135 * pulse, abs(turn + .037));
-          float curl = vImpact * wash * gap;
-          foamCap = max(foamCap, curl);
-          cover = max(cover, curl);
-          white = max(white, curl * (.94 + .06 * fleck));
+          // A broad shoulder carries a narrow rim. Holes pass through
+          // both layers of foam, leaving threads on the underside.
+          float rib = turn + .028 + .039 * (billow.y - .5);
+          float reach = .058 + .064 * (1. - vNotch) + .031 * swell;
+          float lipBand = 1. - smoothstep(reach, reach + .093, abs(rib));
+          float fold = smoothstep(.28, .61, film + .072 * swell - .16 * vNotch);
+          float curl = lipBand * fold;
+          foamCap = vImpact * curl;
+          cover = max(cover, foamCap);
+          white = mix(white, .87 + .13 * fold, foamCap);
+        } else {
+          // The thin sheet folds back on itself. Follow the same scallops
+          // as the displaced edge, with small openings only on its front.
+          float curl = vSheet.y - .424 + .052 * swell + .067 * (billow.y - .5);
+          float air = smoothstep(.22, .58, film + .12 * swell);
+          float lipWidth = .112 + .035 * swell - .053 * vNotch;
+          float ribbon = 1. - smoothstep(lipWidth, lipWidth + .052, abs(curl));
+          float roll = vImpact * (returning ? .71 : .92);
+          float top = roll * ribbon;
+          float throat = smoothstep(.075, .194, curl) * (1. - smoothstep(.22, .33, curl));
+          float nick = smoothstep(.61, .98, vNotch + .39 * (fleck - .5));
+          // Let the moving trough cut across the crest before it reaches the skirt.
+          float split = max(nick, smoothstep(.52, .84, vNotch + .22 * (1. - air)))
+                      * smoothstep(-.15, -.018, curl + .047 * swell);
+          cover = max(cover, top * (.39 + .61 * air));
+          cover *= 1. - .86 * split;
+          foamCap = max(foamCap, top * (1. - split));
+          white = mix(white, .56 + .44 * air, top * (1. - split));
+          white *= 1. - .52 * roll * throat * (1. - ribbon) * (1. - .54 * web);
+        }
+        if (returning || vSeed > 4.) {
+          // The white cap rolls over a blue pocket. Let the web bridge
+          // it in places, without sealing it with the opaque base sheet.
+          float front = smoothstep(-.21, -.044, turn);
+          float trough = smoothstep(.28, .82, vNotch + .41 * (.5 - billow.g));
+          float seam = 1. - smoothstep(.014, .061, abs(billow.r - billow.g + .16 * turn));
+          float pocket = smoothstep(.37, .58, .62 * billow.g + .38 * cell + .09 * swell);
+          float opening = vImpact * front * max(trough, .55 * (1. - pocket));
+          float strands = seam * smoothstep(.34, .58, film);
+          cover *= 1. - .70 * opening * (1. - .76 * strands);
+          white *= 1. - .67 * opening * (1. - strands);
+          foamCap *= 1. - opening;
         }
       }
     } else if (vSeed > 1.0) {

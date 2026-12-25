@@ -30,7 +30,7 @@ const ROLE = { wall: 'wall', podium: 'podium', pilaster: 'pilaster', trim: 'trim
 const ATLAS_PARTS = new Set(['windows', 'storefront', 'canopy', 'roof-ac', 'wall-ac']);
 const ROW_TRIM = new Set(['podium', 'pilasters', 'cornice', 'parapet']);
 
-// Use the exported normals before faceStreet reverses the compact modules.
+// Use the exported normals before faceStreet reverses the modules.
 // All four GLBs swap the axes on the same face of each window box.
 function alignWindowUV(uv, nrm) {
   for (let i = 0, j = 0; i < nrm.length; i += 3, j += 2) {
@@ -46,20 +46,56 @@ function alignWindowUV(uv, nrm) {
   }
 }
 
-// The compact four-bay modules export the six faces of each solid box
-// inward. From street level that exposes the far wall and the back of the
-// AC case. Correct the private template arrays before mirroring any lots.
+// All four exports wind every solid box inward. Correct the private
+// template arrays before mirroring any lots. Both awning cheeks face +X.
 function faceStreet(part) {
-  if (part.name === 'canopy-side' || part.name.startsWith('sign-')) return;
   const { pos, nrm, idx } = part;
-  for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
-  for (let i = 0; i < nrm.length; i++) nrm[i] = -nrm[i];
+  const cheek = part.name === 'canopy-side';
+  for (let i = 0; i < idx.length; i += 3) {
+    if (!cheek || pos[idx[i] * 3] < 0) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
+  }
+  for (let i = 0; i < nrm.length; i += 3) {
+    if (cheek && pos[i] > 0) continue;
+    for (let j = i; j < i + 3; j++) nrm[j] = -nrm[j];
+  }
   // The podium projects 40 cm beyond the wall on the first window row.
   if (part.name === 'windows' || part.name === 'wall-ac') {
     for (let i = 0; i < pos.length; i += 3) {
       if (pos[i + 1] < GROUND + FLOOR && pos[i + 2] > 0) pos[i + 2] += .4;
     }
   }
+}
+
+// 02 has a projecting first bay, but the shop and windows were authored
+// on the straight wall behind it. Return the awning around this step.
+function projectCornerBay(t) {
+  const end = -t.width / 2 + 4;
+  const step = 7.6 - 5.4, upper = 7.6 - 5;
+  const awning = [];
+  for (const { name, pos, ...attrs } of t.parts) {
+    if (name === 'canopy' || name === 'canopy-side') {
+      const corner = pos.slice();
+      for (let i = 0; i < pos.length; i += 3) {
+        if (pos[i] < end) pos[i] = end;
+        else corner[i] = end - .08;
+        corner[i + 2] += step;
+      }
+      awning.push({ name, ...attrs, pos: corner });
+      continue;
+    }
+    for (let i = 0; i < pos.length; i += 3) {
+      if (name === 'notch-fill') {
+        // No overlapping skin along the side of the main body.
+        pos[i + 2] = Math.max(pos[i + 2], 5);
+      } else if (pos[i] < end && pos[i + 2] > 0) {
+        if (name === 'storefront' || name === 'sign-frame-0') pos[i + 2] += step;
+        if (name === 'windows' || name === 'wall-ac') pos[i + 2] += pos[i + 1] < GROUND + FLOOR ? step : upper;
+      }
+    }
+  }
+  t.parts.push(...awning);
+  t.slots.find(s => s.name === 'sign-slot-0').box.translate(new THREE.Vector3(0, 0, step));
+  for (const slot of t.vslots) slot.box.translate(new THREE.Vector3(0, 0, upper - .1));
 }
 
 // Three unused cells in the last row of the local canvas. Keep the returns
@@ -198,6 +234,7 @@ async function loadTemplates(loader) {
       const uv = g.attributes.uv ? g.attributes.uv.array.slice() : null;
       g.computeBoundingBox();
       const name = o.name, box = g.boundingBox.clone();
+      if (name === 'sign-v-frame') return;
       if (name === 'windows') alignWindowUV(uv, nrm);
       if (/^sign-slot-v-/.test(name)) { t.vslots.push({ name, box }); return; }
       if (/^sign-slot-\d+$/.test(name)) { t.slots.push({ name, box }); return; }
@@ -206,7 +243,8 @@ async function loadTemplates(loader) {
       t.parts.push({ name, kind: ATLAS_PARTS.has(name) ? 'atlas' : 'flat', role: ROLE[mat.name] ?? 'wall', pos, nrm, idx, uv, mat: mat.name });
     });
     templates.push(t);
-    if (n === 1 || n === 3) t.parts.forEach(faceStreet);
+    t.parts.forEach(faceStreet);
+    if (n === 2) projectCornerBay(t);
     for (const part of t.parts) if (part.name === 'wall-ac' || part.name === 'roof-ac') shapeCondensers(part);
     gltf.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); } } });
   }
@@ -316,6 +354,102 @@ function dressWalkup(bucket, F, part, t, colors, seed, trimX) {
   }
 }
 
+// These modules have one 4 m shop bay between pilasters. The source
+// blade box spans several window rows even for a two-character sign.
+function mountBlade(bucket, F, part, t, colors, x, y, z, h, depth) {
+  const box = (color, cy, cz, w, height, d) => addPart(bucket, F, part, () => color, null,
+    (a, b, c) => [x + a * w, cy + b * height, cz + c * d]);
+  const face = t.n === 2 ? 7.6 : 5.3;
+  box(colors.core, y, z, .1, h + .16, depth + .16);
+  const steel = new THREE.Color('#5f5960');
+  for (const s of [-1, 1]) {
+    const cy = y + s * (h / 2 - .18);
+    box(steel, cy, face, .15, .28, .06);
+    box(steel, cy, (face + z) / 2, .078, .09, z - face);
+  }
+}
+
+// Fold the rainwater leader over the 40 cm setback at the first slab.
+// The sweep lies in XY; local -X faces the open end, +Z is the street.
+function rainLeader(bucket, F, x, z, steel, enamel, box) {
+  const pipe = { pos: [], nrm: [], idx: [] };
+  const ring = (offset, y, angle, r = .073, connect = true) => {
+    const base = pipe.pos.length / 3;
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI / 5;
+      const nx = Math.cos(a) * Math.cos(angle), ny = -Math.cos(a) * Math.sin(angle), nz = Math.sin(a);
+      pipe.pos.push(x - offset + r * nx, y + r * ny, z + r * nz);
+      pipe.nrm.push(nx, ny, nz);
+      if (base && connect) {
+        const v = base + i, w = base + (i + 1) % 10;
+        pipe.idx.push(v - 10, v, w, v - 10, w, w - 10);
+      }
+    }
+  };
+  const q = Math.PI / 4;
+  ring(.38, .28, -2 * q); ring(.46, .28, -2 * q);
+  ring(.53, .31, -q); ring(.56, .38, 0);
+  ring(.56, 7.36, 0); ring(.55, 7.42, q / 2); ring(.52, 7.46, q);
+  ring(.20, 7.78, q); ring(.17, 7.82, q / 2); ring(.16, 7.88, 0);
+  ring(.16, 19.47, 0); ring(.13, 19.54, q); ring(.06, 19.57, 2 * q); ring(-.02, 19.57, 2 * q);
+  const body = pipe.pos.length / 3;
+  for (const y of [.65, 2.7, 4.84, 7, 8.12, 10.55, 13.75, 16.95, 19.18]) {
+    const u = y < 7.2 ? .56 : .16;
+    box(steel, z, y, u - .10, .092, .068, .15);
+    ring(u, y - .052, 0, .074, false);
+    ring(u, y - .038, 0, .093);
+    ring(u, y + .038, 0, .093);
+    ring(u, y + .052, 0, .074);
+  }
+  addPart(bucket, F, pipe, i => i < body ? enamel : steel);
+}
+
+function dressServiceEnd(bucket, F, part, t, colors) {
+  const x = -t.width / 2;
+  const box = (color, z, y, offset, w, h, d) => addPart(bucket, F, part, () => color, null,
+    (a, b, c) => [x - offset + a * d, y + b * h, z + c * w]);
+  const steel = new THREE.Color('#666471'), shade = new THREE.Color('#4d5262');
+  const enamel = new THREE.Color('#c5b49d'), cream = new THREE.Color('#e6d9c1');
+  const warm = colors.podium.clone().lerp(new THREE.Color('#bc8d74'), .48);
+  const cool = colors.wall.clone().lerp(steel, .47);
+  // Corner returns, plinth flashing, drip edge and upper slab coping.
+  for (const z of [-4.78, 5.18]) box(warm, z, 3.6, .423, .40, 7.2, .068);
+  box(cool, .2, .19, .436, 10.39, .38, .06);
+  box(enamel, .2, .395, .454, 10.39, .058, .094);
+  box(warm, .2, 3.91, .426, 10.4, .21, .074);
+  box(cream, .2, 4.04, .45, 10.4, .09, .12);
+  box(cool, .2, 7.16, .24, 10.4, .105, .51);
+  for (const z of [-4.75, 4.75]) box(warm, z, 13.6, .038, .4, 12.8, .09);
+  rainLeader(bucket, F, x, -3.95, steel, enamel, box);
+  // Paired service vents have folded hoods and dark throats behind the fins.
+  const vent = (z, y, offset, width) => {
+    box(enamel, z, y, offset + .036, width, .73, .094);
+    box(shade, z, y, offset + .09, width - .105, .62, .035);
+    for (let i = -2; i <= 2; i++) {
+      box(cool, z, y + i * .112, offset + .125, width - .12, .05, .068);
+    }
+    box(cream, z, y + .37, offset + .11, width + .11, .065, .24);
+    box(steel, z, y + .31, offset + .212, width + .11, .064, .032);
+  };
+  vent(-2.38, 2.81, .4, 1.46);
+  vent(-.74, 2.81, .4, 1.46);
+  for (let floor = 0; floor < 5; floor++) {
+    const y = 5.61 + floor * FLOOR, face = floor ? 0 : .4;
+    vent(3.46, y, face, 1.13);
+    box(warm, -1.5, y, face + .017, .15, 3.14, .046);
+  }
+  // A shallow service enclosure stays close to the wall at pedestrian height.
+  box(steel, 2.37, 1.57, .48, 1.64, 1.51, .18);
+  for (const side of [-1, 1]) {
+    const z = 2.37 + side * .401;
+    box(enamel, z, 1.57, .575, .782, 1.462, .047);
+    box(steel, z - side * .29, 1.54, .609, .049, .186, .045);
+    for (let i = 0; i < 3; i++) box(steel, z, 1.01 + i * .062, .60, .51, .024, .024);
+    box(cool, z, .60, .482, .088, .50, .088);
+  }
+  box(cream, 2.37, 2.35, .516, 1.75, .063, .25);
+}
+
 /**
  * Replace every facade slot of `massing` (rows of modules) with the real facade GLBs. Returns { root meshes, stats, dispose }.
  * Slots narrower than the smallest module keep their placeholder.
@@ -415,6 +549,8 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
         addPart(cl.atlas, F, part, () => tint);
       }
       if (t.n === 1 || t.n === 3) dressWalkup(cl.flat, F, solid, t, roleColors, hash32(params.seed, si, k), trimX);
+      // 04 has a stair core at +X. At -X only an unshared end can take fittings.
+      if (t.n === 4 && minX === -Infinity) dressServiceEnd(cl.flat, F, solid, t, roleColors);
       // Sign boards: horizontal slots (front) and the vertical blade (both faces), seeded word + colour scheme.
       const schemes = B.signs.schemes.length, hWords = B.signs.h.words.length, vWords = B.signs.v.words.length;
       // Sign boards are built in the module frame AFTER the mirror (x' = mir * x), so the lettering always reads left to right.
@@ -428,9 +564,12 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       });
       t.vslots.forEach(sl => {
         const wi = Math.floor(mrng() * vWords) % vWords, sc = Math.floor(mrng() * schemes) % schemes, cell = signs.cells.v[wi * schemes + sc];
-        const depth = sl.box.max.z - sl.box.min.z, x = mir * (sl.box.min.x + sl.box.max.x) / 2, zc = (sl.box.min.z + sl.box.max.z) / 2;
+        const depth = sl.box.max.z - sl.box.min.z;
+        const localX = -half + (t.n === 2 ? .35 : .21), x = mir * localX;
+        const zc = (sl.box.min.z + sl.box.max.z) / 2 + (t.n === 2 ? .14 : .32);
         // Board length follows the word (the cell is 100 px per metre); it hangs from the top of the slot.
         const hBoard = Math.min(sl.box.max.y - sl.box.min.y, cell.h / B.signs.v.pxPerMetre), yc = sl.box.max.y - hBoard / 2 - 0.3;
+        mountBlade(cl.flat, F, solid, t, roleColors, localX, yc, zc, hBoard, depth);
         quad(cl.sign, cell, [x + B.bladeLift, yc, zc], [1, 0], depth, hBoard);
         quad(cl.sign, cell, [x - B.bladeLift, yc, zc], [-1, 0], depth, hBoard);
         stats.signsV++; stats.words[cell.word] = (stats.words[cell.word] || 0) + 1;

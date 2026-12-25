@@ -14,6 +14,7 @@ import { addHarbourFacades } from './city-harbour.js';
 import { addHarbourCart } from './harbour-cart.js';
 import { Props } from '../upstream/petalwake/src/world/props.js';
 import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/layout.js';
+import { gravelShelf } from './shore-water.js';
 import { createGroundTransition } from './transition.js';
 
 export const stationPlacement = Object.freeze({
@@ -347,6 +348,8 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
     const localZ = THREE.MathUtils.clamp(z - stationPlacement.z, stationPlacement.bounds.minZ, stationPlacement.bounds.maxZ);
     return stationPlacement.y + stationHeight(localX, localZ) - 0.08;
   };
+  // flattenRect rebuilds the height bounds and uploads this same array.
+  for (const [index, y] of gravelShelf(terrain.meta)) terrain.h[index] = y;
   const flatten = terrain.flattenRect({ ...stationRect, height: stationPlacement.y, blend, surface });
   // The station owns core colour and depth. Fitting a coarser island heightfield alone
   // cannot reproduce its narrow railway cut and levee without terrain poking through.

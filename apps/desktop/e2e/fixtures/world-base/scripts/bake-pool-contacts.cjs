@@ -23,11 +23,20 @@ const { world, cell, n, hMin, hMax } = meta;
 const bytes = fs.readFileSync(path.join(assets, 'height.u16'));
 assert.equal(bytes.length, n * n * 2);
 const heights = new Uint16Array(bytes.buffer, bytes.byteOffset, n * n);
+const { gravelShelf } = require('../src/shore-water.js');
+const shelf = new Map(gravelShelf(meta));
+for (const [index, y] of shelf) {
+  // No incident triangle may enter the walking strip.
+  const x = (index % n + .5) * cell - world / 2;
+  const z = (Math.floor(index / n) + .5) * cell - world / 2;
+  assert.ok(Number.isInteger(index) && index >= 0 && index < n * n && y < 0);
+  assert.ok(z + cell < -491 || x + cell < -216.5);
+}
 function heightAt(x, z) {
   x = (x + world / 2) / cell - 0.5;
   z = (z + world / 2) / cell - 0.5;
   const i = Math.floor(x) + Math.floor(z) * n;
-  const h = k => Math.fround(hMin + heights[k] * ((hMax - hMin) / 65535));
+  const h = k => shelf.get(k) ?? Math.fround(hMin + heights[k] * ((hMax - hMin) / 65535));
   const row = j => h(j) + (h(j + 1) - h(j)) * (x % 1);
   return row(i) * (1 - z % 1) + row(i + n) * (z % 1);
 }

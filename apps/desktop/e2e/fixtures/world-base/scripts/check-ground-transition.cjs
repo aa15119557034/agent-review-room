@@ -94,15 +94,25 @@ async function main() {
     const actualBlend = blendStationGround({ root: actualRoot, terrainMaterial: mesh.material, bounds });
     const actualEdge = actualBlend.meshes.find(object => object.name === 'env-terrain-ground-island-blend');
     const p = actualEdge.geometry.attributes.position, weights = actualEdge.geometry.attributes.stationGrass;
-    let parkingVertices = 0, openGrassVertices = 0;
+    let parkingVertices = 0, openGrassVertices = 0, fieldEdge = 0;
     for (const i of new Set(actualEdge.geometry.index.array)) {
       const x = p.getX(i), z = p.getZ(i);
       if (x >= -92 && x <= -78 && z >= -13 && z <= -7) {
         assert.equal(weights.getX(i), 0, `Original parking stays gravel at ${x},${z}`);
         parkingVertices++;
       }
+      // The east field ends at x=91. Its planting setback used to switch off
+      // the colour blend on the entire seam one metre farther east.
+      if (x === bounds.x1 && z >= 10 && z <= 42) {
+        assert.equal(weights.getX(i), 1, 'field verge meets island');
+        assert.equal(stationGroundGrassWeight('env-terrain-ground', x, z), 0, 'keep the planting setback');
+        fieldEdge++;
+      }
+      if (x === 91 && z >= 12 && z <= 40) assert.ok(weights.getX(i) > 0 && weights.getX(i) < 1);
+      if (x === 90 && z === 20) assert.equal(weights.getX(i), 0, 'keep flower soil under the rows');
       if (x === -90 && z === -20) { assert.equal(weights.getX(i), 1); openGrassVertices++; }
     }
+    assert.equal(fieldEdge, 33);
     assert.ok(parkingVertices >= 70 && openGrassVertices > 0);
     for (const [name, x, z] of [
       ['ground', -90, 50], ['ground', 90, 20], ['ground', -90, -45],

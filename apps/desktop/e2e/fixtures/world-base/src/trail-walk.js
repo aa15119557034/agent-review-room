@@ -167,6 +167,8 @@ export function createShoreWalker(island, camera, dom) {
     const step = contact && distance > 0.001 && (!wet || stride >= 0.64);
     if (step) stride = 0;
     wet = contact;
+    walker.inWater = contact;
+    walker.waterStep = step;
     wake.advance(dt, feet.x, feet.z, step);
     return feet;
   };

@@ -1,3 +1,17 @@
+// One row of gravel accumulated where the shallow shelf meets the trench.
+// The shelf turns around the end of the walking strip. Its incident triangles
+// stop at z = -491.25 or x = -216.75. The bake uses the same elevations.
+export function gravelShelf({ n, cell }) {
+  return [
+    [-219.75, -489.75, -.87], [-218.25, -491.25, -.82],
+    [-216.75, -492.75, -.97], [-215.25, -494.25, -.93],
+    [-213.75, -495.75, -.72], [-212.25, -497.25, -.61],
+  ].map(([x, z, y]) => {
+    const i = x / cell + n / 2 - .5, j = z / cell + n / 2 - .5;
+    return [i + n * j, Math.fround(y)];
+  });
+}
+
 // Local ripples on the sloping shingle. The radial mesh adds them after
 // horizontal displacement, in world coordinates, as does foot contact.
 const wavelets = [
@@ -16,6 +30,14 @@ export const shingleDisplacement = /* glsl */`
       `${gain.toFixed(2)} * sin(dot(beach, vec2(${a}, ${b})) + uTime * ${w})`).join('\n      + ')};
     vWorld.y += ${amplitude} * shallows * roll;
   }`;
+
+export const shingleSlope = /* glsl */`
+    vec2 beach = P.xz + vec2(${origin.join(', ')});
+    float swash = 1. - smoothstep(4., 7., length(beach));
+    vec2 slope = ${wavelets.map(([a,b,w,gain]) =>
+      `${gain.toFixed(2)} * vec2(${a}, ${b}) * cos(dot(beach, vec2(${a}, ${b})) + uTime * ${w})`).join('\n      + ')};
+    float detail = swash * bankRange * (1. - smoothstep(.025, .10, wbPoolFootprint));
+    N = normalize(N - vec3(slope.x, 0., slope.y) * ${amplitude} * detail);`;
 
 // Invert the swell at the feet instead of sampling the undisplaced grid.
 // At this sheltered beach the sum of the eight scaled steepnesses is
