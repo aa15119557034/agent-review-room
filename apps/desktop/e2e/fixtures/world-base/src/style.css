@@ -134,3 +134,34 @@ kbd { font: 600 11px "Segoe UI"; border: 1px solid #ffffff8a; padding: 0 4px; bo
   .status { bottom: 3% }
   #help { font-size: 11px }
 }
+#weather h2 { margin: 0 }
+.forecast {
+  border-radius: 13px; color: white; padding: 12px 15px; margin-bottom: 10px;
+  background: linear-gradient(118deg, #165571, #2a807b);
+}
+.forecast div, .weather-bottom { display: flex; align-items: center; justify-content: space-between }
+.forecast b { font-size: 17px; letter-spacing: .06em }
+#temperature { font-size: 22px; font-variant-numeric: tabular-nums }
+#surface-report { display: block; font-size: 12px; padding-top: 6px; color: #d2f4eb }
+.weather-buttons { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; margin-bottom: 10px }
+.weather-buttons button { padding: 4px 0; min-height: 31px }
+#seasons button { background: #f4eada }
+#seasons button:is([aria-pressed=true],:hover) { background: #ffdc95; color: #493d2c }
+#fronts [aria-pressed=true] { background: var(--teal); color: white }
+#weather-sliders label { display: grid; grid-template-columns: 4em 1fr 3.5em; gap: 10px; align-items: center; min-height: 29px; font-size: 13px }
+#weather-sliders output { font-variant-numeric: tabular-nums; text-align: right }
+#weather-sliders input { width: 100%; margin: 0; accent-color: var(--teal) }
+.weather-bottom { margin-top: 9px; border-top: 1px solid #163e5425; padding-top: 10px }
+.weather-bottom input { accent-color: var(--teal); vertical-align: middle }
+@media(max-width: 444px) {
+  .bar { gap: 5px }
+  .bar button { padding: 0 10px }
+  #weather-toggle { width: 40px }
+  #weather-toggle span { display: none }
+}
+@media(max-width: 313px) {
+  .bar button { padding: 0 6px }
+  .bar button:first-child svg { display: none }
+}
+
+#fronts button:nth-last-child(-n+2) { grid-column: span 2 }

@@ -1,3 +1,4 @@
+import { createWeather } from './weather.js';
 import { createIslandAudio } from './island-audio.js';
 import { createTrailWalker, createShoreWalker } from './trail-walk.js';
 import * as THREE from 'three';
@@ -470,6 +471,10 @@ async function init() {
   const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
   // Submit link requests in the actual pass, after the camera, target and
   // visibility have settled. Leave all diagnostics to Three's normal first use.
+  const weather = worldBase.weather = createWeather({
+    island, station, scene, worldBase, cascadeMaterials,
+    rooms: shopInteriorBoxes(layoutModule, station, .08),
+  });
   const beforePass = scene.onBeforeRender;
   let submittedCube = false;
   scene.onBeforeRender = function (r, activeScene, view, target) {
@@ -555,6 +560,7 @@ async function init() {
     worldBase.weatheringDecals.dispose();
     worldBase.weathering.dispose();
     leaveWalk();
+    weather.dispose();
     audio.dispose();
     station.dispose();
     look.pipeline.dispose();
@@ -566,9 +572,11 @@ async function init() {
     try {
       renderer.info.reset();
       station.update(dt, now / 1000, walker.worldPosition);
+      weather.wind(dt);
       walker.update(dt, now / 1000);
-      audio.update(walker, walkArea);
       island.update(dt, now / 1000);
+      weather.update(dt, walker);
+      audio.update(walker, walkArea, weather.state);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       // Use the new pose, including jumps and turns. Retain a missed update
       // until the first frame that can sample it, even between regular ticks.

@@ -131,7 +131,11 @@ export function createStationWalker(station, dom) {
       let sideways = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
       const length = Math.hypot(forward, sideways);
       if (length > 1) { forward /= length; sideways /= length; }
-      const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.4 : 3.1;
+      const surface = walker.surface;
+      const outside = surface?.outdoor && !walker.inWater;
+      const drag = outside ? surface.snow * .31 + surface.wet * .04 : 0;
+      const glaze = outside ? surface.ice * (1 - .73 * surface.snow) : 0;
+      const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.4 : 3.1) * (1 - drag);
       // 固定机位下，WASD 相对机位方向（W = 朝画面里走）
       let moveYaw = yaw;
       if (indoorBlend > 0.5 && lastShot) {
@@ -140,7 +144,7 @@ export function createStationWalker(station, dom) {
       }
       const vx = (-Math.sin(moveYaw) * forward + Math.cos(moveYaw) * sideways) * speed;
       const vz = (-Math.cos(moveYaw) * forward - Math.sin(moveYaw) * sideways) * speed;
-      const acceleration = Math.min(1, (grounded ? 10 : 2.5) * dt);
+      const acceleration = Math.min(1, (grounded ? 10 - 7.8 * glaze : 2.5) * dt);
       velocity.x += (vx - velocity.x) * acceleration;
       velocity.z += (vz - velocity.z) * acceleration;
       const count = Math.max(1, Math.ceil(Math.hypot(velocity.x, velocity.z) * dt / 0.12));

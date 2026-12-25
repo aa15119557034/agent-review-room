@@ -1,3 +1,5 @@
+import { weatherSound } from './weather-sound.js';
+
 // Decoding is user-initiated. A silent camera run allocates no audio buffers.
 export function createIslandAudio(camera, fall) {
   const button = document.querySelector('#sound-toggle');
@@ -7,8 +9,8 @@ export function createIslandAudio(camera, fall) {
   const effects = document.querySelector('#effects-volume');
   const listeners = new AbortController();
   const { signal } = listeners;
-  let context, score, foley, air, river, enabled = false;
-  let previous, stride = 0, side = false, lastLevel = -1;
+  let context, score, foley, air, river, weather, enabled = false;
+  let previous, stride = 0, side = false, lastLevel = -1, lastAir = -1;
   const buffers = new Map();
 
   function gain(output, volume) {
@@ -37,6 +39,7 @@ export function createIslandAudio(camera, fall) {
     previous = undefined;
     stride = 0;
     if (enabled && !document.hidden) return context.resume();
+    weather?.pause();
     return context.suspend();
   }
 
@@ -91,9 +94,9 @@ export function createIslandAudio(camera, fall) {
       status.textContent = '声音加载失败，点击重试';
       console.error('Island audio', error);
       if (context && context.state !== 'closed') context.close().catch(err => console.error('Island audio close', err));
-      context = score = foley = air = river = undefined;
+      context = score = foley = air = river = weather = undefined;
       buffers.clear();
-      lastLevel = -1;
+      lastLevel = lastAir = -1;
     } finally {
       clearTimeout(timeout);
       attempt.abort();
@@ -110,15 +113,25 @@ export function createIslandAudio(camera, fall) {
   }, { signal });
 
   return {
-    update(walker, area) {
+    update(walker, area, climate) {
       if (!enabled || document.hidden) return;
       const p = camera.position;
       const distance = Math.hypot(p.x - fall.x, p.z - fall.z, p.y);
-      const level = 1 / (1 + (distance / 29) ** 2);
+      const open = climate?.outdoor === 0 ? .24 : 1;
+      const level = open / (1 + (distance / 29) ** 2);
+      const coast = area === 'shore' && climate ? .19 * climate.gust : 0;
+      const bed = open * (.74 - (climate ? .27 * climate.snow + .14 * (climate.fog ?? 0) : 0) + coast) - level * .50;
       if (Math.abs(lastLevel - level) > .002) {
         river.gain.setTargetAtTime(level * .95, context.currentTime, .32);
-        air.gain.setTargetAtTime(.74 - level * .50, context.currentTime, .45);
         lastLevel = level;
+      }
+      if (Math.abs(lastAir - bed) > .002) {
+        air.gain.setTargetAtTime(Math.max(0, bed), context.currentTime, .45);
+        lastAir = bed;
+      }
+      if (climate && (weather || climate.season === 'summer' || climate.wind || climate.rain || climate.snowfall || climate.dust || climate.ice || climate.snow || climate.wet)) {
+        weather ??= weatherSound(context, foley);
+        weather.update(climate);
       }
       if (!walker.enabled) { previous = undefined; stride = 0; return; }
       const { x, z } = walker.worldPosition;
@@ -134,6 +147,9 @@ export function createIslandAudio(camera, fall) {
       if (walker.inWater) {
         stride = 0;
         if (!walker.waterStep) return;
+      } else if (climate?.trackingSteps) {
+        stride = 0;
+        if (!climate.footfall) return;
       } else {
         if (!walker.grounded || travel > 1.5) { stride = 0; return; }
         stride += travel;
@@ -141,6 +157,7 @@ export function createIslandAudio(camera, fall) {
         stride -= .74;
       }
       side = !side;
+      if (!walker.inWater && weather && climate && weather.step(climate)) return;
       const surface = walker.inWater ? 'water' : 'paving';
       const name = area === 'trail' ? 'leaves' : surface + (side ? '-a' : '-b');
       play(name, foley, false, side ? .96 : 1.04);

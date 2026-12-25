@@ -534,6 +534,7 @@ export function makeIndoorCamera(station, rooms, lotPlans = []) {
   };
 
   return {
+    contains(playerLocal) { return shots.some(s => inShot(s, playerLocal, 0)); },
     /** 玩家在哪个房间里？带迟滞，返回固定机位；不在任何房间返回 null */
     pose(playerLocal) {
       for (let i = 0; i < shots.length; i++) {
