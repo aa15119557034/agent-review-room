@@ -95,10 +95,20 @@ function impactFoam(island) {
   }
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
+  const { uWaveA, uWaveB, uSea } = island.water.material.uniforms;
+  Object.assign(uniforms, { uWaveA, uWaveB, uSea });
   const material = new THREE.ShaderMaterial({
-    uniforms, side: THREE.DoubleSide,
+    // Resolve thin spindrift with the scene's four samples. Alpha drives
+    // sample coverage only. Keep the stored outline mask at zero even
+    // where the spray fills every sample of the pixel.
+    uniforms, side: THREE.DoubleSide, alphaToCoverage: true,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.ZeroFactor,
     vertexShader: `
 attribute vec4 aJet;
+uniform float uSea;
+const int waveCount = ${uWaveA.value.length};
+uniform vec4 uWaveA[waveCount], uWaveB[waveCount];
 uniform vec2 uFlow;
 uniform float uTime;
 varying vec3 vWorld;
@@ -134,7 +144,11 @@ float returnWave(float x, float v, float time, float impact, out vec2 lane, out 
   crest = .39 + .26 * drift;
   rise = 1. - smoothstep(0., 1., abs(v - crest) / (v < crest ? crest : 1. - crest));
   float head = rise * (1. - smoothstep(.36, .82, v));
-  float run = v - .46 + .24 * toe;
+  // Carry momentum past the crest. Releasing it all on the falling
+  // shoulder makes adjacent rows turn back through the splash.
+  float release = smoothstep(.29, .78, v);
+  float carry = rise + .70 * release * (1. - rise);
+  float run = v - .46 + .059 * toe;
   float drive = .26 + .11 * spilling + .047 * rush + .75 * drift;
   // Faster pulses overtake the broad return. Keep the trough on all
   // rows of the crest and use it to shed the thin foam between peaks.
@@ -142,14 +156,31 @@ float returnWave(float x, float v, float time, float impact, out vec2 lane, out 
   float breakUp = impact * smoothstep(.16, .96, .68 * chop - .35 * surge + .31 * rush);
   notch = max(notch, breakUp);
   float crown = .47 + .16 * force + .21 * spilling + .064 * rush + .038 * tongue;
-  crown += impact * (.062 * spume - .037) - .155 * breakUp;
-  lane.x = x + rise * (.37 + .092 * sweep + .034 * rush) + .096 * head;
-  lane.y = -.88 - .14 * eddy - (1.45 + .14 * sweep) * run;
-  lane.y -= rise * (drive + .47 * wash) + .31 * wash * toe;
-  lane.y -= head * impact * (.108 + .072 * spilling - .074 * notch + .027 * tongue);
+  // Sharp gaps belong to the foam. A wider trough carries the mass
+  // underneath and gives the roll a continuous line to sit on.
+  float trough = .5 + .5 * (.68 * chop - .20 * surge + .12 * rush);
+  crown += impact * (.053 * spume - .031 - .174 * trough * trough);
+  lane.x = x + carry * (.416 + .07 * sweep + .022 * rush) + .046 * head;
+  lane.y = -.88 - .14 * eddy - (1.24 + .12 * sweep) * run;
+  lane.y -= carry * (drive + .47 * wash) + .15 * wash * toe;
+  lane.y -= carry * impact * (.094 + .061 * spilling - .016 * notch + .015 * tongue);
   float shoulder = rise * (1. + .24 * (1. - rise));
-  h = -.21 + edge * (shoulder * (crown + wash - .13 * notch)
+  h = -.21 + edge * (shoulder * (crown + wash - .066 * notch)
                    + .129 * sin(3.14159 * v) + .038 * head * (1. - spilling));
+  // At low water the outside end of the return runs across exposed
+  // shingle. Let the wave and the droplets born on it follow the swell.
+  if (x < -5.1) {
+    vec2 at = modelMatrix[3].xz + vec2(-uFlow.y, uFlow.x) * lane.x + uFlow * lane.y;
+    float level = 0.;
+    for (int i = 0; i < waveCount; ++i) {
+      vec4 a = uWaveA[i], b = uWaveB[i];
+      level += a.w * sin(a.z * dot(a.xy, at) - b.x * time + b.z);
+    }
+    level *= .30 * uSea;
+    // Ease the full cross section into the water over the last 2.5 m.
+    // Sampling the steep bed for every row would fold the lip vertically.
+    h = mix(h, level - .10, smoothstep(5.1, 7.6, -x));
+  }
   return h;
 }
 void main(){
@@ -176,15 +207,15 @@ void main(){
     h = returnWave(x, .39, uTime, vImpact, lane, crest, vNotch);
     float spin = 4.6 * uTime + .55 * x;
     float lobe = sin(5.35 * x + 2.93 * uTime + .68 * sin(2.08 * x + spin));
-    float boil = smoothstep(-.44, .63, lobe + .33 * sin(11.18 * x + spin));
-    float air = smoothstep(.31,.73,h) * (1. - .92 * vNotch) * boil;
+    float boil = .5 + .39 * lobe + .11 * sin(11.18 * x + spin);
+    float air = smoothstep(.11, .81, h) * (1. - .61 * vNotch) * boil * (.44 + .56 * boil);
     float taper = 1. - smoothstep(7.31,8.,abs(x));
-    float size = (.088 + .065 * boil + .022 * sin(12.8 * x + spin)) * taper * air * vImpact;
+    float size = (.142 + .036 * boil + .008 * sin(12.8 * x + spin)) * taper * air * vImpact;
     float a = 6.2831853 * v + spin;
     vec2 ring = vec2(cos(a), sin(a));
-    float bulge = 1. + .11 * sin(3. * a + 7. * x) + .063 * sin(5. * a - 4.65 * x);
-    lane.y += size * (ring.x * bulge * 1.16 - .26);
-    h += size * (ring.y * bulge - .27);
+    float bulge = 1. + .072 * sin(3. * a + 7. * x) + .034 * sin(5. * a - 4.65 * x);
+    lane.y += size * (ring.x * bulge * 1.24 - .29);
+    h += size * (ring.y * bulge * .91 - .32);
     vSheet = vec2(x,ring.y);
   } else if (r > 0.2) {
     float pulse = sin(phase + uTime * (3.4 + seed));
@@ -671,10 +702,12 @@ void main(){
     white = mix(white, .69 + .31 * white, nearFoam * .56 * (1.0 - vRoll));
     cover *= 1.0 - 0.81 * foot * smoothstep(0.61, 0.73, current.x);
   }
-  if (cover < 0.42) discard;
+  float edge = clamp(.64 * fwidth(cover), .058, .36);
+  float coverage = smoothstep(.42 - edge, .42 + edge, cover);
+  if (coverage <= 0.) discard;
   vec3 silk = mix(vec3(0.073, 0.323, 0.427), vec3(0.81, 0.90, 0.94), white);
   vec3 light = (uSunColor * 0.15 + uAmbSky * 0.66) * ${island.timeOfDay === 'afternoon' ? '0.68' : island.timeOfDay === 'night' ? '4.4' : '0.93'};
-  gl_FragColor = vec4(applyAtmosphere(silk * light, vWorld), 0.0);
+  gl_FragColor = vec4(applyAtmosphere(silk * light, vWorld), coverage);
 }`,
   });
   function jets(name, geometry, seeds) {

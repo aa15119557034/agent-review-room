@@ -80,11 +80,14 @@ function createWalker(physics, camera, dom, { x, z, yaw, pitch }, area) {
 }
 
 // Both water materials sample the same world-space wake. R roughens the
-// micro-normal, A feeds the existing lit foam, including the cascade wash.
+// micro-normal, A feeds lit foam. The shore map (field.w = 1) uses GB for
+// signed slopes around 128. The footprint includes the largest wave at
+// both ends of the walking strip.
 function shoreWake({ uWake, uWakeTex }) {
-  const size = 512, field = new Vector4(-213.5, -489, 1 / 10, 0);
-  const pixels = new Uint8Array(size * size * 4);
-  const map = new DataTexture(pixels, size, size);
+  const size = 512, field = new Vector4(-213.25, -489, 1 / 10, 1);
+  const texels = new Uint32Array(size * size);
+  const pixels = new Uint8ClampedArray(texels.buffer);
+  const map = new DataTexture(new Uint8Array(texels.buffer), size, size);
   map.magFilter = map.minFilter = LinearFilter;
   const pulses = [];
   let saved;
@@ -95,22 +98,55 @@ function shoreWake({ uWake, uWakeTex }) {
     uWakeTex.value = saved.map;
     saved = null;
   }
-  function advance(dt, x, z, step) {
-    if (step) pulses.push({ x, z, age: 0 });
+  function stamp(x, z, roughness, foam) {
+    for (let iz = Math.floor(z); iz <= z + 1; ++iz) {
+      for (let ix = Math.floor(x); ix <= x + 1; ++ix) {
+        const k = 4 * (iz * size + ix);
+        const weight = (1 - Math.abs(x - ix)) * (1 - Math.abs(z - iz));
+        pixels[k] = Math.max(pixels[k], roughness * weight);
+        pixels[k + 3] = Math.max(pixels[k + 3], foam * weight);
+      }
+    }
+  }
+  function face(t) {
+    const weight = Math.max(0, 1 - .25 * t * t);
+    return t * weight * weight * weight * weight;
+  }
+  function advance(dt, x, z, step, landing) {
+    if (step) pulses.push({ x, z, age: 0, landing });
     if (!pulses.length) return;
     if (!saved) {
       saved = { field: uWake.value, map: uWakeTex.value };
       uWake.value = field;
       uWakeTex.value = map;
     }
-    pixels.fill(0);
+    texels.fill(0x00808000);
     const scale = size * field.z;
     for (const p of pulses) {
       p.age += dt;
-      const fade = Math.max(0, 1 - p.age / 1.05);
-      const radius = (0.09 + 1.15 * p.age) * scale;
+      if (p.age >= 1.05) continue;
+      const fade = 1 - p.age / 1.05;
+      const radius = (0.09 + (p.landing ? 1.43 : 1.15) * p.age) * scale;
       const cx = (p.x - field.x) * scale + size / 2 - 0.5;
       const cz = (p.z - field.y) * scale + size / 2 - 0.5;
+      // The two faces of a spreading crest tilt the refracted bed in
+      // opposite directions. A weaker trough follows the same ellipse.
+      const width = ((p.landing ? .065 : .044) + .044 * p.age) * scale;
+      const strength = (p.landing ? 84 : 37) * fade;
+      const reach = radius + 2 * width;
+      for (let iz = Math.ceil(cz - reach); iz <= cz + reach; ++iz) {
+        const dz = (iz - cz) / .91;
+        for (let ix = Math.ceil(cx - reach); ix <= cx + reach; ++ix) {
+          const dx = ix - cx, dist = Math.sqrt(dx * dx + dz * dz);
+          const t = (dist - radius) / width;
+          if (t < -4.4 || t > 2 || dist < 1) continue;
+          const tail = t + 2.4;
+          const tilt = strength * (face(t) - .48 * face(tail)) / dist;
+          const k = 4 * (iz * size + ix);
+          pixels[k + 1] += dx * tilt;
+          pixels[k + 2] += dz * tilt / .91;
+        }
+      }
       // Narrow broken arcs, followed by isolated flecks just inside the crest.
       const count = Math.ceil(9 * radius);
       for (let i = 0; i < count; i++) {
@@ -118,20 +154,18 @@ function shoreWake({ uWake, uWakeTex }) {
         const split = Math.sin(5 * a + p.z) + 0.55 * Math.cos(9 * a + p.x);
         if (split < -0.52) continue;
         const r = radius + 1.77 * split;
+        stamp(cx + Math.cos(a) * r, cz + Math.sin(a) * r * .91,
+          216 * fade, 216 * fade * Math.max(0, split * .52));
+      }
+      // Keep the same bubbles as the front widens. Spread them over
+      // fractional texels so they drift instead of snapping to the grid.
+      const bubbles = p.landing ? 32 : 13;
+      for (let i = 0; i < bubbles; ++i) {
+        const a = i * 2.4 + p.z;
+        const r = radius * (.69 + .18 * Math.sin(4.2 * i + p.x));
         const px = cx + Math.cos(a) * r, pz = cz + Math.sin(a) * r * .91;
-        for (let iz = Math.floor(pz); iz <= pz + 1; ++iz) {
-          for (let ix = Math.floor(px); ix <= px + 1; ++ix) {
-            const k = 4 * (iz * size + ix);
-            const strength = 216 * fade * (1 - Math.abs(px - ix)) * (1 - Math.abs(pz - iz));
-            pixels[k] = Math.max(pixels[k], strength);
-            pixels[k + 3] = Math.max(pixels[k + 3], strength * Math.max(0, split * .52));
-          }
-        }
-        if (i % Math.ceil(count / 13) === 0) {
-          const j = Math.round(cx + Math.cos(a) * r * 0.71);
-          const l = Math.round(cz + Math.sin(a) * r * 0.65);
-          pixels[4 * (l * size + j) + 3] = 176 * fade;
-        }
+        const intensity = (86 + 52 * Math.cos(9 * a)) * fade * fade;
+        stamp(px, pz, 0, intensity);
       }
     }
     while (pulses.length && pulses[0].age >= 1.05) pulses.shift();
@@ -158,18 +192,20 @@ export function createShoreWalker(island, camera, dom) {
   walker.setPose = (...args) => { clear(); setPose(...args); };
   walker.update = (dt, time) => {
     if (!walker.enabled) return walker.worldPosition;
-    const { x, z } = walker.worldPosition;
+    const { x, y, z } = walker.worldPosition;
+    const airborne = !walker.grounded;
     const feet = update(dt);
     const distance = Math.hypot(feet.x - x, feet.z - z);
     const surface = shingleHeight(island.water.material.uniforms, feet.x, feet.z, time);
     const contact = feet.y <= surface && feet.y <= ground(feet.x, feet.z) + 0.001;
     stride = contact ? stride + distance : 0;
-    const step = contact && distance > 0.001 && (!wet || stride >= 0.64);
+    const landed = airborne && walker.grounded && feet.y < y;
+    const step = contact && (landed || (distance > 0.001 && (!wet || stride >= 0.64)));
     if (step) stride = 0;
     wet = contact;
     walker.inWater = contact;
     walker.waterStep = step;
-    wake.advance(dt, feet.x, feet.z, step);
+    wake.advance(dt, feet.x, feet.z, step, landed);
     return feet;
   };
   walker.dispose = () => { dispose(); wake.dispose(); };

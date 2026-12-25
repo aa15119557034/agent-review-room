@@ -403,7 +403,8 @@ float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
     // The height-field normal includes the submerged cliff one cell beyond
     // the shingle. The flat lip itself must not switch to the cliff material.
     vec3 facet = normalize(cross(dPx, dPy));
-    float beachLip = (1. - smoothstep(3.8, 6.6, length(P.xz + vec2(214., 490.))))
+    float shelf = min(length(P.xz + vec2(214., 490.)), length(P.xz + vec2(220., 488.)) + 1.6);
+    float beachLip = (1. - smoothstep(3.8, 6.6, shelf))
                    * (1. - smoothstep(.34, .89, abs(P.y))) * smoothstep(.64, .92, abs(facet.y));
     beachLip *= shorePaint * smoothstep(.045, .24, slope);
     rockW *= 1. - beachLip;
@@ -721,6 +722,14 @@ float cascadeBed(vec2 p, float bed){
   return bed;
 }
 void main(){`, 'cascade rock toes');
+    // In the shore wake GB stores a signed normal offset. Remove
+    // the neutral bias with the same border attenuation as the wake.
+    water.fragmentShader = insert(water.fragmentShader, 'float gale = min(length(wk.xy), 1.6);', `vec2 impulse = vec2(0.);
+  if (uWake.w > 0.) {
+    impulse = (255. * wk.gb - 128. * wIn) / 128.;
+    wk.gb = vec2(0.);
+  }
+  float gale = min(length(wk.xy), 1.6);`, 'shore impact');
     water.fragmentShader = insert(water.fragmentShader, 'float bedH = terrainH(refr);', `float cascade = (1.0 - smoothstep(55.0, 145.0, distance(P.xz, uFallBase.xy))) * uCascadeLod;
   float surfaceDepth = 0.0;
   vec2 bankSlope = vec2(0.);
@@ -737,6 +746,7 @@ void main(){`, 'cascade rock toes');
     // The short waves displace the mesh after the ocean normal is built.
     // Restore their analytic slope for refraction and the reflected skyline.
 ${shingleSlope}
+    if (uWake.w > 0.) N = normalize(N + vec3(impulse.x, 0., impulse.y) * detail);
     // Snell's law for air into fresh water. Clamp at the shelf so a distant
     // trench doesn't drag the gravel right across the point of contact.
     vec3 ray = refract(-V, N, .7502);
