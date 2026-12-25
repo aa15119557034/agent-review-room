@@ -543,7 +543,7 @@ void main(){
     vec2 local = position.x * side + position.y * tail;
     vec2 stroke = mix(position.xy, local, smoothstep(0., .04, speed2));
     billboard = stroke * (.75 * r) + position.y * velocity * min(.0058, .18 * r);
-    vSeed = -1.;
+    vSeed = -1. - seed;
   }
   vec2 offset = across * lane.x + uFlow * lane.y;
   vWorld = (modelMatrix * vec4(offset.x, h, offset.y, 1.0)).xyz;
@@ -620,28 +620,45 @@ void main(){
     float film = smoothstep(.29, .65, holes + .074 * (spray.g - .5));
     float rim = max(edge * (.43 + .57 * seal), rib * (.29 + .46 * seal));
     float crest = top * smoothstep(.29,.54, face + .046 * bubbles) * (1. - gap);
-    // The front thins into the moving water, not a fixed horizontal plane.
+    // At contact it is the air content that falls off first. Retain a
+    // translucent foot until the returning sheet meets the moving pool.
+    float toeDepth = vClearance + .12 * (fizz - .5);
+    float plunge = returning ? smoothstep(.09,.20,t) * (1. - smoothstep(.025,.205,toeDepth)) : 0.;
     float wet = smoothstep(-.046, .184, vClearance + .176 * (fizz - .5));
     wet *= 1. - smoothstep(.29,.58, lip) * (.63 - .43 * bubbles);
+    wet = mix(wet, smoothstep(-.028, .113, vClearance + .18 * (foam.g - .5) + .09 * (spray.r - .5)), plunge);
     // The aerated tongue thickens as it falls back towards the water.
     // Small bubbles close the shoulder below the lip, before the toe
     // washes out into the darker, open patches at the base.
     float toe = smoothstep(.04,.19, t) * (1. - smoothstep(.31,.51,t));
     float body = toe * (.49 + .22 * seal + .25 * bubbles) * (1. - .35 * gap);
-    cover = wet * max(max(film, body), max(rim, .83 * crest));
+    float liquid = max(body, plunge * (.31 + .18 * seal + .21 * bubbles) * (1. - .46 * gap));
+    cover = wet * max(max(film, liquid), max(rim, .83 * crest));
     white = mix(.093 + .48 * seal + .23 * bubbles, .78 + .17 * bubbles, rim);
     white = mix(white, .63 + .29 * bubbles, .57 * crest);
     white = mix(white, .36 + .36 * bubbles + .19 * lace, body);
     white *= 1. - .16 * toe * (1. - rib);
+    // Resolve the last pockets of air at contact without outlining the pool.
+    white = mix(white, .095 + .16 * seal + .25 * bubbles + .21 * rib, plunge);
   } else if (vSeed < 0.0) {
-    // Curved droplets have a cool core and an off-centre glint.
+    // The leading bulb follows the projected velocity. A smaller bead
+    // trails the neck as it tears apart. Vary the break along each arc.
     vec2 drop = vec2(vSheet.x, vSheet.y * 2. - 1.);
-    drop.x += .16 * drop.y;
-    float radius = length(drop);
-    cover = 1. - smoothstep(.38, .76, radius);
-    float point = 1. - smoothstep(.05, .28, length(drop - vec2(-.13,.18)));
-    white = .43 + .25 * smoothstep(.22, .6, radius) + .50 * point;
-    white = mix(white, .83, smoothstep(4.,13.,distance(cameraPosition,vWorld)));
+    float seed = -1. - vSeed;
+    float skew = fract(31. * seed) - .5;
+    float part = smoothstep(.24,.82, fract(13. * seed));
+    float size = .48 + .14 * fract(23. * seed);
+    vec2 lead = drop - vec2(-.15 * skew, .16 * part);
+    lead.x *= 1. + .17 * part;
+    float radius = length(lead);
+    float trailing = length(drop - vec2(.61 * skew, -.34 - .39 * part));
+    float rim = min(radius - size, trailing - .155 - .08 * part);
+    float feather = clamp(.47 * fwidth(rim), .09, .33);
+    cover = 1. - smoothstep(-feather, feather, rim);
+    // A clear, darker centre and a glancing reflection on the rounded rim.
+    float point = 1. - smoothstep(.035,.225,length(lead - vec2(-.16,.18)));
+    white = .26 + .41 * smoothstep(.17, size, radius) + .58 * point;
+    white = mix(white, .82, smoothstep(4.,13.,distance(cameraPosition,vWorld)));
   } else {
     vec2 uv = vSheet * vec2(114.0, 132.0) + vec2(vSeed * 118.0, -uTime * 61.0);
     if (vSeed > 2.0) uv = vec2(753.0 * vSheet.x - 14.0 * uTime, 175.0 * vSheet.y - 87.0 * uTime);

@@ -527,7 +527,7 @@ float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
       const bank = 'varying float vBank;';
       const section = bank + '\nvarying float vBend;\nvarying float vLipY;';
       fall.vertexShader = insert(fall.vertexShader, bank, section, 'fall bend out');
-      fall.fragmentShader = insert(fall.fragmentShader, bank, section, 'fall bend in');
+      fall.fragmentShader = insert(fall.fragmentShader, bank, section + '\nuniform vec2 uFlowDir;', 'fall bend in');
       fall.vertexShader = insert(fall.vertexShader, 'float d = distance(position, cameraPosition);', `
   float fallTime = aFall.y - uTime;
   float spread = smoothstep(.9, 6.6, position.y) * (1. - smoothstep(7., 24., position.y));
@@ -680,6 +680,32 @@ float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
   veil = mix(veil, vec3(.016,.14,.24), .46 * trough * stroke);
   float whiteThreads = max(white * (1. - .35 * trough), .57 * gleam + .23 * ribs);
   white = mix(white, mix(whiteThreads, .36 + .33 * beads.x, .68 * churn), stroke);
+  // The upper arch gives way to the bank folds near the bottom. A
+  // fold facing the pool recedes when seen from the shore behind it.
+  float hanging = smoothstep(4.5, 10., vWorld.y) * smoothstep(.08, .36, k);
+  float bankFold = .68 * sin(2.87 * vBank + .8) + .32 * sin(5.35 * vBank + 2.1);
+  vec3 sight = normalize(cameraPosition - vWorld);
+  float facing = dot(sight.xz, uFlowDir);
+  float relief = mix(caul, bankFold, curtain) * facing;
+  float litFold = smoothstep(-.57, .65, relief + .46 * (front.y - .5));
+  // Separate a clear furrow and its sunlit flank. The narrow edge runs
+  // in flight time, while the broader shadow follows the folded sheet.
+  float filamentAir = .49 * pen.g + .28 * pen.r + .23 * front.x;
+  float stripe = smoothstep(.46, .65, filamentAir + .052 * relief);
+  float clearFlow = 1. - smoothstep(.32, .54, filamentAir);
+  float parted = max(opening * smoothstep(.52, .95, abs(q)), margin);
+  // The backlit rim is most visible when looking up through a fold.
+  // Use the same advected threads as the lower, aerated curtain.
+  float skylight = smoothstep(.14, .72, -sight.y);
+  float rimAir = smoothstep(.33,.69, .44 * pen.r + .31 * filament.b + .25 * front.g);
+  float silver = stripe * (.41 + .32 * litFold + .25 * parted);
+  silver = max(silver, skylight * rimAir * (.37 + .39 * grazing + .19 * glimmer));
+  float drainage = max(clearFlow, parted * (1. - stripe) * .76) * (1. - .52 * skylight);
+  float furrow = hanging * (.34 + .53 * (1. - litFold)) * drainage;
+  veil = mix(veil, vec3(.016,.131,.263), .74 * furrow);
+  veil = mix(veil, vec3(.179,.543,.68), .57 * hanging * silver);
+  white = mix(white, max(white * (1. - .68 * drainage), silver),
+              hanging * (.63 + .26 * parted));
   ` + toe, 'fall cross light');
       fall.needsUpdate = true;
     }
