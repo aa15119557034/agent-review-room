@@ -387,6 +387,93 @@ function orientCrowns(trees, species, [sunX, , sunZ]) {
   });
 }
 
+// Keep the measured footprints and the planting transforms: the solid
+// six-lobed centre should read through the leaves only as a deep shadow.
+function dressHedge(model) {
+  const core = model.geometry;
+  core.scale(1, .79, .79);
+  const paint = core.attributes.color;
+  for (let i = 0; i < paint.count; i++) {
+    const light = .75 + .21 * smooth(0, .42, core.attributes.position.getY(i));
+    paint.setXYZ(i, paint.getX(i) * light, paint.getY(i) * light, paint.getZ(i) * (.24 + .76 * light));
+  }
+  // The outer sprays carry the skyline. Fan the second layer out of the
+  // core onto both flanks. Stagger the tips instead of repeating a cut edge.
+  const leaves = model.cardGeometry;
+  const { position, color, uv } = leaves.attributes;
+  const first = position.count / 2;
+  for (let i = first; i < position.count; i += 4) {
+    const n = (i - first) / 4, side = n % 2 ? 1 : -1;
+    const phase = n * 2.39996, along = Math.floor(n / 2);
+    const x = (along - 8.5) * .107 + .034 * Math.sin(phase);
+    const top = .66 + .11 * Math.sin(phase) + .09 * Math.cos(11 * x);
+    const base = .055 + .055 * Math.cos(phase);
+    const fine = n % 5 === 2;
+    for (let j = 0; j < 4; j++) {
+      const k = i + j, tip = j >= 2, sign = j === 0 || j === 3 ? -1 : 1;
+      const half = (fine ? .16 : .215) + .032 * Math.sin(phase);
+      position.setXYZ(k, x + half * sign + (tip ? .036 : 0) * Math.cos(phase),
+        tip ? top + sign * .061 * Math.cos(phase) : base,
+        side * ((tip ? .36 : .27) + sign * .077 * Math.sin(phase)));
+      if (fine) uv.setX(k, uv.getX(k) + .5);
+      const light = tip ? .98 : .48;
+      color.setXYZ(k, color.getX(k) * light, color.getY(k) * light, color.getZ(k) * (.21 + .79 * light));
+    }
+  }
+  leaves.computeVertexNormals();
+  leaves.computeBoundingBox();
+  leaves.computeBoundingSphere();
+}
+
+// A second flush of leaves on the existing five-stem bank shrubs. This
+// uses the hedge spray sheet; the forest shrubs keep their original mesh.
+function basalShoots() {
+  const p = [], c = [], uv = [], idx = [];
+  for (let n = 0; n < 10; n++) {
+    const a = n * 2.39996, x = Math.cos(a), z = Math.sin(a);
+    const tip = .40 + .19 * (.5 + .5 * Math.sin(3 * a));
+    const u = n % 3 === 0 ? 0 : .50;
+    for (const [side, top] of [[-1,0], [1,0], [1,1], [-1,1]]) {
+      const r = top ? .39 : .07, w = side * (top ? .29 : .17);
+      p.push(x * r - z * w, top ? tip + .09 * w : .025, z * r + x * w);
+      c.push(...(top ? [.23, .39, .105] : [.035, .103, .068]));
+      uv.push(u + (side < 0 ? .005 : .495), top ? .004 : .996);
+    }
+    const i = n * 4;
+    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// groundY switches at the cutout, but the visible join has its own sloping
+// triangles. Sample them only after all position and exclusion decisions.
+function seatBorder(rows, shrubs, join, ctx) {
+  const ray = new THREE.Raycaster(undefined, new THREE.Vector3(0, -1, 0));
+  const hits = [];
+  const surface = (x, y, z) => {
+    ray.ray.origin.set(x, y + 4, z);
+    hits.length = 0;
+    ray.intersectObject(join, false, hits);
+    return hits.length ? hits[0].point.y : y;
+  };
+  for (const { matrix, y } of rows) {
+    const e = matrix.elements;
+    const seat = Math.max(y - e[13], .12 * e[5]);
+    e[13] = surface(e[12], y, e[14]) - seat;
+  }
+  for (const plant of shrubs) {
+    const { x, z, sy } = plant;
+    const h = surface(x, ctx.groundY(x, z), z);
+    plant.y = h - .05 - .041 * sy;
+  }
+}
+
 // The bank beside the rapeseed field is seen along its length. Bury
 // the tapered cores up to their broad shoulders, then carry leaves down
 // the field side with the same shrub batches used along the lawn.
@@ -638,6 +725,8 @@ export async function createVegetation({ scene, worldBase, island, station, flow
       } };
     lawnBorder(border);
     fieldBorder(border);
+    dressHedge(model[hk]);
+    seatBorder(border.rows, hedgeBushes, island.transition, ctx);
   }
 
   // ---- grass: tuft rings at tree feet and clusters along roads and walls ----
@@ -751,6 +840,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   if (paintedSward && !dryRun) shadeStationTufts(station);
   const stationLawn = dryRun ? null : addStationLawn({
     station, brush, footings: worldBase.blocks?.footings,
+    border: [...(items[hk] ?? []), ...hedgeBushes],
     groundMaterials: paintedSward ? [island.terrain.material, island.transition.material] : [],
     time: island.U.uTime,
     random: rngFrom(hash32(P.seed, 51)),
@@ -828,6 +918,13 @@ export async function createVegetation({ scene, worldBase, island, station, flow
       for (const mesh of makeBatches({ name, model: model[kind], materials, items: batch })) { root.add(mesh); drawCalls++; }
     }
     triangles += model[kind].tris * list.length; counts[kind] = list.length;
+  }
+  if (hedgeBushes.length) {
+    const geometry = basalShoots();
+    root.add(makeBatch({ name: 'vegetation-bank-shoots', model: { geometry },
+      material: materials.card(model[hk]), items: hedgeBushes }));
+    drawCalls++;
+    triangles += geometry.index.count / 3 * hedgeBushes.length;
   }
   // Root grass and the folded blades are visible only in their own habitats, even in reflection views.
   for (const [index, { name, grass }] of grassBands.entries()) {

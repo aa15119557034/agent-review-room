@@ -62,7 +62,7 @@ function plinthField(data, nx, nz, footings) {
 }
 
 /** A short sward on the station's open lawn. Its ground and blades share the same map. */
-export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, brush, groundMaterials = [], footings = [] }) {
+export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, brush, groundMaterials = [], footings = [], border = [] }) {
   // A single field covers both sides of the railway. The land-use mask,
   // not an east-only rectangle, determines which parts really are grass.
   const { x0, x1, z0, z1 } = station.bounds;
@@ -89,6 +89,31 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     }
   }
   const plinthRect = plinthField(data, nx, nz, footings);
+  // Share the A channel with the east verge. Root shade belongs to each
+  // surviving plant, so a gap in the hedge stays sunlit right to the soil.
+  if (border.length && plinthRect.z > 0) {
+    const dx = plinthRect.z / nx, dz = plinthRect.w / nz;
+    const toLocal = root.matrixWorld.clone().invert(), p = new THREE.Vector3();
+    for (const { x, y, z, matrix, sy } of border) {
+      // End sections can shift laterally as they follow the bank.
+      if (matrix) p.setFromMatrixPosition(matrix);
+      else p.set(x, y, z);
+      p.applyMatrix4(toLocal);
+      const u = (p.x - plinthRect.x) / dx - .5, v = (p.z - plinthRect.y) / dz - .5;
+      const height = matrix ? matrix.elements[5] : sy;
+      const reach = .61 + Math.min(1, height) * .56;
+      const rx = (reach + (matrix ? Math.abs(matrix.elements[0]) * .54 : 0)) / dx;
+      const rz = (reach + (matrix ? Math.abs(matrix.elements[2]) * .54 : 0)) / dz;
+      for (let j = Math.max(0, Math.ceil(v - rz)); j <= Math.min(v + rz, nz - 1); j++) {
+        for (let i = Math.max(0, Math.ceil(u - rx)); i <= Math.min(u + rx, nx - 1); i++) {
+          const d2 = ((i - u) / rx) ** 2 + ((j - v) / rz) ** 2;
+          const shade = (1 - smoothstep(.02, 1, d2)) * Math.min(216, 92 + 113 * height);
+          const k = (j * nx + i) * 4 + 3;
+          data[k] = Math.max(data[k], Math.round(shade));
+        }
+      }
+    }
+  }
   const field = new THREE.DataTexture(data, nx, nz, THREE.RGBAFormat);
   field.minFilter = field.magFilter = THREE.LinearFilter;
   field.needsUpdate = true;

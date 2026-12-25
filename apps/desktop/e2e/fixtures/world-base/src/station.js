@@ -429,11 +429,18 @@ function stationBlossoms(root) {
           if (cover > 0.) {
             vec4 bud = textureGrad( uCherryBlossom, fract(bunch), sx, sy );
             float open = smoothstep(.25, .82, bud.a);
-            float cluster = mix(open * bud.g, sprays.y, .60 * nearPink);
+            // The atlas paints dark twigs under the umbels. Keep these in
+            // shadow and let the smaller sprays break up the lobe margins.
+            float twig = open * (1. - smoothstep(.18, .54, bud.r));
+            float cluster = mix(open * bud.g, sprays.y, .21 + .32 * nearPink);
+            float gap = (1. - open) * (1. - sprays.x);
+            float hollow = 1. - smoothstep(.14, .66, tone + .14 * top);
             float fold = smoothstep(.06, .34, bud.a) * (1. - open);
             vec3 tips = mix(middle, sunlit, .22 + .78 * side) * vec3(1.06, 1.26, 1.16);
             vec3 base = cherryBody * (1. - vec3(.24, .32, .20) * fold);
-            cherryBody = mix(cherryBody, mix(base, tips, .54 * cluster), cover);
+            base *= 1. - vec3(.40, .48, .30) * gap * (.24 + .76 * hollow);
+            base = mix(base, shaded * .34, .65 * twig);
+            cherryBody = mix(cherryBody, mix(base, tips, .66 * cluster * (1. - twig)), cover);
           }
           ${end}`);
   };

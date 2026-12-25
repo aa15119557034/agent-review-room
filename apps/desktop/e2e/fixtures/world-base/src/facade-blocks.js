@@ -5,7 +5,7 @@ import { WHITE, hash32, rngFrom, pick, Bucket, frameOf, addPart, addPlinth, addS
 // Art round 24 / 25 (#254 X-51): the real facade modules (assets/blocks-2026-11-20/street-facade-01..04.glb) replace the r23 placeholder
 // `facade` slots. Each slot becomes a row of modules (16 / 20 / 24 m, 10 m deep, +Z towards the street) that tile end to end.
 // Everything is merged per cluster into three meshes: flat colours (walls, podium, pilasters, trim, stair cores, plinths), the shared
-// 1024 atlas (windows, shutters, canopies, air conditioners; evening lit cells go through an emissive map) and the shop signs
+// 1024 atlas (windows, shops, canopies, air conditioners; evening lit cells go through an emissive map) and the shop signs
 // (a small canvas atlas with Japanese shop words). Parameters: massing.json "blocks". ?blocks=off keeps the r23c placeholders.
 
 export const blocksEnabled = () => new URLSearchParams(location.search).get('blocks') !== 'off';
@@ -296,6 +296,180 @@ function shutterPaint(ctx, cell, strip) {
   }
 }
 
+// The canopy uses only the first cell of row six. Use the space beside it
+// and below the shutters for display windows without another texture bind.
+const DISPLAYS = [
+  { words: ['八百屋'], col: 0, width: 1, frame: '#775239' },
+  { words: ['本', '文具'], col: 1, width: 2, frame: '#79493a' },
+  { words: ['喫茶', '珈琲', '洋食', '菓子'], col: 3, width: 2, frame: '#345859' },
+  { words: ['花'], col: 5, width: 2, frame: '#536e5b' },
+  { words: ['薬'], col: 7, width: 1, frame: '#597485' },
+];
+
+function paintDisplays(ctx, ectx, cell, evening) {
+  const rect = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  const oval = (c, x, y, w, h, a = 0) => {
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.ellipse(x, y, w, h, a, 0, Math.PI * 2); ctx.fill();
+  };
+  const ink = '#253240', oak = '#bd8251', paper = '#f9dc9f';
+  for (const { col, width, frame } of DISPLAYS) {
+    const rng = rngFrom(hash32(419, col)), rows = col === 0 ? 1 : 2;
+    ctx.save();
+    ctx.translate(col * cell, 5 * cell);
+    ctx.scale(width * cell / 256, rows * cell / 256);
+    ctx.beginPath(); ctx.rect(0, 0, 256, 256); ctx.clip();
+    rect(ink, 0, 0, 256, 256);
+    const glow = ctx.createLinearGradient(0, 40, 0, 212);
+    glow.addColorStop(0, '#453844'); glow.addColorStop(.25, col === 7 ? '#a8c3bf' : '#b98256');
+    glow.addColorStop(1, '#323342');
+    rect(glow, 10, 32, 236, 206);
+    if (col === 0) {
+      rect('#394138', 10, 55, 236, 160);
+      for (const [x, y, fruit, leaf] of [
+        [48, 119, '#e8cd7b', '#909f43'], [204, 119, '#d94733', '#e66b3b'],
+        [48, 184, '#bb5142', '#e3833f'], [204, 184, '#73a43c', '#cccc50'],
+      ]) {
+        rect('#513834', x - 36, y - 22, 72, 35);
+        for (let j = 0; j < 3; j++) for (let k = 0; k < 5; k++) {
+          const a = x - 26 + k * 13 + rng() * 6, b = y - 37 + j * 13 - rng() * 8;
+          oval(rng() < .5 ? fruit : leaf, a, b, 9, 9);
+          oval('#fff6c290', a - 3, b - 3, 3, 2);
+        }
+        rect('#9e5d3e', x - 36, y - 8, 72, 25);
+        rect('#d48b50', x - 36, y - 8, 72, 7);
+        rect(paper, x - 13, y - 6, 26, 16); rect(ink, x - 9, y, 18, 4);
+      }
+    } else if (col === 1 || col === 7) {
+      const colors = col === 1 ? ['#b75642', '#e0ac67', '#518385', '#486485', '#8b4033', '#edd79c']
+                               : ['#e1ddd9', '#6ba6b6', '#849eb5', '#ccdbdb', '#a1bcab'];
+      for (const y of [102, 148, 194]) {
+        rect('#3a3337', 13, y - 35, 230, 43);
+        for (let x = 16; x < 231;) {
+          const w = col === 1 ? 4 + rng() * 9 : 15;
+          const h = col === 1 ? 20 + rng() * 15 : 21 + 6 * (Math.floor(x / 50) % 2);
+          rect(pick(rng, colors), x, y - h, w, h);
+          rect(paper, x, y - h + 4, w, 2);
+          rect(col === 1 ? '#733e36' : '#317984', x, y - 8, w, 4);
+          x += w + 1;
+        }
+        rect(oak, 10, y, 236, 5); rect('#ebc27c', 11, y, 234, 1);
+      }
+      // A few front-facing editions interrupt the rows of spines.
+      if (col === 1) for (const [x, y, c] of [[28, 148, '#e28554'], [132, 194, '#d0b676'], [186, 102, '#5d948f']]) {
+        rect(ink, x - 2, y - 36, 29, 36); rect(c, x, y - 35, 26, 35);
+        oval(paper, x + 13, y - 21, 8, 8); rect(ink, x + 3, y - 8, 20, 3);
+      }
+    } else if (col === 3) {
+      rect('#513839', 12, 129, 232, 68);
+      for (let x = 18; x < 242; x += 14) {
+        rect('#b57746', x, 132, 9, 40); rect('#493134', x + 1, 139, 6, 21);
+      }
+      for (const [x, y] of [[54, 94], [118, 83], [201, 100]]) {
+        rect(ink, x, 28, 2, y - 28);
+        const halo = ctx.createRadialGradient(x, y, 2, x, y, 50);
+        halo.addColorStop(0, '#ffdf8e'); halo.addColorStop(1, '#ffbd4900');
+        rect(halo, x - 50, y - 50, 100, 100);
+        oval('#ffefad', x, y, 11, 9); oval('#783f31', x, y - 8, 19, 7);
+        rect('#ffe7ac', x - 18, y - 5, 36, 3);
+      }
+      rect(oak, 11, 168, 234, 8); rect(paper, 11, 168, 234, 2);
+      for (const x of [44, 96, 156, 214]) {
+        rect(ink, x - 13, 181, 26, 9); rect(ink, x - 10, 190, 4, 30); rect(ink, x + 6, 190, 4, 30);
+      }
+      rect(ink, 164, 105, 55, 57); rect('#2f514e', 167, 108, 49, 51);
+      for (let j = 0; j < 5; j++) rect(paper, 175, 115 + j * 8, j ? 19 + j * 4 : 26, j ? 2 : 4);
+    } else {
+      rect('#34453f', 10, 61, 236, 154);
+      for (const [x, y] of [[37, 128], [94, 137], [155, 126], [215, 137], [58, 203], [132, 196], [199, 206]]) {
+        for (let i = 0; i < 22; i++) {
+          const a = (rng() - .5) * 2.2;
+          oval(pick(rng, ['#39726a', '#75945a', '#a7ae64']), x + 17 * Math.sin(a), y - 33 - rng() * 18, 6, 21, a);
+        }
+        const hue = pick(rng, ['#d8655e','#ec9ca0','#edac4a','#dfccab']);
+        for (let i = 0; i < 13; i++) {
+          const bx = x + (rng() - .5) * 52, by = y - 55 + rng() * 24;
+          oval(hue, bx, by, 7, 6); oval(paper, bx - 2, by - 2, 3, 2);
+        }
+        rect('#a36345', x - 16, y - 30, 32, 30); rect('#eca673', x - 19, y - 31, 38, 7);
+        rect('#71483d', x + 11, y - 24, 5, 24);
+      }
+    }
+    // A glazed door breaks up the merchandise, recessed behind the stiles.
+    if (col !== 3) {
+      const door = ctx.createLinearGradient(90, 66, 165, 204);
+      door.addColorStop(0, '#162432e8'); door.addColorStop(1, '#2e424df0');
+      rect(door, 87, 60, 82, 144);
+      rect('#0f1725', 92, 65, 69, 4);
+      rect('#edba712e', 117, 69, 31, 125);
+      rect('#17223587', 98, 161, 58, 31);
+      ctx.strokeStyle = '#d3ae77'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(107, 113); ctx.lineTo(128, 86); ctx.lineTo(149, 113); ctx.stroke();
+      rect(paper, 105, 110, 46, 25); rect(frame, 107, 112, 42, 21);
+      if (col === 7) {
+        rect(paper, 114, 119, 28, 6); rect(paper, 125, 114, 6, 17);
+      } else {
+        rect(paper, 114, 118, 28, 3); rect(paper, 120, 125, 16, 2);
+      }
+    }
+    // Reflected sky on the top of the glass. Leave the lights under it.
+    const sky = ctx.createLinearGradient(0, 52, 0, 180);
+    sky.addColorStop(0, evening ? '#3e4b8066' : '#87b1ce96'); sky.addColorStop(1, '#6e9abe00');
+    rect(sky, 12, 51, 232, 142);
+    ctx.fillStyle = '#e1f7ff24';
+    ctx.beginPath(); ctx.moveTo(12, 93); ctx.lineTo(244, 54); ctx.lineTo(244, 69); ctx.lineTo(12, 126); ctx.fill();
+    rect(frame, 9, 202, 238, 41); rect(ink, 10, 238, 236, 5);
+    for (const x of [18, 97, 176]) {
+      rect(ink, x, 209, 62, 20); rect(frame, x + 2, 211, 58, 16);
+      rect('#cfb78d', x, 229, 62, 2);
+    }
+    for (const x of [10, 85, 167, 241]) {
+      rect(ink, x - 2, 17, 9, 222); rect(frame, x, 18, 5, 222);
+    }
+    rect(ink, 8, 56, 240, 10); rect(frame, 8, 56, 240, 7);
+    ctx.restore();
+    if (evening) {
+      // Only the recess glows. The sill, frame and adjacent awning stay dark.
+      const x = (col + width * .05) * cell, y = (5 + .26 * rows) * cell;
+      const w = .9 * width * cell, h = .52 * rows * cell;
+      ectx.save();
+      ectx.fillStyle = '#000'; ectx.fillRect(x, y, w, h);
+      ectx.globalAlpha = col === 3 ? .63 : .48;
+      ectx.drawImage(ctx.canvas, x, y, w, h, x, y, w, h); ectx.restore();
+    }
+  }
+}
+
+
+// Place the rails on the actual GLB face, including the projecting corner.
+// They share the existing flat bucket and follow the shell when mirrored.
+function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
+  const { min, max } = new THREE.Box3().setFromArray(pos);
+  const w = max.x - min.x, h = max.y - min.y;
+  const paint = new THREE.Color(display.frame), brass = new THREE.Color('#c29a62');
+  const rail = (c, u, v, width, height, d, lift = 0) => addPart(bucket, F, cube, () => c, null,
+    (x, y, z) => [min.x + u * w + x * width, max.y - v * h + y * height, max.z + lift + (z + .45) * d]);
+  for (const u of [.034, .336, .666, .962]) rail(paint, u, .54, .085, h * .82, .076);
+  rail(paint, .5, .222, w * .96, .094, .09);
+  rail(paint, .5, .799, w * .96, .063, .098);
+  rail(paint, .5, .954, w, .11, .139);
+  // Tie the threshold into the same foundation as the podium. One
+  // module may stand high on the downhill side of a bank.
+  const [x, sill, z] = F.p((min.x + max.x) * .5, min.y, max.z + .4);
+  const drop = Math.max(0, sill - heightAt(x, z));
+  const steps = THREE.MathUtils.clamp(Math.round(drop / .18), 1, 5);
+  const stone = new THREE.Color('#908581'), trim = new THREE.Color('#bfada0');
+  for (let i = 0; i < steps; i++) {
+    const top = min.y - drop * i / steps;
+    const depth = .26 + i * .21;
+    const bottom = i === steps - 1 ? base : min.y - drop * (i + 1) / steps;
+    rail(stone, .5, 1 + (min.y - (top + bottom) / 2) / h, .43 * w, top - bottom, depth);
+    rail(trim, .5, 1 + (min.y - top) / h, .445 * w, .043, depth + .021);
+  }
+  rail(brass, .642, .65, .037, .36, .04, .064);
+  for (const v of [.593, .707]) rail(brass, .642, v, .04, .036, .084);
+}
+
 function shutterUV(uv, nrm) {
   for (let i = 0; i < nrm.length / 3; i++) {
     if (nrm[i * 3 + 2] < -.5) continue;
@@ -440,6 +614,7 @@ function classifyAtlas(image, evening) {
   ectx.putImageData(out, 0, 0);
   dressWindows(ctx, cell, evening, lit, ectx);
   shopMetal(ctx, cell);
+  paintDisplays(ctx, ectx, cell, evening);
   paintCondensers(ctx, cell);
   const color = new THREE.CanvasTexture(canvas), emissive = new THREE.CanvasTexture(em);
   for (const t of [color, emissive]) { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
@@ -723,7 +898,8 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
     cl.slots.push(slot);
     const cx = slot.center[0] - ox, cz = slot.center[2] - oz, c = Math.cos(slot.yaw), s = Math.sin(slot.yaw);
     let lx = -slot.footprint[0] / 2;
-    const names = [];
+    const names = [], recent = [];
+    let lastScheme;
     row.forEach((ti, k) => {
       const t = templates[ti], mrng = rngFrom(hash32(params.seed, 24, si, k, 5)), mir = mrng() < 0.5 ? -1 : 1;
       const mx = lx + t.width / 2; lx += t.width;
@@ -758,6 +934,21 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       stats.plinth.max = Math.max(stats.plinth.max, y0 - (gmin - B.sink)); stats.plinth.count++;
       const canopyTint = new THREE.Color(1, 1, 1).lerp(color(pick(mrng, palette.signs)), L.canopyTint);
       const litBase = L.litChance * (0.55 + mrng() * 0.9);
+      // Assign boards in physical street order, including across mirrored seams.
+      // Keep the two original random draws per bay so the blade stays unchanged.
+      const schemes = B.signs.schemes.length, hWords = B.signs.h.words.length, vWords = B.signs.v.words.length;
+      const shops = t.slots.map(() => {
+        let wi = Math.floor(mrng() * hWords);
+        let sc = Math.floor(mrng() * schemes);
+        for (let i = 0; i < hWords - 1 && recent.includes(wi); i++) wi = (wi + 1) % hWords;
+        recent.push(wi);
+        if (recent.length > 5) recent.shift();
+        if (schemes > 1 && sc === lastScheme) sc = (sc + 1 + wi % (schemes - 1)) % schemes;
+        lastScheme = sc;
+        const cell = signs.cells.h[wi * schemes + sc];
+        return { cell, display: DISPLAYS.find(d => d.words.includes(cell.word)) };
+      });
+      if (mir < 0) shops.reverse();
       let wBox = 0;
       for (const part of t.parts) {
         if (part.kind === 'flat') {
@@ -794,7 +985,18 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
           const stride = 1 + 2 * ((seed >>> 8) & 3);
           const shifts = Array.from({ length: part.pos.length / 72 }, (_, bay) =>
             [((seed + stride * bay) & 7) * CELL, 0]);
-          addPart(cl.atlas, F, part, () => WHITE, i => shifts[Math.floor(i / 24)]);
+          shops.forEach(({ display }, bay) => {
+            if (display) shopFrame(cl.flat, F, solid, part.pos.subarray(bay * 72, (bay + 1) * 72), display, heightAt, gmin - B.sink - y0);
+          });
+          addPart(cl.atlas, F, part, () => WHITE, i => {
+            const bay = Math.floor(i / 24), { display } = shops[bay];
+            if (!display || part.nrm[3 * i + 2] < .5) return shifts[bay];
+            // Map the front from a shutter cell to the inset display. Keep the returns on metal.
+            const u = part.uv[2 * i], v = part.uv[2 * i + 1];
+            const rows = display.col === 0 ? 1 : 2;
+            return [(display.col + .025) * CELL + u * (display.width - .05) - u,
+                    5.025 * CELL + (rows - .05) * (v - 4 * CELL) - v];
+          });
           continue;
         }
         const tint = part.name === 'canopy' ? canopyTint : WHITE;
@@ -804,12 +1006,11 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       // 04 has a stair core at +X. At -X only an unshared end can take fittings.
       if (t.n === 4 && minX === -Infinity) dressServiceEnd(cl.flat, F, solid, t, roleColors);
       // Sign boards: horizontal slots (front) and the vertical blade (both faces), seeded word + colour scheme.
-      const schemes = B.signs.schemes.length, hWords = B.signs.h.words.length, vWords = B.signs.v.words.length;
       // Sign boards are built in the module frame AFTER the mirror (x' = mir * x), so the lettering always reads left to right.
       const F0 = frameOf(px, y0, pz, slot.yaw, 1);
       const quad = (bucket, cell, centre, n, w, h) => addSignQuad(bucket, F0, signs, cell, centre, n, w, h);
       t.slots.forEach((sl, i) => {
-        const wi = Math.floor(mrng() * hWords) % hWords, sc = Math.floor(mrng() * schemes) % schemes, cell = signs.cells.h[wi * schemes + sc];
+        const { cell } = shops[i];
         const w = sl.box.max.x - sl.box.min.x, h = sl.box.max.y - sl.box.min.y, z = sl.box.max.z + B.signLift;
         quad(cl.sign, cell, [mir * (sl.box.min.x + sl.box.max.x) / 2, (sl.box.min.y + sl.box.max.y) / 2, z], [0, 1], w, h);
         stats.signsH++; stats.words[cell.word] = (stats.words[cell.word] || 0) + 1;

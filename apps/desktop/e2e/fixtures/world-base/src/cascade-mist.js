@@ -351,7 +351,7 @@ void main(){
         // Keep neighbouring rows in phase across the roll. The crest still
         // travels in world space, carried by the pressure of the jet.
         float drift = crest - .39;
-        crest = .39 + .32 * drift;
+        crest = .39 + (.32 - .13 * vImpact * (1. - step(0., side))) * drift;
         rise = 1. - smoothstep(0., 1., abs(v - crest) / (v < crest ? crest : 1. - crest));
         float ripple = sin(7.28 * x - 2.85 * uTime + 1.24 * eddy);
         float lift = height * shoulder + .087 * surge + .047 * tongue - .135 * split;
@@ -386,7 +386,7 @@ void main(){
         lane.x += washBack * (.135 + .035 * swell) * skirt;
         // Small pulses overtake the crest. Their ridges travel with
         // the bubbles that emerge from the cross-current below.
-        float rip = sin(11.6 * x + 4.34 * uTime + .33 * ripple - 4.6 * (v - .39));
+        float rip = sin(13.4 * x + 3.74 * uTime + .29 * ripple - 1.82 * (v - .39));
         lift += washBack * (.012 * rip + .014 * spume) * tip;
         // The inner sheet shears sideways as each pressure pulse runs
         // out. Spend the lift on a longer skirt, not a second upright arch.
@@ -401,12 +401,17 @@ void main(){
           vNotch += (1. - vNotch) * peel * .84;
           // The faster ripple cuts obliquely across the upper shoulder.
           // Let the same gap trail through the foam, clear of the wet skirt.
-          float cleft = smoothstep(-.21, .98, -.78 * rip - .24 * ripple + .17 * crossFlow);
+          float cleft = smoothstep(-.11, .88, .82 * rip + .20 * ripple - .15 * swell);
           float lip = washBack * tip * smoothstep(.24, .64, lift);
-          // Waste the tall part first. The lower shoulder still carries
-          // the previous pulse while a sloping breach crosses the rim.
-          lift += lip * (.016 - (.096 + .126 * lift) * cleft);
-          vNotch += (1. - vNotch) * lip * cleft * .62;
+          // Turn a spent peak sideways. Keep a low shoulder underneath
+          // as its crest breaks into streams of different lengths.
+          float surgeOut = .48 + .32 * ripple - .17 * crossFlow;
+          float turn = washBack * rise * (1. - smoothstep(.47,.77,v));
+          throwD += turn * (.012 + .034 * surgeOut + .016 * cleft);
+          lane.x += turn * (.058 + .039 * swell);
+          lift += lip * (.046 - (.11 + .29 * lift) * cleft);
+          lift -= turn * .072 * smoothstep(.58, 1.03, lift);
+          vNotch += (1. - vNotch) * lip * cleft * .72;
         }
         float contact = curtainLanding(lane.x);
         lane.y = contact + side * throwD;
@@ -657,7 +662,7 @@ void main(){
     float drift = uTime * (returning ? .73 : .86);
     vec2 roll = returning
       ? vec2(87. * x + 51. * drift + 19. * t, 199. * t - 111. * drift)
-      : vec2(109. * x + 42. * drift, 254. * t - 129. * drift);
+      : vec2(119. * x + 42. * drift, 232. * t - 100. * drift);
     // The face stretches as it falls. Increase texture density below the
     // crest to keep the last patches of air compact as they hit the pool.
     float drop = returning ? max(t - .095, 0.) : 0.;
@@ -665,12 +670,13 @@ void main(){
     // Stretch bubbles downstream only in the spent part of the curl.
     if (inward) {
       float trail = max(0., t) * vNotch;
-      roll += vec2(31., -72.) * trail;
+      // Pull the bubbles obliquely down the face into longer threads.
+      roll += vec2(-51., -64.) * trail - vec2(25. * t, 0.);
     }
     vec3 foam = ntex(roll).rgb;
     // Keep the small cells on the larger drifting film. Strong nested
     // displacement otherwise skips whole bubbles as a crest turns.
-    float bend = inward ? .59 : 1.;
+    float bend = inward ? .51 : 1.;
     vec2 curl = ntex(roll * vec2(2.16,1.74) + (31. * bend) * foam.gb).ga;
     vec2 spray = ntex(roll * vec2(5.1,3.4) + (26. * bend) * curl).rb;
     float lip = t + .23 * (foam.g - .5) + .14 * (curl.r - .5);
@@ -747,13 +753,14 @@ void main(){
       float shoulder = vRoll * top * smoothstep(.07, .35, vClearance);
       float thread = lace * (.38 + .62 * seal);
       cover = mix(cover, wet * (.32 + .41 * film + .22 * thread), .48 * shoulder * (1. - gap));
-      white = mix(white, .24 + .26 * seal + .36 * thread, .51 * shoulder);
+      float runnel = smoothstep(.31, .73, .74 * foam.g + .26 * curl.r);
+      white = mix(white, .17 + .22 * seal + .43 * thread + .074 * runnel, .61 * shoulder);
       // The rims of adjoining bubbles persist in streaks while the
       // water between them clears. Keep the pool contact continuous.
       float tail = vNotch * smoothstep(-.11,.13,t) * (1. - smoothstep(.32,.54,t));
-      float net = lace * smoothstep(.23,.68,foam.r + .22 * (spray.g - .5));
+      float net = max(lace * smoothstep(.23,.68,foam.r + .22 * (spray.g - .5)), .51 * runnel * seal);
       cover = mix(cover, wet * (.68 * max(film,body) + .32 * net), .66 * tail);
-      white = mix(white, .20 + .25 * bubbles + .43 * net, .66 * tail);
+      white = mix(white, .17 + .22 * bubbles + .47 * net, .68 * tail);
     }
   } else if (vSeed < 0.0) {
     // The leading bulb follows the projected velocity. A smaller bead
