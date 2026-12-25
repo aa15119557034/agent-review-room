@@ -128,7 +128,10 @@ float wbLine(vec2 uv, float d0, float mask) {
     sil *= mix(1.0, smoothstep(uLnE.z, uLnE.w, max(sx, sy)), wbS);
     cr *= 1.0 - wbS;
   }
-  return max(sil, cr)*(1.0 - thin);
+  // A painted canopy has its own dark rim. Let the resolved coverage
+  // taper the ink over its thin sprays, preserving solid architecture.
+  float ink = mix(1., .28 + .34 * smoothstep(1.55, 2.5, mask), crown);
+  return max(sil, cr)*(1.0 - thin)*ink;
 }
 `;
 const BANDS = /* glsl */`
@@ -254,7 +257,14 @@ export function createLook(renderer, camera) {
       float weight = smoothstep(.012,.08,y) * (1. - smoothstep(.45,1.05,hi));
       weight *= 1. - smoothstep(.32,.86,span / (.045 + max(y,hi)));
       float detail = (y - dot(sides,vec4(.25))) / (.05 + y);
-      col *= 1. + uToon * weight * clamp(.48 * detail, -.075, .075);
+      // Keep enhancement on broad ink transitions. A one-pixel peak,
+      // unlike a slope, turns back on itself along one or both axes.
+      vec4 delta = sides - y;
+      vec2 bends = max(min(delta.xz, delta.yw), min(-delta.xz, -delta.yw));
+      float localPeak = max(bends.x,bends.y) / (.045 + max(hi,y));
+      float isolated = smoothstep(.024,.118,localPeak);
+      float gain = mix(.44,-.62,isolated);
+      col *= 1. + uToon * weight * clamp(gain * detail, -.089, .089);
     }
     vec3 bloom = texture(tBloom, uv).rgb;`, 'surface detail');
   mat.fragmentShader = insert(mat.fragmentShader, 'col *= uExposure;', `
@@ -1310,7 +1320,12 @@ ${shingleSlope}
       for (const [k, v] of Object.entries(u)) mat.uniforms[k].value.copy ? mat.uniforms[k].value.copy(v.value) : (mat.uniforms[k].value = v.value);
     },
     setFlightEffects(value) { pipeline.params.blur = value ? 1 : 0; pipeline.params.rays = value ? 0.55 : 0; pipeline.hasPrev = false; },
-    setSize(width, height, ratio) { pipeline.setSize(width, height, ratio); },
+    setSize(width, height, ratio) {
+      pipeline.setSize(width, height, ratio);
+      // X-51 draws its particles in the world. The composite pass contains
+      // only a full-screen quad, so only sceneRT needs a depth attachment.
+      pipeline.compRT.depthBuffer = false;
+    },
     render(scene, dt) {
       mat.uniforms.uShOn.value = shBase * camIndoor();
       mat.uniforms.uNear.value = camera.near;

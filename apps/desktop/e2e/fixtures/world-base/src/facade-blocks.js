@@ -190,7 +190,66 @@ function shapeCondensers(part) {
   Object.assign(part, { pos, nrm, uv, idx });
 }
 
-// Keep the original frame, sill and central mullion. All sixteen printed
+function shopMetal(ctx, cell) {
+  const strip = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  // Keep the glass and original evening light mask clear of the narrow frame returns.
+  for (let i = 0; i < 32; i++) {
+    ctx.save();
+    ctx.translate((i % 8) * cell, Math.floor(i / 8) * cell);
+    ctx.scale(cell / 128, cell / 128);
+    strip('#a09d94', 10, 14, 108, 2);
+    strip('#797981', 10, 16, 2, 95);
+    strip('#464451', 115, 16, 3, 97);
+    strip('#262834', 16, 20, 96, 3);
+    strip('#747884', 61, 23, 2, 82);
+    strip('#353340', 64, 23, 2, 82);
+    strip('#9b9890', 16, 106, 96, 2);
+    strip('#c7bcaa', 8, 113, 112, 2);
+    strip('#4d4850', 8, 119, 112, 3);
+    ctx.restore();
+  }
+
+  // Four existing shutters in row five. Each fold has a rolled top and a dark underside.
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.translate(i * cell, 4 * cell);
+    ctx.scale(cell / 128, cell / 128);
+    strip(['#858892', '#858181', '#727e88', '#838789'][i], 8, 12, 112, 106);
+    for (let y = 16; y < 106; y += 6) {
+      strip('rgba(242,240,214,.32)', 9, y, 110, 1);
+      strip('rgba(34,39,55,.45)', 9, y + 4, 110, 2);
+    }
+    const sheen = ctx.createLinearGradient(8, 0, 120, 0);
+    sheen.addColorStop(0, 'rgba(26,30,45,.54)');
+    sheen.addColorStop(.08, 'rgba(26,30,45,.09)');
+    sheen.addColorStop(.31 + i * .12, 'rgba(222,234,244,.13)');
+    sheen.addColorStop(.93, 'rgba(26,30,45,.07)');
+    sheen.addColorStop(1, 'rgba(26,30,45,.50)');
+    strip(sheen, 8, 16, 112, 90);
+    strip('#474957', 8, 106, 112, 12);
+    strip('#bfb9ab', 8, 106, 112, 2);
+    strip('#797b80', 8, 108, 112, 7);
+    for (const x of i % 2 ? [32, 80] : [56]) {
+      strip('#313342', x, 108, 16, 6);
+      strip('#d3c8af', x + 2, 109, 12, 2);
+    }
+    for (const x of [5, 119]) strip('#898890', x, 12, 3, 106);
+    ctx.restore();
+  }
+}
+
+function shutterUV(uv, nrm, moduleNumber) {
+  for (let i = 0; i < nrm.length / 3; i++) {
+    const col = (moduleNumber + Math.floor(i / 24)) % 4;
+    if (nrm[i * 3 + 2] < -.5) uv[2 * i] += col * CELL;
+    else {
+      uv[2 * i] = (col + 3 / 128) * CELL;
+      uv[2 * i + 1] = 4.5 * CELL;
+    }
+  }
+}
+
+// All sixteen printed
 // daytime cells originally had the same glass. Paint only the two panes,
 // leaving the evening lamp masks and the rest of the shared atlas intact.
 function dayGlass(ctx, cell) {
@@ -206,6 +265,7 @@ function dayGlass(ctx, cell) {
       const side = x === 20 ? -1 : 1;
       ctx.fillStyle = glass; ctx.fillRect(x, 24, 41, 81);
       ctx.fillStyle = 'rgba(39,46,68,.41)'; ctx.fillRect(x, 24, 41, 6);
+      ctx.globalAlpha = .82;
       if (i % 5 === 1) {
         ctx.fillStyle = curtain[i % 4]; ctx.fillRect(x, 25, 41, 17 + i * 2);
       } else if (i % 5 !== 0) {
@@ -213,6 +273,15 @@ function dayGlass(ctx, cell) {
         ctx.fillStyle = curtain[i % 4]; ctx.fillRect(edge, 29, w, 74);
         ctx.fillStyle = 'rgba(84,74,91,.28)'; ctx.fillRect(edge + w * .52, 29, 4, 74);
       }
+      ctx.globalAlpha = 1;
+      // The same horizon crosses both panes, including the cloth behind the glass.
+      const light = ctx.createLinearGradient(20, 25, 34, 104);
+      const h = .37 + (i % 4) * .08;
+      light.addColorStop(0, 'rgba(47,60,86,.28)');
+      light.addColorStop(h, 'rgba(189,225,243,.21)');
+      light.addColorStop(h + .025, 'rgba(148,189,216,.06)');
+      light.addColorStop(1, 'rgba(33,37,55,.28)');
+      ctx.fillStyle = light; ctx.fillRect(x, 24, 41, 81);
     }
     ctx.restore();
   }
@@ -236,6 +305,7 @@ async function loadTemplates(loader) {
       const name = o.name, box = g.boundingBox.clone();
       if (name === 'sign-v-frame') return;
       if (name === 'windows') alignWindowUV(uv, nrm);
+      if (name === 'storefront') shutterUV(uv, nrm, n);
       if (/^sign-slot-v-/.test(name)) { t.vslots.push({ name, box }); return; }
       if (/^sign-slot-\d+$/.test(name)) { t.slots.push({ name, box }); return; }
       if (name === 'body') { t.width = box.max.x - box.min.x; t.depth = box.max.z - box.min.z; }
@@ -275,6 +345,7 @@ function classifyAtlas(image, evening) {
   }
   ectx.putImageData(out, 0, 0);
   if (!evening) dayGlass(ctx, cell);
+  shopMetal(ctx, cell);
   paintCondensers(ctx, cell);
   const color = new THREE.CanvasTexture(canvas), emissive = new THREE.CanvasTexture(em);
   for (const t of [color, emissive]) { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
@@ -450,6 +521,59 @@ function dressServiceEnd(bucket, F, part, t, colors) {
   box(cream, 2.37, 2.35, .516, 1.75, .063, .25);
 }
 
+// Only the wall boxes need a local coordinate. Their fronts use the same
+// 4 m bays as the exported windows, even on the mirrored corner module.
+// End walls use negative U. Leave the fittings, trim and plinth at zero.
+function panelCoordinates(geometry, walls) {
+  const uv = new Float32Array(geometry.attributes.position.count * 2);
+  for (const { first, part, origin, mapPos } of walls) {
+    const { pos, nrm } = part;
+    for (let i = 0, j = first * 2; i < pos.length; i += 3, j += 2) {
+      if (Math.abs(nrm[i + 1]) > .5) continue;
+      const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+      const u = mapPos ? mapPos(x, y, z)[0] : x;
+      uv[j] = Math.abs(nrm[i + 2]) > .5 ? u + origin : -8 - z;
+      uv[j + 1] = y;
+    }
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+function finishPanels(flat) {
+  const compile = flat.onBeforeCompile, key = flat.customProgramCacheKey();
+  flat.customProgramCacheKey = () => key + '|facade-panels';
+  flat.onBeforeCompile = (shader, renderer) => {
+    compile.call(flat, shader, renderer);
+    const common = '#include <common>\nvarying vec2 vFacade;';
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', common)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = uv;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', common)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 facadePixel = fwidth(vFacade);
+        float aa = max(.009, max(facadePixel.x, facadePixel.y) * .55);
+        float nearby = 1. - smoothstep(.035, .14, aa);
+        if (vFacade.x > 0. && vFacade.y > 4.) {
+          // A narrow limestone cap over a cool return. The frame starts
+          // 60 cm above the slab. Keep both edges inside the 4 m bay.
+          vec2 bay = vFacade / vec2(4., 3.2) - vec2(0., 1.25);
+          float x = abs(fract(bay.x) - .5) * 4.;
+          float down = .60 - fract(bay.y) * 3.2;
+          float paint = fract(dot(floor(bay), vec2(.38197, .72361)) + .18);
+          float lip = 1. - smoothstep(1.34 - aa, 1.34 + .10 * paint + aa, x);
+          float stone = 1. - smoothstep(.046 - aa, .046 + aa, abs(down - .05));
+          float shade = smoothstep(.085 - aa, .085 + aa, down)
+            * (1. - smoothstep(.12, .20 + .11 * paint, down));
+          diffuseColor.rgb *= 1. + nearby * lip * (vec3(.105, .077, .041) * stone
+            - vec3(.27, .25, .19) * shade);
+        } else if (vFacade.x < 0.) {
+          // Recessed joints between the long fibre cement panels.
+          vec2 joint = abs(fract(vFacade / vec2(1.6, .8) + .5) - .5) * vec2(1.6, .8);
+          float groove = 1. - smoothstep(.003, .016 + aa, min(joint.x, joint.y));
+          diffuseColor.rgb *= 1. - .15 * groove * (1. - smoothstep(.009, .045, aa));
+        }`);
+  };
+}
+
 /**
  * Replace every facade slot of `massing` (rows of modules) with the real facade GLBs. Returns { root meshes, stats, dispose }.
  * Slots narrower than the smallest module keep their placeholder.
@@ -473,6 +597,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
   // The atlas holds windows, not paint: no flat-colour mip pull and no printed-sign outline (the lit windows are emissive, the walls are lit toon).
   atlasMat.userData.wbNoFlat = true; atlasMat.userData.wbNoSignLine = true; atlasMat.userData.wbEveningGlow = true;
   patchAerial(flat, shared.aerial, 'lit'); patchAerial(atlasMat, shared.aerial, 'lit');
+  finishPanels(flat);
   const materials = [flat, atlasMat];
 
   const stats = { slots: 0, replaced: 0, kept: [], modules: 0, perCluster: {}, windows: 0, litWindows: 0, signsH: 0, signsV: 0, triangles: 0, plinth: { max: 0, count: 0 }, combos: {}, terrain: [], words: {} };
@@ -484,7 +609,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
     stats.slots++;
     if (!row) { stats.kept.push({ id: slot.id, footprint: slot.footprint }); return; }
     let cl = clusters.get(slot.cluster);
-    if (!cl) { cl = { name: slot.cluster, flat: new Bucket(), atlas: new Bucket(), sign: new Bucket(), slots: [] }; clusters.set(slot.cluster, cl); stats.perCluster[slot.cluster] = { slots: 0, modules: 0, width: 0 }; }
+    if (!cl) { cl = { name: slot.cluster, flat: new Bucket(), walls: [], atlas: new Bucket(), sign: new Bucket(), slots: [] }; clusters.set(slot.cluster, cl); stats.perCluster[slot.cluster] = { slots: 0, modules: 0, width: 0 }; }
     cl.slots.push(slot);
     const cx = slot.center[0] - ox, cz = slot.center[2] - oz, c = Math.cos(slot.yaw), s = Math.sin(slot.yaw);
     let lx = -slot.footprint[0] / 2;
@@ -523,8 +648,13 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       let wBox = 0;
       for (const part of t.parts) {
         if (part.kind === 'flat') {
+          const mapPos = ROW_TRIM.has(part.name) ? trimEnd : null;
+          if (part.name === 'body' || part.name === 'podium' || part.name === 'notch-fill') {
+            const origin = half + 4 * (1 + hash32(si, k, 83) % 16);
+            cl.walls.push({ first: cl.flat.vertices, part, origin, mapPos });
+          }
           const col = roleColors[part.role];
-          addPart(cl.flat, F, part, () => col, null, ROW_TRIM.has(part.name) ? trimEnd : null);
+          addPart(cl.flat, F, part, () => col, null, mapPos);
           continue;
         }
         if (part.name === 'windows') {
@@ -589,6 +719,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
     for (const [key, bucket, material] of [['flat', cl.flat, flat], ['atlas', cl.atlas, atlasMat], ['sign', cl.sign, signMat]]) {
       if (!bucket.vertices) continue;
       const mesh = new THREE.Mesh(bucket.geometry(key !== 'sign'), material);
+      if (key === 'flat') panelCoordinates(mesh.geometry, cl.walls);
       mesh.name = `massing-blocks-${key}-${cl.name}`; mesh.castShadow = false; mesh.receiveShadow = false; mesh.userData.walkable = false;
       massing.root.add(mesh); meshes.push(mesh); stats.triangles += bucket.triangles;
     }

@@ -185,18 +185,17 @@ function finishStationSurfaces(ctx) {
   const anisotropy = THREE.MathUtils.clamp(ctx.renderer.capabilities.getMaxAnisotropy(), 1, 8);
   const repeat = [11 / (u1 - u0), 11 / (v1 - v0)];
   const wire = ctx.tex.draw(32, 32, (g, width) => {
-    g.strokeStyle = 'rgba(70,80,78,0.55)';
-    g.lineWidth = width * .145;
-    // Wrap each diagonal across the corners. Separate strokes keep the
-    // crossings denser than the single wires, including at the tile seam.
-    for (const slope of [-1, 1]) {
-      g.beginPath();
-      for (const x of [-.5, .5, 1.5]) {
-        g.moveTo((x - slope) * width, -.5 * width);
-        g.lineTo((x + slope) * width, 1.5 * width);
-      }
-      g.stroke();
+    // Filter the two diagonal strands separately before compositing their
+    // crossing. The symmetric shoulders preserve the original covered area.
+    const image = g.createImageData(width, width);
+    const strand = t => .55 * (1 - THREE.MathUtils.smoothstep(Math.abs(t - Math.round(t)), .020, .185));
+    for (let y = 0; y < width; y++) for (let x = 0; x < width; x++) {
+      const a = strand((x - y) / width);
+      const b = strand((x + y + 1) / width);
+      const i = 4 * (y * width + x);
+      image.data.set([70, 80, 78, 255 * (a + b - a * b)], i);
     }
+    g.putImageData(image, 0, 0);
   }, { key: 'station-yard-wire', repeat, anisotropy });
   wire.offset.set(-u0 * repeat[0], -v0 * repeat[1]);
   M.meshFence.map = wire;
