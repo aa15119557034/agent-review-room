@@ -56,8 +56,8 @@ module.exports = function instrumentEntry(server, root, trial) {
   const src = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
   const hash = createHash('sha256').update(src).digest('hex');
   const first = src.indexOf('  if (island.meadow.sward) {');
-  const last = src.indexOf("  stage('场景已就绪');", first);
-  const ready = '      worldBase.ready = true;';
+  const last = src.indexOf('  loadMessage.textContent = ', first);
+  const ready = "        stage('场景已就绪');";
   assert.ok(first > 0 && last > first && src.split(ready).length === 2);
   const warmup = src.slice(first, last);
   assert.match(warmup, /renderer\.compileAsync/);
@@ -65,7 +65,7 @@ module.exports = function instrumentEntry(server, root, trial) {
   const body = 'performance.setResourceTimingBufferSize(8192);\n' + src.slice(0, first) +
     probe + 'entry.warmStartMs = performance.now();\n' +
     (trial === 'prewarm-on' ? warmup : '') + 'entry.warmEndMs = performance.now();\n' +
-    src.slice(last).replace(ready, '      if (!worldBase.ready) (' + initialFrame.toString() + ')(worldBase, entry);\n' + ready);
+    src.slice(last).replace(ready, '        (' + initialFrame.toString() + ')(worldBase, entry);\n' + ready);
   const [serve] = server.listeners('request');
   assert.equal(server.listenerCount('request'), 1);
   server.off('request', serve);

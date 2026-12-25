@@ -46,8 +46,23 @@ const worldBase = window.worldBase = {
   ready: false, renderer, camera, scene, errors: [], stages: [], views: [],
   revision: THREE.REVISION, cameraMode: 'third', currentView: 'station-street',
 };
-function stage(message) {
-  loadMessage.textContent = message;
+// Keep the original stage names in the timing log, including station module IDs.
+const progressText = {
+  environment: '正在铺设车站周边地形…', street: '正在铺设街道…',
+  poles: '正在架设电线杆…', railway: '正在铺设轨道…',
+  station: '正在搭建车站…', plaza: '正在布置站前广场…',
+  shopsA: '正在布置便利店和花店…', shopsB: '正在布置商店街的老铺…',
+  houses: '正在搭建住宅…', sakura: '正在栽种樱花树…',
+  trains: '正在准备列车…', crossing: '正在布置铁路道口…',
+  props: '正在布置街边小物…', vehicles: '正在安放车辆…',
+  'textured-props': '正在补充店铺细节…',
+  '正在安放车站、店铺与碰撞体…': '正在准备车站街区…',
+  '正在装立面与高楼模块…': '正在装饰楼房外墙…',
+  '正在铺放街道道具与植被…': '正在布置街景与绿植…',
+  '正在烘焙湿路分区反射…': '正在绘制路面倒影…',
+};
+function stage(message, label = progressText[message] ?? message) {
+  loadMessage.textContent = label;
   worldBase.stages.push({ message, ms: performance.now() });
   console.info('[world-base]', message);
 }
@@ -476,7 +491,7 @@ async function init() {
   if (refl) {
     stage('正在烘焙湿路分区反射…');
     const zonesBake = await bakeStreetZones({ world: worldBase, layout: layoutModule, params: refl, uniforms: station.zones.uniforms,
-      onProgress: (done, total) => stage(`正在烘焙湿路分区反射 ${done}/${total}…`) });
+      onProgress: (done, total) => stage(`正在烘焙湿路分区反射 ${done}/${total}…`, `正在绘制路面倒影 ${done}/${total}…`) });
     station.streetZones = zonesBake;
     worldBase.refl = { params: refl, uniforms: station.zones.uniforms, bakeMs: zonesBake.ms, zones: zonesBake.zones, res: zonesBake.res,
       ...createReflControl(station.zones.uniforms) };
@@ -498,8 +513,7 @@ async function init() {
       renderer.setRenderTarget(target);
     }
   }
-  stage('场景已就绪');
-  document.querySelector('#loading').hidden = true;
+  loadMessage.textContent = '正在绘制港湾岛…';
   let last = performance.now(), sampleStart = last, samples = 0;
   let shadowFrames = 0;
   let pendingFrame, pendingCascade;
@@ -530,8 +544,12 @@ async function init() {
       island.update(dt, now / 1000);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       look.render(scene, dt);
-      if (!worldBase.ready) pendingCascade = requestIdleCallback(() => prepareCascade(renderer, camera));
-      worldBase.ready = true;
+      if (!worldBase.ready) {
+        pendingCascade = requestIdleCallback(() => prepareCascade(renderer, camera));
+        stage('场景已就绪');
+        document.querySelector('#loading').hidden = true;
+        worldBase.ready = true;
+      }
       worldBase.cameraMode = walker.view;
       document.querySelector('#camera').textContent = `${walker.view === 'first' ? '第一' : '第三'}人称 · V`;
       samples++;
