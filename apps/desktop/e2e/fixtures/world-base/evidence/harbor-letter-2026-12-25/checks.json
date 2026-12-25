@@ -1,0 +1,471 @@
+{
+  "cpu": [
+    {
+      "cmd": "node --check scripts/baseline.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/check-ground-transition.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/block-common.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/cascade-mist.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/cascade-rocks.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/facade-blocks.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island-ground.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/look.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/main.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/shore-water.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/station-view.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/streetscape.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/trail-walk.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/transition.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/vegetation-scatter.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/check-block-plinths.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/check-island-audio.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island-audio.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island-ui.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/bake-pool-contacts.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node scripts/check-island-audio.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-block-plinths.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-ground-transition.cjs",
+      "exit": 0,
+      "pass": 13
+    },
+    {
+      "cmd": "node scripts/check-station-trees.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node scripts/check-station-materials.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-grove-detail.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-camera-physics.cjs",
+      "exit": 0,
+      "pass": 8
+    },
+    {
+      "cmd": "node scripts/check-wall-ray.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-konbini-front.cjs",
+      "exit": 0,
+      "pass": 4
+    },
+    {
+      "cmd": "node scripts/check-alley-fittings.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-cairnwick.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-baked-art.cjs",
+      "exit": 0,
+      "pass": 24
+    },
+    {
+      "cmd": "node scripts/bake-pool-contacts.cjs --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node assets/station-foliage-2026-11-27/cascade-rocks/build-gorge.cjs --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-karst.py --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-surface-marks.py --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-dressed-stone.py --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-lawn-brush.py --check",
+      "exit": 0,
+      "pass": 0
+    }
+  ],
+  "decals": {
+    "combined": {
+      "rays": 2478,
+      "fingerprint": "1057:2840672:297180.2:945401.4",
+      "matches": 26
+    },
+    "konbini": {
+      "rays": 2478,
+      "fingerprint": "1059:2845282:297740.2:947201.4",
+      "matches": 26
+    }
+  },
+  "reflections": {
+    "evening": {
+      "models": 75,
+      "faces": [
+        {
+          "file": "px.png",
+          "sha256": "97f5f3fcd7d495cbb77ac9fe48a091ab8ebc96d0132e9bd1515c993f6b44da80",
+          "over2": [
+            16,
+            4,
+            4
+          ],
+          "maxEncodingError": 0.007505270552387033
+        },
+        {
+          "file": "nx.png",
+          "sha256": "d278ff4252a4ba84d7c872fb24bbe4459b03735c4074fb2400ac183eeb7f06d6",
+          "over2": [
+            2,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.008571381727659588
+        },
+        {
+          "file": "py.png",
+          "sha256": "a1266a26fd0ebd820fd507340d995550f1ed473bb16dec4f5fd22aef5956c436",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.007005419495013987
+        },
+        {
+          "file": "ny.png",
+          "sha256": "06bb7b2de35b6ea57167b74ba1537f468e58288ba8b8ef1a322ad2c8754eb85d",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.0031034010611700746
+        },
+        {
+          "file": "pz.png",
+          "sha256": "35f64d9495d307b17e0cbb69df13d2485aca86dea42efa7d7d127d81faa84a69",
+          "over2": [
+            17,
+            16,
+            16
+          ],
+          "maxEncodingError": 0.00746985066623429
+        },
+        {
+          "file": "nz.png",
+          "sha256": "2d6619010bb5e15c3dc5c20ece7803256fc8d68cf37b0a8e47fb641f5841dc8e",
+          "over2": [
+            1,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.008571381727659588
+        }
+      ]
+    },
+    "afternoon": {
+      "models": 75,
+      "faces": [
+        {
+          "file": "px.png",
+          "sha256": "3cd9361425c7a77dce57d3c7bd518ed8adf281b2f7c558d22c861531f4dc0716",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.006482802710675584
+        },
+        {
+          "file": "nx.png",
+          "sha256": "a0dd5f72d809509e3f20a91704f6b389f378345eb21532e635f169f04a5f71f9",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.005634984889190675
+        },
+        {
+          "file": "py.png",
+          "sha256": "5058a7e362a26f26af2c70f327bc58a53539421f37e93f9fd16d213600ff0d76",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.005634984889190675
+        },
+        {
+          "file": "ny.png",
+          "sha256": "83581ab2c75d21dfb2d7390dbc8a4feb7d28070e9cd4db54c9a6d565acbe7607",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.004965652231813
+        },
+        {
+          "file": "pz.png",
+          "sha256": "00742ff4e93a9ba3bdbc94e90e0aaf02e25c060104bf5170458466d5f877354e",
+          "over2": [
+            0,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.006732801441164282
+        },
+        {
+          "file": "nz.png",
+          "sha256": "a4a6fe1c71b5cbd0722989b36f7005720eeb32c8ccf8e95775409bbbb318a0c2",
+          "over2": [
+            1,
+            0,
+            0
+          ],
+          "maxEncodingError": 0.0069128373396483145
+        }
+      ]
+    }
+  },
+  "audio": {
+    "stepFrames": [
+      19,
+      26,
+      48,
+      55,
+      62,
+      213,
+      216
+    ],
+    "events": [
+      [
+        0,
+        true,
+        64
+      ],
+      [
+        0,
+        true,
+        17
+      ],
+      [
+        0,
+        true,
+        13
+      ],
+      [
+        0,
+        false,
+        0.15402083333333333
+      ],
+      [
+        0.5,
+        false,
+        0.29
+      ],
+      [
+        0.6333333333333333,
+        false,
+        0.69
+      ],
+      [
+        0.8666666666666667,
+        false,
+        0.64
+      ],
+      [
+        1.6,
+        false,
+        0.69
+      ],
+      [
+        1.8333333333333333,
+        false,
+        0.64
+      ],
+      [
+        2.066666666666667,
+        false,
+        0.69
+      ],
+      [
+        2.433333333333333,
+        false,
+        0.29
+      ],
+      [
+        2.6666666666666665,
+        false,
+        0.29002083333333334
+      ],
+      [
+        2.9,
+        false,
+        0.29
+      ],
+      [
+        3.1333333333333333,
+        false,
+        0.29002083333333334
+      ],
+      [
+        6.1,
+        false,
+        0.29
+      ],
+      [
+        6.333333333333333,
+        false,
+        0.29002083333333334
+      ],
+      [
+        6.6,
+        false,
+        0.29
+      ],
+      [
+        6.833333333333333,
+        false,
+        0.29002083333333334
+      ],
+      [
+        7.066666666666666,
+        false,
+        0.29
+      ],
+      [
+        7.1,
+        false,
+        0.69
+      ],
+      [
+        7.2,
+        false,
+        0.64
+      ]
+    ]
+  },
+  "tide": {
+    "selection": [
+      35,
+      13,
+      38
+    ],
+    "frames": 42,
+    "startSeconds": 29,
+    "stepSeconds": 0.25
+  }
+}
