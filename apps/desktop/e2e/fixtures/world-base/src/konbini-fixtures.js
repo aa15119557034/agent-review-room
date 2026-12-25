@@ -44,6 +44,7 @@ function varyStock(geometry, chilled, stand) {
   const flavours = [1, 0, 11, 3, 4, 6, 5, 7, 9, 8, 0, 2, 13, 14, 15, 12, 17, 18, 16, 23, 22, 21, 20, 19];
   const size = new THREE.Vector3(), center = new THREE.Vector3();
   const shelfX = geometry.boundingBox.getCenter(point).x;
+  let run = 0;
   let previous = -1, rowKey = -1, group = 0, price;
   for (const { bounds, vertices } of packs.values()) {
     const first = vertices[0];
@@ -69,6 +70,7 @@ function varyStock(geometry, chilled, stand) {
       const key = level + (back ? 5 : 0);
       if (key !== rowKey) group = 0;
       else if (product !== previous) group++;
+      run = product === previous && key === rowKey ? run + 1 : 0;
       rowKey = key;
       previous = product;
       const aisle = (stand + Number(back)) % 3;
@@ -84,6 +86,13 @@ function varyStock(geometry, chilled, stand) {
     const depth = !chilled && bounds.min.y > 1.5 ? 0.032 : 0.07;
     const recess = depth * (0.5 + 0.5 * Math.sin(along * 28 + center.y * 11));
     const side = Math.sign(center.x - shelfX);
+    // Group neighbouring packs into short runs of sleeve colours. Keep the
+    // price, SKU, shape and positions of all products in the facing.
+    const accent = !chilled && Math.floor(run / 3) % 2 === 1;
+    const warm = tile % 2 === 0;
+    const red = accent ? (warm ? 1 : .65) : 1;
+    const green = accent ? (warm ? .72 : .89) : 1;
+    const blue = accent ? (warm ? .54 : 1) : 1;
     for (const i of vertices) {
       const h = (position.getY(i) - bounds.min.y) / size.y;
       const x = position.getX(i), z = position.getZ(i);
@@ -100,11 +109,62 @@ function varyStock(geometry, chilled, stand) {
         uv.setXY(i, uv.getX(i) + (u - col) / 8, uv.getY(i) + (v - row) / 8);
       }
       const shade = (0.71 + 0.29 * h) * (1 - 2.1 * recess);
-      color.setXYZ(i, shade, shade, shade);
+      const wrap = chilled ? 1 : 1 - .27 * Math.abs(normal.getZ(i)) - .13 * Math.max(0, normal.getY(i));
+      color.setXYZ(i, red * shade * wrap, green * shade * wrap, blue * shade * wrap);
     }
   }
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
+}
+
+// Dress the existing 128 px package cells once. Keep the swatch at (3.5,3.5),
+// names, prices, magazine covers and signs in their authored coordinates.
+function finishPackages(map) {
+  const sheet = document.createElement('canvas');
+  sheet.width = sheet.height = map.image.width;
+  const ctx = sheet.getContext('2d');
+  ctx.drawImage(map.image, 0, 0);
+  const ink = 'rgba(25,31,47,.44)', foil = 'rgba(255,242,196,.69)';
+  const bar = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  for (let i = 0; i <= 34; i++) {
+    ctx.save();
+    ctx.translate(i % 8 * 128, Math.floor(i / 8) * 128);
+    const fold = ctx.createLinearGradient(6, 0, 122, 0);
+    fold.addColorStop(0, 'rgba(22,21,37,.33)');
+    fold.addColorStop(.13, 'rgba(255,237,207,.09)');
+    fold.addColorStop(.44, 'rgba(255,240,205,0)');
+    fold.addColorStop(.87, 'rgba(22,21,37,.05)');
+    fold.addColorStop(1, 'rgba(22,21,37,.38)');
+    bar(fold, 6, 5, 116, 118);
+    bar(ink, 5, 118, 118, 4);
+    bar(foil, 5, 6, 118, 2);
+    if (i >= 16 && i <= 23) {
+      for (let x = 9; x < 120; x += 5) bar(foil, x, 117, 2, 4);
+      // A crimped edge and two fine foil bands beside the central stamp.
+      for (const x of [14, 108]) {
+        bar(foil, x, 34, 2, 38);
+        bar(ink, x + 3, 34, 1, 38);
+      }
+    }
+    if (i === 17 || i === 18 || i === 19 || i === 33) {
+      // Three crackers: a browned lower edge and salt on the exposed faces.
+      for (const [x, y] of [[43, 50], [60, 44], [68, 61]]) {
+        bar(ink, x, y + 12, 13, 3);
+        bar(foil, x + 2, y, 8, 2);
+        bar(foil, x + 7, y + 6, 3, 3);
+      }
+    }
+    if (i === 16 || i === 23) {
+      for (let j = 0; j < 3; j++) bar(ink, 54 + 9 * j, 51 - 3 * j, 2, 18);
+    }
+    if ((i >= 12 && i <= 15) || i === 34) {
+      bar(foil, 44, 62, 39, 2);
+      bar(ink, 55, 76, 18, 3);
+    }
+    ctx.restore();
+  }
+  map.image = sheet;
+  map.needsUpdate = true;
 }
 
 // The printed packs and prices are separate primitives. Bake only into
@@ -267,9 +327,24 @@ function finishInterior(scene, ctx) {
       side.box(paint, edge, .872, .014, .017, 0, -.038, .436);
     }
   }
-  const [trim] = gb.flush(scene, 'w1-interior-trim');
-  trim.castShadow = false;
-  ctx.noOutline(trim);
+  // The chilled meal case ends at 1.71 m. Hang three food cards above it
+  // on the back wall, clear of the clock at x=-1.50 and the rear cabinets.
+  const printed = scene.getObjectByName('back-bento-case-labels').material;
+  frame.box(paint, shade, 3.34, .055, .04, -3.61, 2.88, -11.775);
+  for (const [i, tile] of [27, 29, 33].entries()) {
+    const x = -4.68 + i * 1.07, u = tile % 8, v = Math.floor(tile / 8);
+    frame.box(paint, '#476269', .89, .96, .032, x, 2.34, -11.779, { skip: 'b' });
+    frame.box(paint, '#e4ddc2', .85, .92, .012, x, 2.34, -11.757, { skip: 'b' });
+    frame.box(printed, '#fff6e4', .78, .82, .006, x, 2.34, -11.748, {
+      skip: 'rltdb', uv: { rect: [(u + .04) / 8, (v + .96) / 8, (u + .96) / 8, (v + .04) / 8] },
+    });
+    for (const dx of [-.32, .32]) frame.box(paint, steel, .038, .126, .029, x + dx, 2.82, -11.741);
+  }
+  for (const trim of gb.flush(scene, 'w1-interior-trim')) {
+    if (trim.material === printed) trim.name = 'w1-meal-cards';
+    trim.castShadow = false;
+    ctx.noOutline(trim);
+  }
 }
 
 /** Authored fixture meshes in the W1 lot's coordinate system. */
@@ -314,7 +389,7 @@ export async function loadKonbiniFixtures(ctx) {
           vec3 reflection = reflect(-eye, normal) * mat3(viewMatrix);
           float strip = 1.0 - smoothstep(0.012, 0.024, abs(reflection.x + 0.21 * reflection.y - 0.16));
           float gloss = rim * 0.15 + strip * 0.052;
-          outgoingLight += vec3(0.29, 0.45, 0.58) + gloss;
+          outgoingLight += vec3(0.17, 0.30, 0.39) + gloss;
           diffuseColor.a += gloss;
           #include <opaque_fragment>`);
       };
@@ -340,6 +415,7 @@ export async function loadKonbiniFixtures(ctx) {
     if (object.material.transparent) ctx.noOutline(object);
   });
   for (const source of materials.keys()) source.dispose();
+  finishPackages(scene.getObjectByName('gondola-a-labels').material.map);
   finishInterior(scene, ctx);
   scene.add(createKonbiniFront(ctx));
   const bakes = (ctx.services.weatheringBakes ??= []);

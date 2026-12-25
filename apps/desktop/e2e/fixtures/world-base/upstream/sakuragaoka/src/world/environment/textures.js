@@ -200,16 +200,23 @@ export function createEnvTextures(ctx) {
     cell(4, () => {
       for (let k = 0; k < 4; k++) blade(g, 128 + (r() - 0.5) * 50, 256, 120 + r() * 60, (r() - 0.5) * 1.6, 16, '#4c784c', '#86a965');
       for (let s = 0; s < 4; s++) {
-        const tx = 55 + s * 48 + (r() - .5) * 13, ty = 48 + r() * 42 + (s % 2) * 15;
+        const tx = 55 + s * 48 + (r() - .5) * 19, ty = [72, 34, 59, 80][s] + r() * 19;
         stalk(tx, ty + 10, s);
         for (let k = 0; k < 30; k++) {
           const a = r() * 6.283, d = r() * 22;
-          const x = tx + Math.cos(a) * d, y = ty + Math.sin(a) * d * .92 + 10;
+          const x = tx + Math.cos(a) * d * .88, y = ty + Math.sin(a) * d * 1.13 + 9;
           g.fillStyle = r() < .2 ? '#cc8e29' : (r() < .5 ? '#ebbc34' : '#f5d456');
           g.beginPath(); g.arc(x, y, 3 + r() * 2.5, 0, 7); g.fill();
         }
         cup(tx - 8, ty + 1, 12, -.46, .83, true);
         cup(tx + 9, ty + 16, 11, .27, .64, true);
+        cup(tx + 2, ty - 10, 7, .14, .85, true);
+      }
+      // Basal leaves bend outward over the cut ends of the stems.
+      for (let j = 0; j < 11; ++j) {
+        const side = j % 2 ? -1 : 1;
+        blade(g, 118 + (j * 11) % 25, 260, 53 + j * 4, side * (.63 + (j * 3 % 5) * .21),
+          13 + j % 4, '#345739', j % 3 ? '#76a356' : '#a4bc65');
       }
     });
     // 5 ホトケノザ (henbit): pink-purple whorls
@@ -236,7 +243,7 @@ export function createEnvTextures(ctx) {
       for (let k = 0; k < 40; k++) { const x = 30 + r() * 196, y = 150 + r() * 100; g.fillStyle = r() < 0.5 ? '#6e9c55' : '#86b364'; g.beginPath(); g.ellipse(x, y, 11, 8, r() * 3, 0, 7); g.fill(); }
       for (let k = 0; k < 22; k++) { const x = 40 + r() * 176, y = 140 + r() * 80; for (let p = 0; p < 4; p++) { const a = p * 1.571 + 0.3; g.fillStyle = p === 3 ? '#8fb7ec' : '#6c98e0'; g.beginPath(); g.ellipse(x + Math.cos(a) * 5, y + Math.sin(a) * 5, 6, 4.5, a, 0, 7); g.fill(); } g.fillStyle = '#f5f7ff'; g.beginPath(); g.arc(x, y, 2.2, 0, 7); g.fill(); }
     });
-  }, { key: 'env-flowers2' });
+  }, { key: 'env-flowers3' });
 
   // ground-cover patches (lie flat)
   const mats = T.draw(512, 512, (g) => {

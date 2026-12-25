@@ -7,7 +7,7 @@ import { loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, install
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
-import { applyStationNightArt } from './station-night-art.js';
+import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
 import * as layoutModule from '../upstream/sakuragaoka/src/world/layout.js';
 import { createStation } from './station.js';
 import { installStationGroundShadows } from './transition.js';
@@ -233,7 +233,9 @@ async function init() {
   });
   installStationGroundShadows([island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes]);
   worldBase.station = station;
-  // The first frame uses the base island programs. Their directional
+  const cascadeMaterials = look.prepareCascadeMaterials(island, cascadeRocks);
+  if (night) applyNightRidge(island.terrain.material);
+  // The first frame uses the final island programs. Their directional
   // shadows are in place, and station lots have yet to load.
   {
     const saved = renderer.getRenderTarget();
@@ -419,7 +421,7 @@ async function init() {
   });
   if (evening) {
     worldBase.eveningGlow = applyEveningGlow(scene, look);
-    if (night) worldBase.stationNightArt = applyStationNightArt(scene, island);
+    if (night) worldBase.stationNightArt = applyStationNightArt(scene);
     else worldBase.eveningSakura = applyEveningSakura(scene);
     worldBase.crossingHalos = fadeDistantCrossingHalos(scene);
   }
@@ -465,7 +467,7 @@ async function init() {
   if (toonEnabled() && signLinesEnabled(worldBase.toon27?.params)) worldBase.toonSigns = markSignMaterials(scene);
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
-  const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group);
+  const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
   // Submit link requests in the actual pass, after the camera, target and
   // visibility have settled. Leave all diagnostics to Three's normal first use.
   const beforePass = scene.onBeforeRender;
@@ -498,7 +500,7 @@ async function init() {
     const batch = new THREE.Group();
     batch.traverse = visit => selected.forEach(visit);
     r.compile(batch, view, activeScene);
-    // Queue the outlying terrain after the street requests, before first use.
+    // Queue the water, rocks and spray after the street requests, before first use.
     if (main) prepareCascade(r, view);
   };
   if (refl) {

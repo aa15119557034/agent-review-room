@@ -232,7 +232,8 @@ void main(){
   if (NEWSKY) {
     // R/G encode low and high sun visibility, B is the diffuse sky integral.
     // Restore angular elevation from the map's quadratic horizon projection.
-    vec4 f = texture(uCloudLight, vec2(vUv.x, vUv.y * vUv.y * (4.0 / 3.0)));
+    vec2 fieldUV = vec2(vUv.x, vUv.y * vUv.y * (4.0 / 3.0));
+    vec4 f = texture(uCloudLight, fieldUV);
     float day = smoothstep(0.26, 0.51, uSunDir.y);
     float dusk = (1.0 - day) * smoothstep(0.25, 1.2, uSunColor.r);
     float light = mix(f.r, f.g, day);
@@ -241,10 +242,29 @@ void main(){
     // Angular brush marks live on the sphere, so they meet across the
     // panorama seam and stay attached to the cloud in motion and reflection.
     float split = 0.0;
+    float silver = 0.0;
     if (day + dusk > 0.0 && f.a > 0.0) {
       float lobe = vn3(rd * vec3(58.0, 79.0, 58.0)) - 0.5;
       float bristle = vn3(rd * vec3(216.0, 301.0, 216.0) + 0.73 * lobe) - 0.5;
-      float stroke = 0.19 * lobe + 0.084 * bristle;
+      // Read across the lit folds in angular units. Azimuth wraps at the
+      // seam, elevation is linear in this field, and +Y is toward the apex.
+      vec2 texel = 1.0 / vec2(textureSize(uCloudLight, 0));
+      vec3 east = vec3(-sin(az), 0., cos(az));
+      vec2 sun = vec2(dot(east, uSunDir), dot(cross(east, rd), uSunDir));
+      vec2 stepUV = texel * sun * vec2(1. / max(.44, cos(el)), 1.);
+      vec4 up = texture(uCloudLight, fieldUV + (4.6 + 3.2 * lobe + 1.9 * bristle) * stepUV);
+      vec4 down = texture(uCloudLight, fieldUV - (7. - 2.8 * bristle) * stepUV);
+      vec2 lit = mix(vec2(up.r, down.r), vec2(up.g, down.g), day);
+      float ridge = light - .5 * (lit.x + lit.y);
+      float shoulder = f.a - .5 * (up.a + down.a);
+      float stroke = .16 * lobe + .096 * bristle;
+      // Backlit edges brighten where the sun can reach a thin wisp.
+      // Keep a broad half-tone under the rim.
+      float veil = (1. - air) * smoothstep(.26, .84, f.b + .27 * light + stroke);
+      silver = veil * smoothstep(.06, .70, down.a - up.a + .29 * bristle)
+             * smoothstep(.1, .61, light + .28 * f.b);
+      f.a = clamp(f.a + .34 * (1. - air) * shoulder, 0., 1.);
+      light = clamp(light + .44 * ridge * (1. - air), 0., 1.);
       float side = light + stroke;
       float middle = smoothstep(0.15, 0.23, side);
       float top = smoothstep(0.47, 0.56, side);
@@ -272,6 +292,10 @@ void main(){
     amber *= mix(0.67, 1.04, smoothstep(0.19, 0.89, f.b));
     amber *= mix(vec3(1.02, 0.89, 0.69), vec3(1.0, 1.03, 0.95), crest);
     beam *= mix(vec3(1.0), amber, dusk);
+    // Red skylight fills deep recesses at sunset. The clearest shoulders
+    // stay cooler under the blue afternoon sky.
+    shade += dusk * vec3(.083, .022, .013) * (1. - air) * (.36 + .64 * split);
+    beam += silver * uSunColor * mix(vec3(.074,.064,.056), vec3(.142,.103,.062), dusk);
     vec3 S = shade + beam;
     S += dusk * vec3(0.125, 0.041, 0.032) * air * (0.38 + f.b);
     S = mix(S, skyBase(rd), 0.46 * air);

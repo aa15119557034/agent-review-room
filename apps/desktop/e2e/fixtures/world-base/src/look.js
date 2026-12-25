@@ -1246,17 +1246,22 @@ ${shingleSlope}
     water.needsUpdate = true;
   }
 
-  function installCascadeLook(scene, island, rocks, mist, foliage) {
-    const terrainMesh = island.terrain.mainView.mesh, waterMesh = island.water.mesh;
-    const terrain = terrainMesh.material, water = waterMesh.material;
-    const cascadeTerrain = terrain.clone(), cascadeWater = water.clone();
-    // Reuse live clock, light and terrain records. The cascade-only uniforms
-    // are added to these copies, leaving the off-site programs untouched.
-    const lod = { value: 1 };
-    cascadeTerrain.uniforms = { ...terrain.uniforms, uCascadeLod: lod };
+  // The main terrain covers the whole island. Keep one program for it,
+  // and turn off the gorge contribution outside the two view bounds.
+  // Only water needs a separate material for the nearby reflection path.
+  function prepareCascadeMaterials(island, rocks) {
+    const terrain = island.terrain.material;
+    const water = island.water.mesh.material;
+    const cascadeWater = water.clone();
+    const lod = { value: 0 };
+    terrain.uniforms.uCascadeLod = lod;
     cascadeWater.uniforms = { ...water.uniforms, uCascadeLod: lod };
-    applyCascade(island, cascadeTerrain, cascadeWater, rocks);
+    applyCascade(island, terrain, cascadeWater, rocks);
+    return { cascadeWater, lod };
+  }
 
+  function installCascadeLook(scene, island, rocks, mist, foliage, { cascadeWater, lod }) {
+    const waterMesh = island.water.mesh, water = waterMesh.material;
     const { base, top } = island.river.fall;
     const bounds = new THREE.Box3(
       new THREE.Vector3(base.x - 145, base.y - 50, base.z - 145),
@@ -1274,8 +1279,7 @@ ${shingleSlope}
         .setFromProjectionMatrix(viewProjection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
         .intersectsBox(bounds);
       const showTerrain = visible || (distance < 550 && frustum.intersectsBox(westFace));
-      if (showTerrain) lod.value = 1 - THREE.MathUtils.smoothstep(distance, 400, 550);
-      terrainMesh.material = showTerrain ? cascadeTerrain : terrain;
+      lod.value = showTerrain ? 1 - THREE.MathUtils.smoothstep(distance, 400, 550) : 0;
       waterMesh.material = visible ? cascadeWater : water;
       rocks.group.visible = visible;
       mist.visible = visible;
@@ -1285,23 +1289,21 @@ ${shingleSlope}
     // chooses its own visibility and material again on the next render.
     return (renderer, camera) => {
       const previous = renderer.getRenderTarget();
-      const land = terrainMesh.material, sea = waterMesh.material;
+      const sea = waterMesh.material;
       try {
         renderer.setRenderTarget(pipeline.sceneRT);
-        terrainMesh.material = cascadeTerrain;
         waterMesh.material = cascadeWater;
-        for (const source of [terrainMesh, waterMesh, rocks.group, mist, foliage]) {
+        for (const source of [waterMesh, rocks.group, mist, foliage]) {
           if (source) renderer.compile(source, camera, scene);
         }
       } finally {
-        terrainMesh.material = land;
         waterMesh.material = sea;
         renderer.setRenderTarget(previous);
       }
     };
   }
   return {
-    pipeline, applyIsland, installCascadeLook,
+    pipeline, applyIsland, prepareCascadeMaterials, installCascadeLook,
     setToon(value) { toon.value = value ? 1 : 0; setToonLit(value); },
     /** World-space town rect [minX, minZ, maxX, maxZ]; strength 0 restores the open-island meadow. */
     setTownGreenery(rect, strength = 1) {

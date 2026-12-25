@@ -40,7 +40,9 @@ export function buildFlora(ctx, tx, env) {
   function addFlower(c, x, z, cell, s = 1, y = null) {
     const [w0, h0] = FLW_SIZE[cell];
     const k = s * (0.75 + r() * 0.5);
-    c.flower.push({ x, z, y: y ?? ground(x, z), w: w0 * k, h: h0 * k * (0.85 + r() * 0.3), rot: r() * Math.PI, cell, sway: cell === FLW.nano ? 1.0 : cell === FLW.fleabane ? 0.9 : 0.6, col: tint(0.1) });
+    const flower = { x, z, y: y ?? ground(x, z), w: w0 * k, h: h0 * k * (0.85 + r() * 0.3), rot: r() * Math.PI, cell, sway: cell === FLW.nano ? 1.0 : cell === FLW.fleabane ? 0.9 : 0.6, col: tint(0.1) };
+    c.flower.push(flower);
+    return flower;
   }
   function addMat(c, x, z, cell, s = 1, y = null) {
     c.mat.push({ x, z, y: (y ?? ground(x, z)) + 0.012 + r() * 0.006, w: (0.35 + r() * 0.35) * s, rot: r() * Math.PI * 2, cell, col: tint(0.1) });
@@ -151,10 +153,27 @@ export function buildFlora(ctx, tx, env) {
     else addMat(c, x, z, pickW([[MAT.clover, 3], [MAT.speedwell, 2], [MAT.rosette, 2], [MAT.moss, 2]]));
   }
   // --------------------------------------------------------------- I: small 菜の花 field (east strip)
+  const midZ = (NANO_E.z0 + NANO_E.z1) / 2;
   for (let x = NANO_E.x0 + 0.4; x < NANO_E.x1 - 0.3; x += 0.6) for (let z = NANO_E.z0 + 0.4; z < NANO_E.z1 - 0.3; z += 0.62) {
     const jx = x + (r() - 0.5) * 0.35, jz = z + (r() - 0.5) * 0.35;
-    if (Math.abs(jz - (NANO_E.z0 + NANO_E.z1) / 2) < 0.5) continue; // a trodden line through the middle
-    addFlower(chunk('nanoField'), jx, jz, FLW.nano, 0.9 + fbm(jx / 5, jz / 5, 2, 531) * 0.35);
+    if (Math.abs(jz - midZ) < 0.5) continue; // a trodden line through the middle
+    // Preserve the planting rows and the centre path. Let neighbouring
+    // stalks mature together, with narrower, lower stands at the margins.
+    const edge = Math.min(jx - NANO_E.x0, NANO_E.x1 - jx, jz - NANO_E.z0, NANO_E.z1 - jz);
+    const fringe = 1 - smoothstep(0, 2.2, edge);
+    const bloom = smoothstep(.23, .77, fbm(jx / 3.7, jz / 2.4, 2, 531));
+    const lean = vnoise(jx / 1.6, jz / 1.8, 533) - .5;
+    const spread = smoothstep(.15, .78, edge);
+    const px = jx + spread * ((jx - x) * .4 + .26 * lean);
+    const pz = Math.abs(jz - midZ) < 1 ? jz
+      : jz + spread * ((jz - z) * .36 + .25 * (vnoise(jx / 2.2, jz / 1.2, 535) - .5));
+    const sprig = addFlower(chunk('nanoField'), px, pz, FLW.nano, .89 + .36 * bloom);
+    sprig.h *= 1 - fringe * (.35 - .46 * lean);
+    sprig.w *= 1.18 + .31 * lean;
+    sprig.sway *= .73 + .33 * bloom;
+    sprig.col[0] *= .68 + .34 * bloom;
+    sprig.col[1] *= .86 + .22 * bloom;
+    sprig.col[2] *= 1.23 - .28 * bloom;
   }
 
   // --------------------------------------------------------------- park extras (provided by park module)

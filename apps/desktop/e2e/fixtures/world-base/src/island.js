@@ -282,6 +282,23 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   blank.needsUpdate = true;
   for (const name of ['uWakeTex', 'uStripTex', 'uShadowTex', 'uTownSh0', 'uTownSh1', 'uTownMask0', 'uTownMask1']) U[name].value = blank;
 
+  const clouds = new CloudBaker(renderer);
+  if (skyLook) {
+    clouds.mat.uniforms.uCoverage.value = skyLook.cloud.coverage;
+    clouds.mat.uniforms.uSeed.value.fromArray(skyLook.cloud.seed);
+  }
+  // Let the driver link the bake shader while the town and terrain load.
+  // The actual bake still waits for the terrain's sun and sky uniforms.
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    const target = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(clouds.acc);
+      renderer.compile(clouds.scene, clouds.cam);
+    } finally {
+      renderer.setRenderTarget(target);
+    }
+  }
+
   // Town.load intentionally tolerates absent assets upstream. This fixture requires a real port.
   const index = await json(`${assetBase}/town/index.json`);
   if (!index.towns.some((town) => town.id === 'larkhaven')) throw new Error('Petalwake assets contain no Larkhaven harbour.');
@@ -368,11 +385,6 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   terrain.mainView.mesh.renderOrder = 500;
   const meadow = new Meadow(terrain, 'medium');
   const sky = new Sky();
-  const clouds = new CloudBaker(renderer);
-  if (skyLook) {
-    clouds.mat.uniforms.uCoverage.value = skyLook.cloud.coverage;
-    clouds.mat.uniforms.uSeed.value.fromArray(skyLook.cloud.seed);
-  }
   clouds.begin();
   while (!clouds.done) {
     clouds.step(2);
