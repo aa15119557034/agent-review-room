@@ -330,11 +330,42 @@ export function createLook(renderer, camera) {
   }
 
   function applyCascade(island, ground, water, { shelves, ledge }) {
+    // Reuse the terrain's actual shadow fill, including ?shadowtint=off.
+    const bankLight = ground.fragmentShader.match(/vec3 col = m\.c \* (\(uSunColor \* dif \* sh \+ amb[^;]*\));/);
+    if (!bankLight) throw new Error('Pinned terrain lighting changed at the shingle');
     // Keep the buried shingle in register as the water moves across it.
     const beach = `float shingle(vec2 p, vec2 dx, vec2 dy) {
   mat2 tilt = mat2(.47, .18, -.18, .47);
   vec2 uv = tilt * (p + vec2(213.5, 489.0));
   return textureGrad(uMatN, vec3(uv, 5.), tilt * dx, tilt * dy).a;
+}
+vec3 bankPigment(vec3 P, float stone, vec4 nzA, vec4 nzC, out float reach) {
+  float chip = mix(.48, stone, .42 + .24 * smoothstep(.31, .64, nzC.g));
+  // Water drains along the strike of the gravel bar. Wet streaks extend
+  // inland from the tide line, separated by exposed warm sand.
+  vec2 bar = P.xz + vec2(211.22, 494.87);
+  float along = dot(bar, vec2(.613, -.790));
+  float inland = dot(bar, vec2(.790, .613));
+  reach = 1. - smoothstep(5.6, 8.5, abs(along));
+  reach *= 1. - smoothstep(.85, 2.6, abs(inland));
+  float trace = .56 * nzC.r + .28 * nzA.g + .16 * chip - .5;
+  float soak = 1. - smoothstep(.04, .19, P.y + .105 * inland + .51 * trace);
+  float dry = smoothstep(.05, .53, P.y + .18 * (nzC.r - .5));
+  vec3 pigment = mix(vec3(.073,.079,.089), vec3(.267,.218,.167), smoothstep(.29, .72, chip));
+  pigment *= mix(vec3(.73,.88,.95), vec3(1.26,1.19,1.09), dry) * (.62 + .81 * chip);
+  vec3 gravel = mix(vec3(.055, .063, .082), vec3(.275, .243, .201), smoothstep(.30, .66, chip));
+  gravel *= mix(vec3(1.19, 1.08, .96), vec3(.54, .83, 1.06), soak);
+  pigment = mix(pigment, gravel * (.78 + .49 * chip), reach * .89);
+  return pigment;
+}
+float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
+  vec2 bankUV = (p + vec2(219., 503.)) / 16.;
+  float bound = max(abs(bankUV.x - .5), abs(bankUV.y - .5));
+  if (bound < .47) {
+    float occlusion = textureGrad(uMatN, vec3(bankUV, 6.), dx / 16., dy / 16.).a;
+    return 1. - .87 * shorePaint * min(1., 1.54 * occlusion) * (1. - smoothstep(.42, .47, bound));
+  }
+  return 1.;
 }`;
     water.vertexShader = insert(water.vertexShader, 'vXZ0 = xz;', shingleDisplacement + '\n  vXZ0 = xz;', 'shingle wavelets');
     const afternoon = island.timeOfDay === 'afternoon';
@@ -367,22 +398,8 @@ export function createLook(renderer, camera) {
     ground.fragmentShader = insert(ground.fragmentShader, 'vec3 Nw;', `
   float shorePaint = gorge * lowW * (1.0 - smoothstep(4.0, 14.0, dist));
   if (shorePaint > 0.) {
-    float chip = mix(.48, shingle(P.xz, dPx.xz, dPy.xz), .42 + .24 * smoothstep(.31, .64, nzC.g));
-    // Water drains along the strike of the gravel bar. Wet streaks extend
-    // inland from the tide line, separated by exposed warm sand.
-    vec2 bar = P.xz + vec2(211.22, 494.87);
-    float along = dot(bar, vec2(.613, -.790));
-    float inland = dot(bar, vec2(.790, .613));
-    float reach = 1. - smoothstep(5.6, 8.5, abs(along));
-    reach *= 1. - smoothstep(.85, 2.6, abs(inland));
-    float trace = .56 * nzC.r + .28 * nzA.g + .16 * chip - .5;
-    float soak = 1. - smoothstep(.04, .19, P.y + .105 * inland + .51 * trace);
-    float dry = smoothstep(.05, .53, P.y + .18 * (nzC.r - .5));
-    vec3 pigment = mix(vec3(.073,.079,.089), vec3(.267,.218,.167), smoothstep(.29, .72, chip));
-    pigment *= mix(vec3(.73,.88,.95), vec3(1.26,1.19,1.09), dry) * (.62 + .81 * chip);
-    vec3 gravel = mix(vec3(.055, .063, .082), vec3(.275, .243, .201), smoothstep(.30, .66, chip));
-    gravel *= mix(vec3(1.19, 1.08, .96), vec3(.54, .83, 1.06), soak);
-    pigment = mix(pigment, gravel * (.78 + .49 * chip), reach * .89);
+    float reach;
+    vec3 pigment = bankPigment(P, shingle(P.xz, dPx.xz, dPy.xz), nzA, nzC, reach);
     // The height-field normal includes the submerged cliff one cell beyond
     // the shingle. The flat lip itself must not switch to the cliff material.
     vec3 facet = normalize(cross(dPx, dPy));
@@ -392,12 +409,7 @@ export function createLook(renderer, camera) {
     rockW *= 1. - beachLip;
     N = normalize(mix(N, facet * sign(facet.y), beachLip * .88));
     m.c = mix(m.c, pigment, shorePaint * (.70 + .13 * reach));
-    vec2 bankUV = (P.xz + vec2(219., 503.)) / 16.;
-    float bound = max(abs(bankUV.x - .5), abs(bankUV.y - .5));
-    if (bound < .47) {
-      float occlusion = textureGrad(uMatN, vec3(bankUV, 6.), dPx.xz / 16., dPy.xz / 16.).a;
-      m.c *= 1. - .87 * shorePaint * min(1., 1.54 * occlusion) * (1. - smoothstep(.42, .47, bound));
-    }
+    m.c *= bankShade(P.xz, dPx.xz, dPy.xz, shorePaint);
     m.r = mix(m.r, .84, shorePaint);
     m.n *= 1.0 - shorePaint * .79;
   }
@@ -655,6 +667,7 @@ export function createLook(renderer, camera) {
     water.uniforms.uFallBase.value.set(impact.x, impact.z, 8.5);
     water.uniforms.uCascadeFlowDir = { value: dir };
     water.uniforms.uMatN = ground.uniforms.uMatN;
+    water.uniforms.uWorldToon = toon;
     // The upstream sea shades its own analytic seabed. Supply the water-facing
     // toes of the authored shelves so their shallow continuation reads through it.
     const toes = shelves.filter(shelf => shelf.toeDepth > 0);
@@ -662,7 +675,18 @@ export function createLook(renderer, camera) {
     water.uniforms.uCascadeToeDir = { value: toes.map(({ outward, toeDepth }) => new THREE.Vector3(...outward, toeDepth)) };
     water.fragmentShader = insert(water.fragmentShader, 'void main(){', `
 uniform highp sampler2DArray uMatN;
+uniform float uWorldToon;
 ${beach}
+// Terrain ntexA, with explicit gradients for the narrow waterline branch.
+vec4 bankNoise(vec2 p, vec2 dx, vec2 dy, float freq) {
+  mat2 rot = mat2(.7986, -.6018, .6018, .7986) * .7317;
+  vec2 u = p * freq;
+  dx *= freq / 256.;
+  dy *= freq / 256.;
+  vec4 a = textureGrad(uNoiseTex, u / 256., dx, dy);
+  vec4 b = textureGrad(uNoiseTex, (rot * u + 31.7) / 256., rot * dx, rot * dy);
+  return clamp(.5 + (a * .62 + b * .38 - .5) * 1.37, 0., 1.);
+}
 ${CURTAIN_LANDING}
 uniform vec2 uCascadeFlowDir;
 uniform vec4 uCascadeToe[${toes.length}];
@@ -670,14 +694,18 @@ uniform vec3 uCascadeToeDir[${toes.length}];
 uniform float uCascadeLod;
 // Match the actual two triangles underfoot. The filtered heightfield
 // alone displaces the contact line on the diagonal of the sloping beach.
-float beachGround(vec2 xz) {
+float beachGround(vec2 xz, out vec2 slope) {
   float cell = uWorld.x * uWorld.z;
   vec2 grid = xz / cell - .5, ij = floor(grid), uv = fract(grid);
   vec2 base = (ij + .5) * cell;
   float a = terrainH(base), b = terrainH(base + vec2(cell, 0.0));
   float c = terrainH(base + vec2(0.0, cell)), d = terrainH(base + cell);
-  if (mod(ij.x + ij.y, 2.0) > .5) return uv.x + uv.y <= 1.0
-    ? a + (b - a) * uv.x + (c - a) * uv.y : d + (c - d) * (1.0 - uv.x) + (b - d) * (1.0 - uv.y);
+  if (mod(ij.x + ij.y, 2.0) > .5) {
+    slope = (uv.x + uv.y <= 1.0 ? vec2(b-a, c-a) : vec2(d-c, d-b)) / cell;
+    return uv.x + uv.y <= 1.0
+      ? a + (b - a) * uv.x + (c - a) * uv.y : d + (c - d) * (1.0 - uv.x) + (b - d) * (1.0 - uv.y);
+  }
+  slope = (uv.x < uv.y ? vec2(d-c, c-a) : vec2(b-a, d-b)) / cell;
   return uv.x < uv.y ? a + (c - a) * uv.y + (d - c) * uv.x : a + (b - a) * uv.x + (d - b) * uv.y;
 }
 float cascadeBed(vec2 p, float bed){
@@ -695,6 +723,7 @@ float cascadeBed(vec2 p, float bed){
 void main(){`, 'cascade rock toes');
     water.fragmentShader = insert(water.fragmentShader, 'float bedH = terrainH(refr);', `float cascade = (1.0 - smoothstep(55.0, 145.0, distance(P.xz, uFallBase.xy))) * uCascadeLod;
   float surfaceDepth = 0.0;
+  vec2 bankSlope = vec2(0.);
   float tintDepth = 0.0;
   // The low camera can see a long way along the gravel line. Resolve the
   // water/ground intersection independently of the close-up foam texture.
@@ -702,7 +731,7 @@ void main(){`, 'cascade rock toes');
   float nearPool = cascade * (1.0 - smoothstep(3.0, 8.0, dist)) * (1.0 - smoothstep(.008, .024, wbPoolFootprint));
   if (cascade > 0.0) {
     float ground = terrainH(P.xz);
-    if (bankRange > 0.0) ground = mix(ground, beachGround(P.xz), bankRange);
+    if (bankRange > 0.0) ground = mix(ground, beachGround(P.xz, bankSlope), bankRange);
     surfaceDepth = max(P.y - cascadeBed(P.xz, ground), 0.0);
     // The short waves displace the mesh after the ocean normal is built.
     // Restore their analytic slope for refraction and the reflected skyline.
@@ -938,7 +967,46 @@ ${shingleSlope}
     foam *= 1.0 - dry * (.4 + .49 * smoothstep(.26, .72, stone));
     float pebble = mix(.48, stone, .69);
     vec3 bank = mix(vec3(.082,.093,.107), vec3(.252,.202,.141), smoothstep(.29, .72, pebble));
-    col = mix(col, foamCol * bank * (.63 + .82 * pebble), dry * .92);
+    vec3 edgeCol = mix(col, foamCol * bank * (.63 + .82 * pebble), dry * .92);
+    // The last centimetres of clear water expose the same pebbles as the
+    // dry bank. Keep the reflection at grazing angles and fade into refraction.
+    float joinBank = (1. - smoothstep(4., 7., length(P.xz + vec2(213.5, 489.)))) * bankRange;
+    joinBank *= 1. - smoothstep(.003, .104, surfaceDepth);
+    if (joinBank > 0.) {
+      vec4 a = bankNoise(P.xz, wbWaterDx, wbWaterDy, 1.7);
+      vec4 c = bankNoise(P.xz, wbWaterDx, wbWaterDy, 34.);
+      float reach;
+      vec3 floorPos = vec3(P.x, P.y - surfaceDepth, P.z);
+      vec3 gravel = bankPigment(floorPos, stone, a, c, reach);
+      float paint = 1. - smoothstep(4., 14., dist);
+      gravel *= bankShade(P.xz, wbWaterDx, wbWaterDy, paint);
+      vec3 bedNormal = normalize(vec3(-bankSlope.x, 1., -bankSlope.y));
+      float dif = saturate(dot(bedNormal, uSunDir));
+      dif = mix(dif, floor(dif * 3. + .5) / 3., uWorldToon);
+      float sh = sunVis;
+      vec3 amb = mix(uAmbGround, uAmbSky, bedNormal.y * .5 + .5) * light.g * .84;
+      ${afternoon || night ? '' : 'amb += paint * vec3(.065, .077, .10);'}
+      vec3 litBed = gravel * ${bankLight[1]};
+      edgeCol = mix(edgeCol, mix(litBed, col, F * .85), joinBank);
+    }
+    col = edgeCol;
+  }
+  // Thin rivulets separate from the swash and break into beads.
+  // Resolve their edges only while they are wider than a screen pixel.
+  float fizzRange = bankRange * (1. - smoothstep(.007, .022, wbWaterFootprint));
+  if (fizzRange > 0.) {
+    vec2 path = P.xz - uCascadeFlowDir * (uTime * .21) + N.xz * .033;
+    vec2 clump = ntex(path * 137. + vec2(0., 2.8) * uTime).rg;
+    vec2 grain = ntex(path * 428. + 3.5 * clump - 3.7 * uTime).ba;
+    float film = .51 * clump.x + .29 * grain.x + .20 * grain.y;
+    float volume = film + .43 * (foam - .51) - .07 * (clump.g - .5);
+    float body = smoothstep(.40, .62, volume);
+    float edge = 1. - smoothstep(.018, .081, abs(volume - .443));
+    float fleck = smoothstep(.62, .78, grain.y + .24 * (clump.x - .5));
+    float layers = max(.88 * body + .10 * fleck, .64 * edge + .26 * fleck);
+    float density = mix(.37, 1., layers);
+    float beads = fleck * smoothstep(.04, .37, foam);
+    foam = mix(foam, max(foam * density, .66 * beads), fizzRange);
   }
   col = mix(col, foamCol, foam);
   // The moving rim brightens dark water and cuts a blue edge into whitewash.

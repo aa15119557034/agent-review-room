@@ -75,8 +75,17 @@ input { accent-color: var(--teal); width: 60%; margin: 0 }
 input[type=checkbox] { width: 18px; height: 18px }
 #sound-status { flex: 1; font-size: 12px; overflow-wrap: anywhere }
 p { margin: 0; font-size: 13px; line-height: 1.85 }
-.credits p { font-size: 12px }
-a { color: var(--teal) }
+.credits p { margin: 10px 0 5px; font-size: 12px }
+.sources { display: flex; flex-wrap: wrap; gap: 5px }
+.sources button { max-width: 100%; overflow-wrap: anywhere; text-align: left; font-size: 12px }
+#source-view { margin-top: 12px; scroll-margin-block: 12px }
+#source-view label { font-weight: 600; overflow-wrap: anywhere }
+#source-close { flex: none }
+#source-text {
+  display: block; width: 100%; max-height: 40dvh; padding: 10px; resize: none;
+  color: var(--ink); background: white; font: 13px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
+  border: 1px solid #19696c66; border-radius: 9px; overflow-wrap: anywhere; user-select: text;
+}
 .map { position: relative; border-radius: 14px; overflow: hidden; isolation: isolate }
 #relief { width: 100%; display: block }
 .map::before {

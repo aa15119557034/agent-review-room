@@ -40,8 +40,73 @@ function drawMap() {
   }
 }
 
+const credits = panel.querySelector('.credits');
+const sourceView = credits.querySelector('#source-view');
+const sourceText = credits.querySelector('#source-text');
+const sourceLabel = sourceView.querySelector('label');
+let sourceButton, pendingSource;
+
+function closeSource() {
+  pendingSource?.abort();
+  pendingSource = null;
+  sourceView.hidden = true;
+  sourceButton?.setAttribute('aria-expanded', 'false');
+  sourceButton = null;
+}
+
+function returnToSource() {
+  const button = sourceButton;
+  closeSource();
+  button.focus();
+}
+
+credits.querySelector('#source-close').addEventListener('click', returnToSource);
+credits.addEventListener('toggle', () => {
+  if (!credits.open) closeSource();
+  else credits.scrollIntoView({ block: 'nearest' });
+});
+for (const button of credits.querySelectorAll('.sources button')) {
+  button.setAttribute('aria-controls', 'source-view');
+  button.setAttribute('aria-expanded', 'false');
+  button.addEventListener('click', async () => {
+    if (sourceButton === button) return returnToSource();
+    closeSource();
+    sourceButton = button;
+    button.setAttribute('aria-expanded', 'true');
+    const { address, file } = button.dataset;
+    sourceView.hidden = false;
+    sourceLabel.textContent = address ? '来源地址 · 可选中复制' : button.textContent + ' · 正在读取…';
+    sourceText.rows = address ? 3 : 12;
+    sourceText.value = address || '';
+    sourceText.focus();
+    sourceView.scrollIntoView({ block: 'nearest' });
+    if (address) {
+      sourceText.select();
+      return;
+    }
+    const request = new AbortController();
+    pendingSource = request;
+    try {
+      const response = await fetch(file, { signal: request.signal });
+      if (!response.ok) throw Error('HTTP ' + response.status);
+      const text = await response.text();
+      if (request.signal.aborted) return;
+      sourceText.value = text;
+      sourceText.setSelectionRange(0, 0);
+      sourceText.scrollTop = 0;
+      sourceLabel.textContent = button.textContent;
+    } catch (error) {
+      if (!request.signal.aborted) sourceLabel.textContent = '读取失败，请重新打开 · ' + error.message;
+    }
+  });
+}
+
 let mapped = false;
 function showMenu(menu) {
+  if (credits.open) {
+    closeSource();
+    credits.open = false;
+  }
   for (const toggle of toggles) {
     const target = document.getElementById(toggle.getAttribute('aria-controls'));
     toggle.setAttribute('aria-expanded', String(target === menu));
@@ -72,6 +137,13 @@ panel.addEventListener('keydown', event => {
   if (event.code === 'Space') event.stopPropagation();
 });
 window.addEventListener('keydown', event => {
+  if (event.code === 'Escape' && event.repeat) return;
+  if (event.code === 'Escape' && credits.open) {
+    if (sourceButton) return returnToSource();
+    credits.open = false;
+    credits.querySelector('summary').focus();
+    return;
+  }
   if (event.code === 'KeyH' || event.code === 'Escape' || /^[1-6]$/.test(event.key)) {
     showMenu(null);
     world.focus();
