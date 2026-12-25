@@ -72,9 +72,8 @@ function impactFoam(island) {
   // The impact throws a wide outflow and a lower return against the bank.
   // Adjacent grids use exactly the same transverse coordinate at each seam.
   for (const side of [-1, 1]) {
-    const kind = island.timeOfDay === 'night' ? 2.5 : side < 0 ? 2.25 : 2.75;
+    const kind = side < 0 ? 2.25 : 2.75;
     for (let x = -9; x < 10; x += 2) fans.push(x, side, 1, kind);
-    if (island.timeOfDay === 'night') continue;
     // The higher, inner breaker and its ragged rim share a transverse
     // coordinate with the lower outgoing fold. Keep the two returns low.
     // Halve the spacing across this tight inner curl without subdividing
@@ -89,26 +88,24 @@ function impactFoam(island) {
   }
   // Compact bursts split off beside the two strongest folds. Add them
   // after the existing spray so its seeded trajectories remain unchanged.
-  if (island.timeOfDay !== 'night') {
-    for (const side of [-1, 1]) {
-      for (const centre of [-5.1, -3.8, -0.45, 1.8, 3.3, 5.4]) {
-        const phase = random();
-        for (let i = 0; i < 6; ++i) {
-          drops.push(centre + .84 * (random() - .5), side, .024 + .039 * random(),
-            5 + (phase + .13 * random()) % 1);
-        }
+  for (const side of [-1, 1]) {
+    for (const centre of [-5.1, -3.8, -0.45, 1.8, 3.3, 5.4]) {
+      const phase = random();
+      for (let i = 0; i < 6; ++i) {
+        drops.push(centre + .84 * (random() - .5), side, .024 + .039 * random(),
+          5 + (phase + .13 * random()) % 1);
       }
     }
-    // Narrow, closed rolls ride on the returning sheet. Reuse the fan
-    // grid, with its short dimension wrapped around the lip.
-    for (let x = -7; x < 8; x += 2) fans.push(x, -1, 1, 7.5);
-    // Short-lived groups break away from the return on the shallow side.
-    // Their starts follow that crest, in front of the falling water.
-    for (let i = 0; i < 19; ++i) {
-      const phase = random(), x = (i - 9) * .78;
-      for (let j = 0; j < 9; ++j) {
-        drops.push(x + .51 * (random() - .5), -1, .014 + .029 * random(), 6 + (phase + .108 * random()) % 1);
-      }
+  }
+  // Narrow, closed rolls ride on the returning sheet. Reuse the fan
+  // grid, with its short dimension wrapped around the lip.
+  for (let x = -7; x < 8; x += 2) fans.push(x, -1, 1, 7.5);
+  // Short-lived groups break away from the return on the shallow side.
+  // Their starts follow that crest, in front of the falling water.
+  for (let i = 0; i < 19; ++i) {
+    const phase = random(), x = (i - 9) * .78;
+    for (let j = 0; j < 9; ++j) {
+      drops.push(x + .51 * (random() - .5), -1, .014 + .029 * random(), 6 + (phase + .108 * random()) % 1);
     }
   }
   // The rock shelters the outside of the left jet. Only its submerged
@@ -446,7 +443,7 @@ void main(){
         lane = mix(lane, rim, vImpact);
         h = mix(h, shoulder, vImpact);
         crest = arcCrest;
-      } else if (side > 0. && aJet.w > 2.6) {
+      } else if (side > 0.) {
         // Throw the crest out over the pool. At the two high folds the
         // downstream wave used to pierce the curtain and read as a separate
         // vertical spike from the shallow bank. Use the same lateral scale
@@ -458,15 +455,8 @@ void main(){
         float rolling = smoothstep(.02, .71, h) * (1. - smoothstep(7.28, 8.8, abs(x)));
         float gap = landing + .32 + .73 * smoothstep(.28, 1.58, h) - lane.y;
         lane.y += rolling * .5 * (gap + sqrt(gap*gap + .056));
-      } else if (side < 0. && aJet.w < 2.5) {
+      } else {
         h = returnWave(x, v, uTime, vImpact, lane, crest, vNotch);
-      } else if (side < 0.) {
-        float bank = -.83 - .18 * sin(x * 1.34 + .72 * eddy) + .09 * tongue;
-        lane.y = bank - (1.32 + .11 * eddy) * (v - .48 + .17 * rise + .33 * toe);
-        lane.x -= .16 * rise * surge;
-        float froth = .71 + .19 * force + .128 * eddy + .097 * tongue + .13 * spume;
-        float broken = .68 + .32 * smoothstep(-.6, .68, surge + .6 * sin(x + .7 * uTime));
-        h = -.31 + edge * (rise * froth * broken + .17 * sin(3.14159 * v));
       }
       if ((aJet.w > 2. && aJet.w < 2.5) || (aJet.w > 4. && aJet.w < 4.375)) {
         vClearance = h - poolLevel(lane, uTime);
@@ -492,7 +482,7 @@ void main(){
       h = mix(h, (h + .16) * (.88 - .68 * forward) - .16, .82 + .18 * vRoll);
       // Short sheets behind the return should feed the crest, rather
       // than standing up as a second row of independent arches.
-      float wash = (1. - smoothstep(.05, 1.21, aJet.y)) * ${island.timeOfDay === 'night' ? '0.' : '1.'};
+      float wash = 1. - smoothstep(.05, 1.21, aJet.y);
       lane.x += wash * r * (.41 * u + .36 * sin(3.14159 * v));
       h /= 1. + wash * 1.69 * max(h, 0.);
     }
@@ -605,6 +595,10 @@ void main(){
     vec2 roll = returning
       ? vec2(87. * x + 51. * uTime + 19. * t, 199. * t - 111. * uTime)
       : vec2(109. * x + 42. * uTime, 254. * t - 129. * uTime);
+    // The face stretches as it falls. Increase texture density below the
+    // crest to keep the last patches of air compact as they hit the pool.
+    float drop = returning ? max(t - .095, 0.) : 0.;
+    roll += vec2(28., 244.) * drop * drop;
     vec3 foam = ntex(roll).rgb;
     vec2 curl = ntex(roll * vec2(2.16,1.74) + 31. * foam.gb).ga;
     vec2 spray = ntex(roll * vec2(5.1,3.4) + 26. * curl).rb;

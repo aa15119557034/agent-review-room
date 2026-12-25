@@ -520,7 +520,7 @@ float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
     const { impact, dir } = island.river.fall;
     island.river.material.uniforms.uRiverExposure.value = afternoon ? 0.67 : 1;
     island.river.fallMat.uniforms.uFallExposure.value = afternoon ? 0.50 : night ? 3.5 : 1;
-    if (!night) {
+    {
       const fall = island.river.fallMat;
       // Bend the front and rear folds in opposite directions. The continuous
       // bank coordinate keeps the joined vertices coincident across channels.
@@ -927,15 +927,17 @@ ${shingleSlope}
     float thin = .021 + .21 * core + .071 * smoothstep(.38, .65, plume);
     float lace = 1. - smoothstep(thin, thin + .083, gap);
     lace *= smoothstep(.28, .53, cellNoise.x + .19 * core);
-    // As the thick foam spreads, shorter pockets open along the flow.
-    // Sample the same distance field in the drifting frame so their walls
-    // stay attached to the larger cells. Keep a thread across the outer lip.
+    // Shorter pockets open across the thick foam. Keep a thread along
+    // the outer lip even where the bank return runs against the main flow.
     // The pocket mip already filters the narrow axis. Retain its broad openings
     // at grazing angles until the whole patch falls out of range.
     float fadeFilm = smoothstep(.033, .084, wbWaterFootprint);
     float openFilm = washMask * (1. - nearPool) * (1. - fadeFilm * fadeFilm);
     if (openFilm > 0.) {
-      vec2 trail = (wash - vec2(.09, 1.24) * uTime + .12 * (cellNoise - .5)) * vec2(.097, .146);
+      // Small pockets ride the bank return across the larger incoming web.
+      // The same coordinates meet at the impact and continue downstream.
+      vec2 runout = wash + vec2(.12, -2.) * min(wash.y, 0.);
+      vec2 trail = (runout - vec2(.09, 1.24) * uTime + .12 * (cellNoise - .5)) * vec2(.097, .146);
       vec2 drawn = vec2(3.17 * trail.x + .76 * trail.y, 2.04 * trail.y - .43 * trail.x);
       float pocket = textureLod(uMatN, vec3(drawn, 4.), lod + 2.18).a;
       float lip = smoothstep(.0, thin + .038, gap);
