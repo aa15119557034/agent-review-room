@@ -1,0 +1,495 @@
+{
+  "cpu": [
+    {
+      "cmd": "node --check scripts/baseline.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/check-ground-transition.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/block-common.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/cascade-mist.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/cascade-rocks.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/facade-blocks.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island-ground.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/look.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/main.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/shore-water.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/station-view.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/streetscape.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/trail-walk.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/transition.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/vegetation-scatter.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/check-block-plinths.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/check-island-audio.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island-audio.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island-ui.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check src/island.js",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/bake-pool-contacts.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/check-walker-input.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node --check scripts/measure-landscape-entry.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node scripts/check-island-audio.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-block-plinths.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-ground-transition.cjs",
+      "exit": 0,
+      "pass": 13
+    },
+    {
+      "cmd": "node scripts/check-station-trees.cjs",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node scripts/check-station-materials.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-grove-detail.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-camera-physics.cjs",
+      "exit": 0,
+      "pass": 8
+    },
+    {
+      "cmd": "node scripts/check-walker-input.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-wall-ray.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-konbini-front.cjs",
+      "exit": 0,
+      "pass": 4
+    },
+    {
+      "cmd": "node scripts/check-alley-fittings.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-cairnwick.cjs",
+      "exit": 0,
+      "pass": 1
+    },
+    {
+      "cmd": "node scripts/check-baked-art.cjs",
+      "exit": 0,
+      "pass": 24
+    },
+    {
+      "cmd": "node scripts/bake-pool-contacts.cjs --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "node assets/station-foliage-2026-11-27/cascade-rocks/build-gorge.cjs --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-karst.py --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-surface-marks.py --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-dressed-stone.py --check",
+      "exit": 0,
+      "pass": 0
+    },
+    {
+      "cmd": "python -I scripts/bake-lawn-brush.py --check",
+      "exit": 0,
+      "pass": 0
+    }
+  ],
+  "ui": [
+    {
+      "name": "正在读取岛屿地形、港镇和云层…",
+      "actual": "正在读取岛屿地形、港镇和云层…",
+      "ready": false,
+      "hidden": false,
+      "t": 364.10000002384186
+    },
+    {
+      "name": "正在安放车站、店铺与碰撞体…",
+      "actual": "正在准备车站街区…",
+      "ready": false,
+      "hidden": false,
+      "t": 3633.5
+    },
+    {
+      "name": "environment",
+      "actual": "正在铺设车站周边地形…",
+      "ready": false,
+      "hidden": false,
+      "t": 3637.3000000715256
+    },
+    {
+      "name": "street",
+      "actual": "正在铺设街道…",
+      "ready": false,
+      "hidden": false,
+      "t": 4164.5
+    },
+    {
+      "name": "poles",
+      "actual": "正在架设电线杆…",
+      "ready": false,
+      "hidden": false,
+      "t": 4525.200000047684
+    },
+    {
+      "name": "railway",
+      "actual": "正在铺设轨道…",
+      "ready": false,
+      "hidden": false,
+      "t": 4707.200000047684
+    },
+    {
+      "name": "station",
+      "actual": "正在搭建车站…",
+      "ready": false,
+      "hidden": false,
+      "t": 5074.100000023842
+    },
+    {
+      "name": "plaza",
+      "actual": "正在布置站前广场…",
+      "ready": false,
+      "hidden": false,
+      "t": 5543.800000071526
+    },
+    {
+      "name": "shopsA",
+      "actual": "正在布置便利店和花店…",
+      "ready": false,
+      "hidden": false,
+      "t": 5943.800000071526
+    },
+    {
+      "name": "shopsB",
+      "actual": "正在布置商店街的老铺…",
+      "ready": false,
+      "hidden": false,
+      "t": 6455.5
+    },
+    {
+      "name": "houses",
+      "actual": "正在搭建住宅…",
+      "ready": false,
+      "hidden": false,
+      "t": 6893.600000023842
+    },
+    {
+      "name": "sakura",
+      "actual": "正在栽种樱花树…",
+      "ready": false,
+      "hidden": false,
+      "t": 7470.800000071526
+    },
+    {
+      "name": "trains",
+      "actual": "正在准备列车…",
+      "ready": false,
+      "hidden": false,
+      "t": 8467.200000047684
+    },
+    {
+      "name": "crossing",
+      "actual": "正在布置铁路道口…",
+      "ready": false,
+      "hidden": false,
+      "t": 8723.600000023842
+    },
+    {
+      "name": "props",
+      "actual": "正在布置街边小物…",
+      "ready": false,
+      "hidden": false,
+      "t": 8857.800000071526
+    },
+    {
+      "name": "vehicles",
+      "actual": "正在安放车辆…",
+      "ready": false,
+      "hidden": false,
+      "t": 9283.800000071526
+    },
+    {
+      "name": "textured-props",
+      "actual": "正在补充店铺细节…",
+      "ready": false,
+      "hidden": false,
+      "t": 9645.800000071526
+    },
+    {
+      "name": "正在安放站后建筑…",
+      "actual": "正在安放站后建筑…",
+      "ready": false,
+      "hidden": false,
+      "t": 11129
+    },
+    {
+      "name": "正在安放远景楼群…",
+      "actual": "正在安放远景楼群…",
+      "ready": false,
+      "hidden": false,
+      "t": 11468.899999976158
+    },
+    {
+      "name": "正在装立面与高楼模块…",
+      "actual": "正在装饰楼房外墙…",
+      "ready": false,
+      "hidden": false,
+      "t": 11551.700000047684
+    },
+    {
+      "name": "正在铺放街道道具与植被…",
+      "actual": "正在布置街景与绿植…",
+      "ready": false,
+      "hidden": false,
+      "t": 11922.899999976158
+    },
+    {
+      "name": "正在准备草地材质…",
+      "actual": "正在准备草地材质…",
+      "ready": false,
+      "hidden": false,
+      "t": 15285.600000023842
+    },
+    {
+      "name": "正在准备草地材质…",
+      "actual": "正在绘制港湾岛…",
+      "ready": false,
+      "hidden": false,
+      "t": 16424.600000023842
+    },
+    {
+      "name": "场景已就绪",
+      "actual": "场景已就绪",
+      "ready": true,
+      "hidden": true,
+      "t": 25106.100000023842
+    }
+  ],
+  "hashes": {
+    "src/main.js": "89abc5b014b666cd89dd834718190e4d599941ba0bb49396d6af6b75a98df567",
+    "scripts/measure-landscape-entry.cjs": "352f285f966c65e5c32f872e4601ba6c5875e16d8af9b5309a8ea02b57609e68"
+  },
+  "events": [
+    [
+      0,
+      true,
+      64
+    ],
+    [
+      0,
+      true,
+      17
+    ],
+    [
+      0,
+      true,
+      13
+    ],
+    [
+      0,
+      false,
+      0.15402083333333333
+    ],
+    [
+      0.5,
+      false,
+      0.29
+    ],
+    [
+      0.6333333333333333,
+      false,
+      0.69
+    ],
+    [
+      0.8666666666666667,
+      false,
+      0.64
+    ],
+    [
+      1.6,
+      false,
+      0.69
+    ],
+    [
+      1.8333333333333333,
+      false,
+      0.64
+    ],
+    [
+      2.066666666666667,
+      false,
+      0.69
+    ],
+    [
+      2.433333333333333,
+      false,
+      0.29
+    ],
+    [
+      2.6666666666666665,
+      false,
+      0.29002083333333334
+    ],
+    [
+      2.9,
+      false,
+      0.29
+    ],
+    [
+      3.1333333333333333,
+      false,
+      0.29002083333333334
+    ],
+    [
+      6.1,
+      false,
+      0.29
+    ],
+    [
+      6.333333333333333,
+      false,
+      0.29002083333333334
+    ],
+    [
+      6.6,
+      false,
+      0.29
+    ],
+    [
+      6.833333333333333,
+      false,
+      0.29002083333333334
+    ],
+    [
+      7.066666666666666,
+      false,
+      0.29
+    ],
+    [
+      7.1,
+      false,
+      0.69
+    ],
+    [
+      7.2,
+      false,
+      0.64
+    ]
+  ]
+}
