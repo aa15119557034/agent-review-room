@@ -1,0 +1,22 @@
+{
+  "from": "passage-TVW26V",
+  "to": "passage-TVW26Z",
+  "packs": 1266,
+  "changedSKU": 1093,
+  "tags": 221,
+  "changedTags": 188,
+  "signs": 12,
+  "coolerPacks": 360,
+  "changedUVVertices": 34718,
+  "priceSKUs": 21,
+  "identical": [
+    "GLB",
+    "positions",
+    "normals",
+    "colors",
+    "indices",
+    "coolerUV",
+    "signUV"
+  ],
+  "status": "PASS"
+}
