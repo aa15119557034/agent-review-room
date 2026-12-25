@@ -1380,11 +1380,14 @@ function westMaterial(gradientMap, aerial, transmission, name) {
           vec4 chips = ntex(vec2(609. * vRind.x, 345. * vRind.z) + 29. * split.gb);
           float scab = .52 * plate.b + .32 * split.r + .16 * chips.a;
           float lip = smoothstep(.57, .605, scab);
-          float seam = abs(split.g - .46) + .105 * chips.r;
-          float cut = 1. - smoothstep(.039, .069, seam);
-          float edge = 1. - smoothstep(.008, .031, abs(seam - .079));
-          float fibre = 1. + .59 * (split.b - .5) + .28 * (chips.g - .5);
-          vec3 flecks = vec3(fibre - .51 * cut) + vec3(.34, .34, .24) * (lip + edge * chips.a);
+          // A single circular projection stalls on two sides of the trunk.
+          // Break the fissures there with the finer, perpendicular grain.
+          float fissure = mix(split.g, chips.b, .31);
+          float seam = abs(fissure - .47) + .081 * chips.r;
+          float cut = 1. - smoothstep(.028, .059, seam);
+          float edge = 1. - smoothstep(.007, .029, abs(seam - .069));
+          float fibre = 1. + .58 * (split.b - .5) + .53 * (chips.g - .5);
+          vec3 flecks = vec3(fibre - .47 * cut) + vec3(.34, .34, .24) * (lip + edge * chips.a);
           float cling = smoothstep(.598, .638, .64 * plate.a + .22 * split.a + .14 * chips.b);
           flecks *= mix(vec3(1.), vec3(.86, 1.26, .84), cling);
           float extent = dot(vRind.xy, vRind.xy) * (1. - smoothstep(6., 14., distance(vBkPos, cameraPosition)));

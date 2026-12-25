@@ -177,6 +177,38 @@ function paintResidentialDrive(root, { concrete, gravel, plaster }, stationFromW
   });
 }
 
+// Keep the original panel UVs and posts. One repeatable diamond cell gives
+// the fence its own mip chain without resampling the shared facade decals.
+function finishStationSurfaces(ctx) {
+  const { M, tex } = ctx.services.houses.buildContext;
+  const [u0, v0, u1, v1] = tex.decal.rects.mesh;
+  const anisotropy = THREE.MathUtils.clamp(ctx.renderer.capabilities.getMaxAnisotropy(), 1, 8);
+  const repeat = [11 / (u1 - u0), 11 / (v1 - v0)];
+  const wire = ctx.tex.draw(32, 32, (g, width) => {
+    g.strokeStyle = 'rgba(70,80,78,0.55)';
+    g.lineWidth = width * .145;
+    // Wrap each diagonal across the corners. Separate strokes keep the
+    // crossings denser than the single wires, including at the tile seam.
+    for (const slope of [-1, 1]) {
+      g.beginPath();
+      for (const x of [-.5, .5, 1.5]) {
+        g.moveTo((x - slope) * width, -.5 * width);
+        g.lineTo((x + slope) * width, 1.5 * width);
+      }
+      g.stroke();
+    }
+  }, { key: 'station-yard-wire', repeat, anisotropy });
+  wire.offset.set(-u0 * repeat[0], -v0 * repeat[1]);
+  M.meshFence.map = wire;
+
+  // Only repeating residential, shop and street surfaces. Keep the higher
+  // settings already used by the asphalt and street markings.
+  for (const [key, map] of ctx.tex.cache) {
+    if (map.wrapS !== THREE.RepeatWrapping || !/^(houses_|sb-|st-)/.test(key)) continue;
+    map.anisotropy = Math.max(map.anisotropy, anisotropy);
+  }
+}
+
 export async function createStation({ scene, renderer, camera, offset = [280, 8, 900], rotationY = 0,
   sunDir = new THREE.Vector3(...layout.SUN_DIR).normalize(), evening = false, groundMaterial, refl = null, replaceStreetProps = false,
   vendingGlow = null, streetSunlight = false, onProgress = () => {} }) {
@@ -220,6 +252,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   if (!gravel) throw new Error('Station gravel texture missing');
   gravel.wrapS = gravel.wrapT = THREE.RepeatWrapping;
   gravel.repeat.set(1.9, 1.9);
+  finishStationSurfaces(ctx);
   const streetscape = addStreetscape({ ctx, root });
   await addRailLeafSprays(ctx);
   refineStationTrees(ctx);

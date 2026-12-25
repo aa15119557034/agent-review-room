@@ -237,6 +237,26 @@ export function createLook(renderer, camera) {
     uGradeOn: { value: 0 }, uGA: { value: new THREE.Vector4() }, uGB: { value: new THREE.Vector4() }, uGC: { value: new THREE.Vector4() }, uGD: { value: new THREE.Vector4() }, uGE: { value: new THREE.Vector4() },
   });
   mat.fragmentShader = insert(mat.fragmentShader, 'void main(){', `${OUTLINES}\n${LINES}\n${GRADE}\nvoid main(){`, 'composite entry');
+  // Restore low-contrast brush marks in the resolved scene. Keep the
+  // original colour at silhouettes, deep shadows and emissive cores.
+  mat.fragmentShader = insert(mat.fragmentShader, 'vec3 bloom = texture(tBloom, uv).rgb;', `
+    if (uToon > 0. && uFringe == 0.) {
+      vec2 px = 1. / uRes;
+      const vec3 lum = vec3(.2126,.7152,.0722);
+      float y = dot(col, lum);
+      vec4 sides = vec4(dot(texture(tColor, uv + vec2(px.x,0.)).rgb,lum),
+                        dot(texture(tColor, uv - vec2(px.x,0.)).rgb,lum),
+                        dot(texture(tColor, uv + vec2(0.,px.y)).rgb,lum),
+                        dot(texture(tColor, uv - vec2(0.,px.y)).rgb,lum));
+      float lo = min(min(sides.x,sides.y), min(sides.z,sides.w));
+      float hi = max(max(sides.x,sides.y), max(sides.z,sides.w));
+      float span = max(hi,y) - min(lo,y);
+      float weight = smoothstep(.012,.08,y) * (1. - smoothstep(.45,1.05,hi));
+      weight *= 1. - smoothstep(.32,.86,span / (.045 + max(y,hi)));
+      float detail = (y - dot(sides,vec4(.25))) / (.05 + y);
+      col *= 1. + uToon * weight * clamp(.48 * detail, -.075, .075);
+    }
+    vec3 bloom = texture(tBloom, uv).rgb;`, 'surface detail');
   mat.fragmentShader = insert(mat.fragmentShader, 'col *= uExposure;', `
     float wbSurfaceMask = texture(tColor, uv).a;
     float wbCrown = wbCrownMask(wbSurfaceMask);
@@ -273,7 +293,7 @@ export function createLook(renderer, camera) {
     // aerial cameras are left alone.
     float wbD = wbDepth(uv);
     float wbHaze = (1.0-exp(-max(wbD-60.0,0.0)/750.0)) * (1.0-step(uFar*0.9,wbD)) * uHaze * uToon;
-    col = mix(col, uLandHaze.rgb * max(dot(col, vec3(.2126,.7152,.0722)) * 1.15, uLandHaze.a), wbHaze*0.72);
+    col = mix(col, uLandHaze.rgb * max(dot(col, vec3(.2126,.7152,.0722)) * 1.15, uLandHaze.a), wbHaze*0.68);
     col *= uExposure;`, 'outline stage');
   // Station soft clip below the knee keeps anime mid-tones bright and saturated;
   // ACES stays for the high aerial view (whole-island HDR) and the toon-off comparison.
@@ -302,7 +322,7 @@ export function createLook(renderer, camera) {
     // channels before the display grade, especially red tile and yellow brass.
     col = mix(col, mix(vec3(wbL), col, 0.91 + 0.12*smoothstep(0.08, 0.45, wbChroma)), uToon*(1.0-wbSky));
     // ZZZ skies are hazy and pale behind the city (refs 1, 5, 7).
-    col = mix(col, mix(vec3(wbL), col, 0.78) + 0.035, wbSky*uToon);
+    col = mix(col, mix(vec3(wbL), col, 0.86) + 0.022, wbSky*uToon);
     col = mix(col, col*vec3(0.92,0.98,1.07), (1.0-smoothstep(0.10,0.50,wbL))*0.6*uToon);
     col += vec3(0.035,0.016,-0.022)*smoothstep(0.50,1.0,wbL)*uToon;
     col = mix(col, col*1.04+0.012, (1.0-smoothstep(0.0,0.25,wbL))*uToon);

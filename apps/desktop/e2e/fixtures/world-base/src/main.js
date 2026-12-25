@@ -157,7 +157,9 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  look.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
+  // The renderer floors CSS pixels times DPR, while the pipeline rounds.
+  // Use the actual drawing buffer so the final pass stays pixel-aligned.
+  look.setSize(canvas.width, canvas.height, 1);
 }
 addEventListener('resize', resize);
 resize();
@@ -398,6 +400,15 @@ async function init() {
     worldBase.cameraMode = walker.view === 'third' ? 'first' : 'third';
     walker.setView(worldBase.cameraMode);
   });
+  // Use the existing high-DPI path on standard-density displays, too.
+  // HTML controls keep their CSS size and stay out of the scene buffers.
+  const fine = document.querySelector('#fine-sampling');
+  const normalRatio = renderer.getPixelRatio();
+  fine.checked = fine.disabled = normalRatio >= 1.5;
+  fine.addEventListener('change', () => {
+    renderer.setPixelRatio(fine.checked ? 1.5 : normalRatio);
+    resize();
+  });
   document.querySelector('#toon').addEventListener('change', event => worldBase.setToon(event.target.checked));
   document.querySelector('#effects').addEventListener('change', event => worldBase.setFlightEffects(event.target.checked));
   addEventListener('keydown', event => {
@@ -571,14 +582,3 @@ async function init() {
   pendingFrame = requestAnimationFrame(frame);
 }
 init().catch(fail);
-
-
-
-
-
-
-
-
-
-
-
