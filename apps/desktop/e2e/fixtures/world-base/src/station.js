@@ -232,6 +232,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
       const { variants, resources } = await loadMatureSakura(ctx);
       matureResources = resources;
       await module.build(ctx, variants);
+      stationBlossoms(ctx.staticRoot);
     } else if (name === 'shopsA') {
       const fixtures = await loadKonbiniFixtures(ctx);
       await module.build(ctx, { konbiniFixtures: fixtures });
@@ -405,3 +406,33 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   return station;
 }
 
+
+function stationBlossoms(root) {
+  const crown = root.getObjectByName('sakura').children.find(o => o.material?.name === 'sakura:blob');
+  const m = crown.material, compile = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => key + '|station-blossom-relief';
+  m.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer);
+    const end = 'diffuseColor.rgb = mix( cherryBody, cherryLeafFace, leaf );';
+    if (!shader.fragmentShader.includes(end)) throw new Error('Station cherry material changed');
+    shader.fragmentShader = shader.fragmentShader.replace(end, `
+          // A second scale reads across the plaza. Its projection faces the street
+          // and the underside of the canopy. Never scale world UVs with distance.
+          float blossomD = distance( cameraPosition, vPWorld );
+          vec2 bunch = (vPWorld.xy + vPWorld.z * vec2(.21, .74)) * .31
+            + .095 * sin( vPWorld.yz * 1.46 + vPWorld.zx * .83 );
+          vec2 sx = dFdx( bunch ), sy = dFdy( bunch );
+          float foot = max( dot(sx, sx), dot(sy, sy) );
+          float cover = (1. - smoothstep(49., 76., blossomD)) * (1. - smoothstep(.00032, .0017, foot));
+          if (cover > 0.) {
+            vec4 bud = textureGrad( uCherryBlossom, fract(bunch), sx, sy );
+            float open = smoothstep(.25, .82, bud.a);
+            float cluster = mix(open * bud.g, sprays.y, .60 * nearPink);
+            float fold = smoothstep(.06, .34, bud.a) * (1. - open);
+            vec3 tips = mix(middle, sunlit, .22 + .78 * side) * vec3(1.06, 1.26, 1.16);
+            vec3 base = cherryBody * (1. - vec3(.24, .32, .20) * fold);
+            cherryBody = mix(cherryBody, mix(base, tips, .54 * cluster), cover);
+          }
+          ${end}`);
+  };
+}

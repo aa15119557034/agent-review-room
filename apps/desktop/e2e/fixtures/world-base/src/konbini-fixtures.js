@@ -5,7 +5,14 @@ import { GB, Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
 
 // The GLB batches whole shelves. Join the UV/normal seams at shared vertices to
 // recover the individual packs without allocating a mesh or draw per product.
-function varyStock(geometry, chilled) {
+// Bottom to top, in the printed atlas: savoury/sweet, meals, household/pantry.
+const assortments = [
+  [[16,18,17], [17,16,18], [19,23,22,20], [20,22,23], [23,19,22,20]],
+  [[12,14,13,15], [15,13,14], [14,12,15,13], [33,34], [34,33,12]],
+  [[26,25,24], [24,25,26], [21,24,25], [9,7,6], [6,7,9]],
+];
+
+function varyStock(geometry, chilled, stand) {
   const { position, uv, normal, color } = geometry.attributes;
   const parent = new Int32Array(position.count), seams = new Map();
   function root(i) {
@@ -37,17 +44,42 @@ function varyStock(geometry, chilled) {
   const flavours = [1, 0, 11, 3, 4, 6, 5, 7, 9, 8, 0, 2, 13, 14, 15, 12, 17, 18, 16, 23, 22, 21, 20, 19];
   const size = new THREE.Vector3(), center = new THREE.Vector3();
   const shelfX = geometry.boundingBox.getCenter(point).x;
+  let previous = -1, rowKey = -1, group = 0, price;
   for (const { bounds, vertices } of packs.values()) {
     const first = vertices[0];
     const col = Math.floor(uv.getX(first) * 8), row = Math.floor(uv.getY(first) * 8);
     const product = row * 8 + col;
-    if (product > 34) continue; // section signs & shelf prices
+    // Each exported price follows the first pack of its run. Keep the signs and cooler intact.
+    if (product > 34) {
+      if (!chilled && product >= 54 && product <= 59) {
+        for (const i of vertices) uv.setXY(i, uv.getX(i) + (price % 8 - col) / 8,
+          uv.getY(i) + (Math.floor(price / 8) - row) / 8);
+      }
+      continue;
+    }
     bounds.getSize(size); bounds.getCenter(center);
     const along = chilled ? center.x : center.z;
     const facing = Math.floor(along * 3.2 + center.y * 5);
-    const tile = facing % 3 === 0 ? (flavours[product] ?? product) : product;
+    const profile = facing % 3 === 0 ? (flavours[product] ?? product) : product;
+    // Keep authored packing and the existing height profile independent of the new labels.
+    let tile = profile;
+    if (!chilled) {
+      const back = center.x < shelfX;
+      const level = Math.round((bounds.min.y - .472) / .285);
+      const key = level + (back ? 5 : 0);
+      if (key !== rowKey) group = 0;
+      else if (product !== previous) group++;
+      rowKey = key;
+      previous = product;
+      const aisle = (stand + Number(back)) % 3;
+      const line = assortments[aisle][back ? 4 - level : level];
+      const slot = (group + stand + level) % line.length;
+      tile = line[back ? line.length - 1 - slot : slot];
+      if (aisle === 1 && vertices.length === 20 && level === 2) tile = 29; // boxed sandwich
+      price = tile >= 24 && tile <= 26 ? 58 + tile % 2 : 54 + tile % 4;
+    }
     const u = tile % 8, v = Math.floor(tile / 8);
-    const height = Math.min(chilled ? 0.236 : 0.218, size.y * (1.13 + 0.21 * Math.sin(facing * 9 + tile)));
+    const height = Math.min(chilled ? 0.236 : 0.218, size.y * (1.13 + 0.21 * Math.sin(facing * 9 + profile)));
     // Leave the top shelf's deep metal cap clear of the stock.
     const depth = !chilled && bounds.min.y > 1.5 ? 0.032 : 0.07;
     const recess = depth * (0.5 + 0.5 * Math.sin(along * 28 + center.y * 11));
@@ -58,10 +90,12 @@ function varyStock(geometry, chilled) {
       position.setXYZ(i, chilled ? x : x - side * recess, bounds.min.y + h * height, chilled ? z - recess : z);
       const fx = (x - bounds.min.x) / size.x, fz = (z - bounds.min.z) / size.z;
       if (normal.getY(i) > 0.98) {
-        uv.setXY(i, (u + 0.05 + fx * 0.9) / 8, (v + 0.05 + fz * 0.9) / 8);
-      } else if (!chilled && Math.abs(normal.getZ(i)) > 0.96) {
-        // Wrap the motif onto the narrow spine instead of a flat swatch.
-        uv.setXY(i, (u + 0.25 + fx * 0.5) / 8, (v + 0.06 + (1 - h) * 0.88) / 8);
+        if (chilled) uv.setXY(i, (u + .05 + fx * .9) / 8, (v + .05 + fz * .9) / 8);
+        else uv.setXY(i, (u + .25 + fx * .5) / 8, (v + .22 + fz * .48) / 8);
+      } else if (!chilled && vertices.length !== 34 && Math.abs(normal.getZ(i)) > .96) {
+        // Only the central pictogram fits on a narrow box or bag spine. Leave cup sleeves uncut.
+        const across = normal.getZ(i) > 0 ? fx : 1 - fx;
+        uv.setXY(i, (u + .25 + across * .5) / 8, (v + .22 + (1 - h) * .48) / 8);
       } else if (Math.floor(uv.getY(i) * 8) === row) {
         uv.setXY(i, uv.getX(i) + (u - col) / 8, uv.getY(i) + (v - row) / 8);
       }
@@ -297,7 +331,7 @@ export async function loadKonbiniFixtures(ctx) {
   scene.userData.noDecal = true;
   scene.traverse(object => {
     if (!object.isMesh) return;
-    if (/^gondola-[abc]-labels$/.test(object.name)) varyStock(object.geometry, false);
+    if (/^gondola-[abc]-labels$/.test(object.name)) varyStock(object.geometry, false, 'abc'.indexOf(object.name[8]));
     if (object.name === 'back-drink-coolers-labels') varyStock(object.geometry, true);
     object.material = toToon(object.material);
     if (object.material.map) object.material.map.anisotropy = 8;

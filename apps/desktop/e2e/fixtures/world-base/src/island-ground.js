@@ -152,7 +152,19 @@ export const SWARD_EXPOSURE = /* glsl */ `    tone *= mix(0.53, 1.0, sunlit);
     }
     light *= 1.0 - canopy * mix(0.19, 0.36, sunlit);
     warmth *= 1.0 - 0.61 * canopy;
-    dappleShade = max(dappleShade, 0.65 * canopy);`;
+    dappleShade = max(dappleShade, 0.65 * canopy);
+    // West trail only. Keep the same ground and grass value on both sides
+    // of the tread. A sunward slope can still catch light in a canopy gap.
+    vec2 westFoot = (P.xz + vec2(341., 510.)) / vec2(22., 11.);
+    float westReach = (1. - smoothstep(.48, 1., dot(westFoot, westFoot)))
+                    * smoothstep(.34, 1., uSwardShade);
+    if (westReach > 0.) {
+      float shelter = smoothstep(.19, .88, canopy) * westReach;
+      float lee = shelter * (1. - .24 * tilt * sunlit);
+      warmth *= 1. - .52 * lee;
+      light *= 1. - .24 * lee;
+      dappleShade += (1. - dappleShade) * .57 * lee;
+    }`;
 
 // X-51 art round 2 (#254): island-wide ground.
 //  1 flower drifts: the meadow's flower density is gathered into broad drifts (60–250 m) with calm

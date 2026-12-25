@@ -302,8 +302,20 @@ export function createLook(renderer, camera) {
     // island behind the station reads as backdrop. Sky (far plane) and high
     // aerial cameras are left alone.
     float wbD = wbDepth(uv);
-    float wbHaze = (1.0-exp(-max(wbD-60.0,0.0)/750.0)) * (1.0-step(uFar*0.9,wbD)) * uHaze * uToon;
-    col = mix(col, uLandHaze.rgb * max(dot(col, vec3(.2126,.7152,.0722)) * 1.15, uLandHaze.a), wbHaze*0.68);
+    // Atmospheric extinction follows the length of the view ray. A stationary
+    // building should keep its tone as a walking camera pans across it.
+    vec2 ray = (uv - .5) * uRes / uProjScale;
+    float range = wbD * sqrt(1. + dot(ray, ray));
+    float land = (1. - step(uFar * .9, wbD)) * uHaze * uToon;
+    float wbHaze = (1. - exp(-max(range - 60., 0.) / 750.)) * land;
+    // A short, denser layer near the ground separates the first street
+    // crossing and tree line from the distance. Preserve luminous signs.
+    float hazeY = dot(col, vec3(.2126, .7152, .0722));
+    float low = smoothstep(9., 77., range) * (1. - smoothstep(101., 290., range));
+    float scatter = .094 * low * land * (1. - smoothstep(.28, .88, hazeY));
+    vec3 air = uLandHaze.rgb * max(hazeY * 1.15, uLandHaze.a);
+    col = mix(col, air, .68 * wbHaze);
+    col = mix(col, air * vec3(.68, .78, .95), scatter);
     col *= uExposure;`, 'outline stage');
   // Station soft clip below the knee keeps anime mid-tones bright and saturated;
   // ACES stays for the high aerial view (whole-island HDR) and the toon-off comparison.
@@ -1129,6 +1141,7 @@ ${shingleSlope}
     // A daylight luminance floor turns distant silhouettes white against
     // the night sky. Use a low blue floor for the terrain behind the town.
     if (island.timeOfDay === 'night') mat.uniforms.uLandHaze.value.set(.54, .72, 1., .055);
+    else if (island.timeOfDay === 'evening') mat.uniforms.uLandHaze.value.set(.91, .79, .86, .34);
     // Quantize terrain's calibrated diffuse, including its grass wrap-lighting.
     // The town's raw-normal bands otherwise lift sunlit terrain straight to 1.
     for (const [material, needle, band] of [

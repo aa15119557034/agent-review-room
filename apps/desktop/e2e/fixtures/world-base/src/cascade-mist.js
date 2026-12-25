@@ -212,10 +212,16 @@ float returnWave(float x, float v, float time, float impact, out vec2 lane, out 
   // Sharp gaps belong to the foam. A wider trough carries the mass
   // underneath and gives the roll a continuous line to sit on.
   float trough = .5 + .5 * (.68 * chop - .20 * surge + .12 * rush);
+  // Pulses run along the backwash. As the crest breaks, carry part of
+  // its head out into a low sheet. Adjacent grids share the same x and time.
+  float bore = sin(1.83 * x + 1.96 * time + .41 * eddy + .25 * chop);
+  float spent = impact * smoothstep(-.67, .94, .71 * bore + .27 * rush + .41 * trough);
   crown += impact * (.053 * spume - .031 - .174 * trough * trough);
+  crown -= spent * (.117 + .106 * spilling + .18 * wash);
   lane.x = x + carry * (.416 + .07 * sweep + .022 * rush) + .046 * head;
   lane.y = -.88 - .14 * eddy - (1.24 + .12 * sweep) * run;
   lane.y -= carry * (drive + .47 * wash) + .15 * wash * toe;
+  lane.y -= spent * (.098 * carry + .14 * release);
   lane.y -= carry * impact * (.094 + .061 * spilling - .016 * notch + .015 * tongue);
   float shoulder = rise * (1. + .24 * (1. - rise));
   h = -.21 + edge * (shoulder * (crown + wash - .066 * notch)
@@ -592,9 +598,11 @@ void main(){
     // the rim with the flow, stretching them down the faster face.
     float t = vSheet.y - .43;
     float x = vSheet.x * 10.;
+    // Advection slows along the bank as the jet turns back into the pool.
+    float drift = uTime * (returning ? .73 : .86);
     vec2 roll = returning
-      ? vec2(87. * x + 51. * uTime + 19. * t, 199. * t - 111. * uTime)
-      : vec2(109. * x + 42. * uTime, 254. * t - 129. * uTime);
+      ? vec2(87. * x + 51. * drift + 19. * t, 199. * t - 111. * drift)
+      : vec2(109. * x + 42. * drift, 254. * t - 129. * drift);
     // The face stretches as it falls. Increase texture density below the
     // crest to keep the last patches of air compact as they hit the pool.
     float drop = returning ? max(t - .095, 0.) : 0.;
@@ -640,6 +648,18 @@ void main(){
     white *= 1. - .16 * toe * (1. - rib);
     // Resolve the last pockets of air at contact without outlining the pool.
     white = mix(white, .095 + .16 * seal + .25 * bubbles + .21 * rib, plunge);
+    // A porous white rim rolls above a darker, draining face. Vary the
+    // openings with the flow of the sheet, never with screen position.
+    float throat = smoothstep(-.075, .105, sweep) * (1. - smoothstep(.23, .46, sweep));
+    float pocket = smoothstep(.30, .68, .63 * foam.b + .37 * curl.r + .20 * gap);
+    float drain = vImpact * (returning ? 1. : .58) * (.76 + .24 * fizz);
+    float froth = max(rib, max(.83 * edge, .6 * bubbles * crest));
+    float thin = drain * (1. - froth) * (1. - plunge);
+    // Thin the air before the water. Keep a transparent foot on the pool
+    // even where the crest has spent all its momentum.
+    cover *= 1. - thin * wet * (.32 * pocket + .14 * gap);
+    white *= 1. - thin * (.31 * throat + .43 * pocket);
+    white = mix(white, .39 + .51 * seal, drain * .21 * top);
   } else if (vSeed < 0.0) {
     // The leading bulb follows the projected velocity. A smaller bead
     // trails the neck as it tears apart. Vary the break along each arc.

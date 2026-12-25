@@ -1402,20 +1402,28 @@ function westMaterial(gradientMap, aerial, transmission, name) {
         uniform float uSwardShade;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         vec3 groveCoord = (uSwardProjection * vec4(vBkPos, 1.0)).xyz;
-        vec2 groveLayer = texture2D(uSwardDepth, groveCoord.xy).rg;
+        vec4 groveLayer = texture2D(uSwardDepth, groveCoord.xy);
         float gap = groveLayer.r / max(.001, groveLayer.g) - groveCoord.z;
         float cover = smoothstep(.002, .009, gap) * groveLayer.g;
         vec2 westUV = (uWestProjection * vec4(vBkPos, 1.0)).xy;
         float windowLight = smoothstep(.095, .66, texture2D(uWestLight, westUV).r);
+        // A stores the openness of neighbouring rays in a 75 cm ring.
+        // Hold the sky fill behind deep clusters, but spare exposed leaves
+        // and narrow shafts of direct light in the same stand.
+        float vault = cover * smoothstep(.006, .023, gap) * (1. - groveLayer.a);
         cover *= 1.0 - windowLight;
         float strength = uSwardShade * (1.0 - smoothstep(36., 55., distance(cameraPosition, vBkPos)));
         reflectedLight.directDiffuse *= mix(1.0, 0.35, cover * strength);
         reflectedLight.indirectDiffuse *= mix(vec3(1.), vec3(.86, .94, 1.03), cover * strength);
+        float shelter = strength * smoothstep(.34, 1., uSwardShade)
+                      * mix(cover, vault * (1. - .69 * windowLight), .52);
+        reflectedLight.indirectDiffuse *= mix(vec3(1.), vec3(.58, .81, 1.12), shelter);
+        reflectedLight.directDiffuse *= 1. - .28 * shelter;
         #if defined(DOUBLE_SIDED) && NUM_DIR_LIGHTS > 0
           // Sun through exposed leaf backs at the edge of a gap.
           float through = max(0., -dot(normal, directionalLights[0].direction));
           reflectedLight.indirectDiffuse += diffuseColor.rgb * directionalLights[0].color
-            * vec3(.50, .50, .22) * smoothstep(.08, .73, through) * (1.0 - .84 * cover) * strength;
+            * vec3(.50, .50, .22) * smoothstep(.08, .73, through) * (1.0 - .84 * cover) * strength * (1. - .64 * shelter);
         #elif NUM_DIR_LIGHTS > 0
           float facing = smoothstep(.18, .72, dot(normal, directionalLights[0].direction));
           // Low sun already supplies the strong amber side light.
