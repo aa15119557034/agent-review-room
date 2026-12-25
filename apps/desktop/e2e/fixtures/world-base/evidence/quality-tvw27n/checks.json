@@ -1,0 +1,242 @@
+[
+  {
+    "cmd": "node --check scripts/bake-pool-contacts.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/baseline.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/check-block-plinths.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/check-ground-transition.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/check-island-audio.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/check-shore-landing.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/check-walker-input.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/measure-landscape-entry.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/block-common.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/cascade-foliage.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/cascade-mist.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/cascade-rocks.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/facade-blocks.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/grove-floor.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/island-audio.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/island-ground.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/island-ui.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/island.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/konbini-fixtures.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/look.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/main.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/shore-water.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/station-view.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/station.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/streetscape.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/trail-walk.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/transition.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/vegetation-scatter.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node scripts/check-shore-landing.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-island-audio.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-block-plinths.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-ground-transition.cjs",
+    "exit": 0,
+    "pass": 13
+  },
+  {
+    "cmd": "node scripts/check-station-trees.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node scripts/check-station-materials.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-grove-detail.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-camera-physics.cjs",
+    "exit": 0,
+    "pass": 8
+  },
+  {
+    "cmd": "node scripts/check-walker-input.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-wall-ray.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-konbini-front.cjs",
+    "exit": 0,
+    "pass": 4
+  },
+  {
+    "cmd": "node scripts/check-alley-fittings.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-cairnwick.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-baked-art.cjs",
+    "exit": 0,
+    "pass": 24
+  },
+  {
+    "cmd": "node scripts/bake-pool-contacts.cjs --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node assets/station-foliage-2026-11-27/cascade-rocks/build-gorge.cjs --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-karst.py --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-surface-marks.py --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-dressed-stone.py --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-lawn-brush.py --check",
+    "exit": 0,
+    "pass": 0
+  }
+]
