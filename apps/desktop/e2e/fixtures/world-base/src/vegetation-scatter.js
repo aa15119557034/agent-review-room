@@ -459,6 +459,28 @@ function lawnBorder({ rows, x1, z1, seed, bushes, models, ctx, addShrub, room, n
   }
 }
 
+// Placement only needs a yes/no answer. Sort a copy once, preserving the
+// original prop order and exact radius check, including across street edges.
+export function indexStreetProps(items) {
+  const props = items.filter(p => p.kind !== 'wire').sort((a, b) => a.x - b.x);
+  const maxRadius = props.reduce((r, p) => Math.max(r, p.r), 0);
+  return (x, z, d) => {
+    const reach = d + maxRadius;
+    let lo = 0, hi = props.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (props[mid].x - x < -reach) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < props.length; i++) {
+      const p = props[i];
+      if (p.x - x > reach) break;
+      if (Math.hypot(p.x - x, p.z - z) < d + p.r) return true;
+    }
+    return false;
+  };
+}
+
 export async function createVegetation({ scene, worldBase, island, station, flowerBeds = [], dryRun = false }) {
   const t0 = performance.now(), P = PARAMS, T = P.tree, rng = rngFrom(hash32(P.seed, 1));
   const ctx = await getContext({ worldBase, island, station, scene });
@@ -473,8 +495,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   const push = (kind, it) => (items[kind] ??= []).push(it);
   const tint = (k = 1, v = 0.3) => { const t = (1 - v / 2 + rng() * v) * k; return { tint: t, tr: 1 + (rng() - 0.5) * 0.1, tg: 1, tb: 1 + (rng() - 0.5) * 0.1 }; };
   const range = ([a, b]) => a + rng() * (b - a);
-  const props = worldBase.scatter?.props?.items ?? [];
-  const nearProp = (x, z, d) => props.some(p => p.kind !== 'wire' && Math.hypot(p.x - x, p.z - z) < d + p.r);
+  const nearProp = indexStreetProps(worldBase.scatter?.props?.items ?? []);
   // the two shared checks of every class
   const room = (x, z, r, margins) => ctx.obstacle(x, z, r, ['walk', 'bld', 'corr', 'prop', 'town'], margins);
   const onRoad = (x, z, r) => { const rd = ctx.roadDist(x, z, 30); return rd && rd.over < r; };

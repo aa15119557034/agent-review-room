@@ -314,16 +314,23 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
       [102.9, 29.35, 7.9, 1.35, .04], [95.6, 26.8, 2.2, .8, -.63],
       [111.6, 34.6, 6.7, 1.35, 1.41], [111.8, 49.2, 8.6, 1.62, 1.67],
       [123.4, 44.1, 5.6, 1.37, 1.44], [123.6, 53.7, 6.4, 1.45, 1.55],
+      [98.71, 20.36, 2.67, 1.17, .48], [95.78, 21.18, 2.03, .76, -.68],
+      [99.86, 23.68, 2.28, 1.04, -.37], [101.66, 17.97, 1.25, .68, .86],
     ]) {
       const c = Math.cos(angle), s = Math.sin(angle);
       const start = cells.length;
-      for (let i = 0; i < along * across * 46; i++) {
+      for (let i = 0; i < along * across * 63; i++) {
+        // Bend each strip around tufts and feather its height at the edge.
         const u = random() * 2 - 1, v = random() * 2 - 1;
-        const x = cx + u * along * c - v * across * s;
-        const z = cz + u * along * s + v * across * c;
-        const edge = 1 - u * u - v * v;
-        if (x <= x1 + .7 || random() > edge * (1.65 + .65 * shadeAt(x, z)) || !canGrow(x, z)) continue;
-        const height = (.46 + .51 * edge) * (.69 + .59 * random());
+        const lane = u * along;
+        const meander = .39 * Math.sin(cx + lane * 1.41) + .22 * Math.sin(cz - lane * 2.53);
+        const drift = (v + meander) * across;
+        const x = cx + lane * c - drift * s;
+        const z = cz + lane * s + drift * c;
+        const tuft = shadeAt(x * 5.2, z * 7.8);
+        const edge = 1 - u * u - v * v + .52 * (tuft - .35);
+        if (x <= x1 + .7 || random() > edge * (1.4 + .75 * tuft) || !canGrow(x, z)) continue;
+        const height = (.24 + .43 * edge + .33 * tuft) * (.81 + .44 * random());
         cells.push([x, z, heightAt(x, z), random(), height, .57 + .32 * random()]);
       }
       if (cells.length > start) groups++;
@@ -348,6 +355,23 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     rotation.makeRotationY(turn * 2 * Math.PI).scale(scale.set(width, rise, width));
     rotation.elements[4] += rise * (.15 + .39 * crest);
     rotation.elements[6] += rise * (.12 + .28 * crest);
+    if (x > x1) {
+      const bend = .66 * shadeAt(6.2 * x, 4.5 * z) - .33 + .43 * (turn - .5);
+      rotation.elements[4] = rise * (.09 + .17 * crest - .63 * bend);
+      rotation.elements[6] = rise * (.08 + .18 * crest + .53 * bend);
+      // A carries a soft footprint for each tuft on the east verge. Keep
+      // the four bilinear weights inside the same UVs as the plinth field.
+      const u = (x - plinthRect.x) * nx / plinthRect.z - .5;
+      const v = (z - plinthRect.y) * nz / plinthRect.w - .5;
+      const left = Math.floor(u), top = Math.floor(v);
+      if (left >= 0 && top >= 0 && left + 1 < nx && top + 1 < nz) {
+        for (let j = top; j <= top + 1; ++j) for (let i = left; i <= left + 1; ++i) {
+          const weight = (1 - Math.abs(u - i)) * (1 - Math.abs(v - j));
+          const k = (j * nx + i) * 4 + 3;
+          data[k] += Math.round((255 - data[k]) * Math.min(.82, .44 * rise * weight));
+        }
+      }
+    }
     blocks.get(key).matrices.push(...rotation.setPosition(x, y - 0.01, z).elements);
   });
   const instances = mesh.instanceMatrix;

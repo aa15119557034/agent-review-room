@@ -494,11 +494,13 @@ void main(){`, label + ' station paint');
                        min(localXZ.y - alleyZ.x, alleyZ.y - localXZ.y));
   float alleyLawn = smoothstep(-1.0, 2.5, alleyEdge);
   // Preserve grass colour in the blade exclusion around the shops.
-  float plinth = 9.0;
+  float plinth = 9.0, roots = 0.;
   if (uWbPlinthRect.z > 0.0) {
     vec2 q = (localXZ - uWbPlinthRect.xy) / uWbPlinthRect.zw;
     if (all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0)))) {
-      plinth -= textureLod(uWbStationSwardField, q, 0.0).b * (255.0 / 24.0);
+      vec2 footing = textureLod(uWbStationSwardField, q, 0.0).ba;
+      plinth -= footing.x * (255.0 / 24.0);
+      roots = footing.y;
     }
   }
   float paintCover = max(smoothstep(0.14, 0.64, splat.a), alleyLawn) * uWbGround;`, label + ' painted meadow');
@@ -561,6 +563,8 @@ ${SWARD_EXPOSURE}
     col *= mix(vec3(1.0), marks * grass, edge * (1.0 - paintCover) * soft * uWbGround);
     col *= 1.0 - (.46 * contact + vec3(.20, .15, .075) * shade) * uWbGround;
   }
+  // The planted shade stays in the same place when the blades bend.
+  col *= 1. - roots * vec3(.46, .37, .29) * uWbGround;
   // Damp gravel is visible between sedges at the head of the falls.
   // Follow wetness from the valley bake instead of drawing a uniform line.
   float inlet = uWbGround * soft * smoothstep(.78, .997, splat.b + (nzC.r - .5) * .13)

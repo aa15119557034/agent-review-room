@@ -132,7 +132,9 @@ async function main() {
       brush,
       time: { value: 0 },
       station: { root: actualRoot, bounds, groundBlend: actualBlend, ctx: { mat: { toon: () => new THREE.MeshToonMaterial() } } },
-      footings: [{ x: 11, z: -6, c: 0, s: 1, w: 6, d: 2 }],
+      // Include the east verge in the plinth UVs without moving the station bounds.
+      footings: [{ x: 11, z: -6, c: 0, s: 1, w: 6, d: 2 },
+        { x: 112, z: 37, c: 1, s: 0, w: 14, d: 20 }],
       groundMaterials: [material], paintAt: () => 0.5, shadeAt: () => 0.5,
       canGrow: () => true, random: () => 0.5, heightAt: () => 0,
     });
@@ -175,8 +177,9 @@ async function main() {
     assert.equal(actualEdge.material.uniforms.uWbStationSwardField.value, grassMap);
     const { data, width, height } = grassMap.image;
     const box = material.uniforms.uWbPlinthRect.value;
-    const foot = (x, z) => data[4 * (Math.floor((z - box.y) / box.w * height) * width
-      + Math.floor((x - box.x) / box.z * width)) + 2];
+    const plinthPixel = (x, z) => 4 * (Math.floor((z - box.y) / box.w * height) * width
+      + Math.floor((x - box.x) / box.z * width));
+    const foot = (x, z) => data[plinthPixel(x, z) + 2];
     assert.equal(foot(11, -6), 255);
     assert.ok(foot(11, -1) > foot(16, -6), 'Plinth contact follows the rotated long edge');
     assert.ok(foot(14, -6) > foot(17, -6) && foot(17, -6) > foot(20, -6));
@@ -216,6 +219,12 @@ async function main() {
       return Array.from({ length: blades.count }, (_, i) => [m[16*i+12], m[16*i+14]]);
     };
     const all = points();
+    const east = all.filter(([x]) => x > bounds.x1);
+    const contact = (x, z) => data[plinthPixel(x, z) + 3];
+    assert.ok(east.length > 0 && east.every(([x, z]) => contact(x, z) > 0),
+      'Each east tuft has root contact in the plinth alpha channel');
+    assert.equal(contact(11, -6), 0, 'The rotated plinth alone casts no tuft contact');
+    console.log('PASS east root contact uses plinth UVs and stays separate from building distance');
     assert.ok(lawn.short > 0 && all.length === lawn.patches);
     actualRoot.position.set(310, 8, 920);
     actualRoot.rotation.y = 0.47;

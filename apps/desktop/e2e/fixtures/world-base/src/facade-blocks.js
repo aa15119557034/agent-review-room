@@ -98,16 +98,16 @@ function projectCornerBay(t) {
   for (const slot of t.vslots) slot.box.translate(new THREE.Vector3(0, 0, upper - .1));
 }
 
-// Three unused cells in the last row of the local canvas. Keep the returns
+// Spare cells in the last row of the local canvas. Keep the returns
 // and rear louvred, with one intake on the wall units and two on the roof.
-const WALL_AC = 2, ROOF_AC = 3, AC_SIDE = 4;
+const WALL_AC = 2, ROOF_AC = 3, AC_SIDE = 4, AC_RIBBED = 5, AC_INSET = 6;
 function paintCondensers(ctx, cell) {
-  for (const tile of [WALL_AC, ROOF_AC, AC_SIDE]) {
+  for (const tile of [WALL_AC, ROOF_AC, AC_SIDE, AC_RIBBED, AC_INSET]) {
     ctx.save();
     ctx.translate(tile * cell, 7 * cell);
     ctx.scale(cell / 128, cell / 128);
     const strip = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
-    strip('#bdbeb7', 0, 0, 128, 128);
+    strip(tile === AC_RIBBED ? '#acb7bc' : tile === AC_INSET ? '#d2c9b5' : '#bdbeb7', 0, 0, 128, 128);
     strip('#e3dfcf', 0, 11, 128, 5);
     strip('#929799', 0, 16, 128, 2);
     strip('#858d91', 0, 110, 128, 7);
@@ -117,15 +117,28 @@ function paintCondensers(ctx, cell) {
         strip('#d6d4c7', 24, y + 5, 80, 2);
       }
     } else {
-      if (tile === WALL_AC) {
+      if (tile === AC_RIBBED) {
+        // Deep service panel on the left, with a narrow condensate outlet.
+        strip('#818b96', 37, 18, 2, 92);
+        strip('#d9d9cd', 39, 18, 2, 92);
+        strip('#5d7481', 15, 29, 17, 7);
+        strip('#878e92', 14, 71, 19, 39);
+        strip('#495864', 18, 79, 11, 31);
+        strip('#b7b2a4', 22, 85, 5, 32);
+      } else if (tile === AC_INSET) {
+        strip('#908b82', 87, 20, 28, 85);
+        strip('#b9b4a5', 89, 23, 25, 82);
+        strip('#686970', 91, 94, 20, 5);
+        for (let y = 31; y < 72; y += 8) strip('#74797a', 92, y, 18, 4);
+      } else if (tile === WALL_AC) {
         strip('#878d91', 88, 18, 2, 92);
         strip('#607687', 95, 33, 16, 6);
         for (let i = 0; i < 4; i++) strip('#858e93', 95, 78 + i * 6, 16, 3);
       }
-      for (const x of tile === WALL_AC ? [50] : [37, 91]) {
+      for (const x of tile === ROOF_AC ? [37, 91] : [tile === AC_RIBBED ? 78 : 50]) {
         ctx.save();
         ctx.translate(x, 64);
-        ctx.scale(tile === WALL_AC ? .78 : .52, 1);
+        ctx.scale(tile === ROOF_AC ? .52 : .78, 1);
         const disk = (color, r) => {
           ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
         };
@@ -137,6 +150,11 @@ function paintCondensers(ctx, cell) {
           ctx.rotate(Math.PI * 2 / 3);
           ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-29, -27, 2, -33);
           ctx.quadraticCurveTo(22, -31, 0, 0); ctx.fill();
+        }
+        if (tile === AC_RIBBED) ctx.rotate(Math.PI / 2);
+        if (tile === AC_INSET) {
+          strip('#99a1a6', -3, -35, 6, 70);
+          strip('#99a1a6', -35, -3, 70, 6);
         }
         for (let y = -28; y <= 28; y += 8) {
           const half = Math.sqrt(35 * 35 - y * y);
@@ -154,10 +172,12 @@ function paintCondensers(ctx, cell) {
 // pipe, roof level and mirroring frame remain the placement references.
 function shapeCondensers(part) {
   const pos = [], nrm = [], uv = [], idx = [];
-  const front = part.name === 'wall-ac' ? WALL_AC : ROOF_AC;
+  const wallFaces = [WALL_AC, AC_RIBBED, AC_INSET];
   const box = new THREE.Box3();
   for (let offset = 0; offset < part.pos.length; offset += 24 * 3) {
     const { min, max } = box.setFromArray(part.pos.subarray(offset, offset + 24 * 3));
+    const front = part.name === 'wall-ac'
+      ? wallFaces[((offset + part.pos.length) / 72) % wallFaces.length] : ROOF_AC;
     const w = max.x - min.x, h = max.y - min.y, r = h * .096, lip = h * .036;
     const base = pos.length / 3;
     const vertex = (x, y, z, nx, ny, nz, tile, u, v) => {
@@ -284,41 +304,80 @@ function shutterUV(uv, nrm) {
   }
 }
 
-// All sixteen printed
-// daytime cells originally had the same glass. Paint only the two panes,
-// leaving the evening lamp masks and the rest of the shared atlas intact.
-function dayGlass(ctx, cell) {
+// The two panes stop at the original mullion. Lit rooms shade the same
+// pixels in the colour and emissive maps, leaving the lamp colours intact.
+function dressWindows(ctx, cell, evening, lit, ectx) {
   const sky = ['#96b6c9', '#809cab', '#819ab8', '#98aaaf'];
-  const curtain = ['#dac9b4', '#bbc8c1', '#c0bdd0', '#e2d9ca'];
+  const cloth = ['#dac9b4', '#bbc8c1', '#c0bdd0', '#e2d9ca'];
+  const lights = [...lit.warm, ...lit.cool];
   for (let i = 0; i < 16; i++) {
-    ctx.save();
-    ctx.translate((i % 8) * cell, Math.floor(i / 8) * cell);
-    ctx.scale(cell / 128, cell / 128);
-    const glass = ctx.createLinearGradient(0, 24, 0, 105);
-    glass.addColorStop(0, sky[i % 4]); glass.addColorStop(.64, '#617486'); glass.addColorStop(1, '#475567');
-    for (const x of [20, 66]) {
-      const side = x === 20 ? -1 : 1;
-      ctx.fillStyle = glass; ctx.fillRect(x, 24, 41, 81);
-      ctx.fillStyle = 'rgba(39,46,68,.41)'; ctx.fillRect(x, 24, 41, 6);
-      ctx.globalAlpha = .82;
-      if (i % 5 === 1) {
-        ctx.fillStyle = curtain[i % 4]; ctx.fillRect(x, 25, 41, 17 + i * 2);
-      } else if (i % 5 !== 0) {
-        const w = 5 + (i * (side < 0 ? 11 : 7)) % 26, edge = side < 0 ? x : x + 41 - w;
-        ctx.fillStyle = curtain[i % 4]; ctx.fillRect(edge, 29, w, 74);
-        ctx.fillStyle = 'rgba(84,74,91,.28)'; ctx.fillRect(edge + w * .52, 29, 4, 74);
+    const col = i % 8, row = Math.floor(i / 8) + (evening ? 2 : 0);
+    const on = evening && lights.some(([x, y]) => x === col && y === row);
+    const blind = i === 2 || i === 9 || i === 13;
+    const bare = i === 0 || i === 7;
+    // At lamp gain 2.2 the display shoulder flattens pale drapery.
+    // Leave a pool of warm light between the darker cloth edges.
+    for (const c of on ? [ctx, ectx] : [ctx]) {
+      c.save();
+      c.translate(col * cell, row * cell);
+      c.scale(cell / 128, cell / 128);
+      const box = (color, x, y, w, h) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
+      const glass = !on ? c.createLinearGradient(0, 23, 0, 105) : null;
+      glass?.addColorStop(0, evening ? '#647284' : sky[i % 4]);
+      glass?.addColorStop(.63, evening ? '#414b60' : '#617486');
+      glass?.addColorStop(1, evening ? '#363d51' : '#475567');
+      const light = !evening ? c.createLinearGradient(20, 25, 34, 104) : null;
+      const horizon = .37 + (i % 4) * .08;
+      light?.addColorStop(0, 'rgba(47,60,86,.28)');
+      light?.addColorStop(horizon, 'rgba(189,225,243,.21)');
+      light?.addColorStop(horizon + .025, 'rgba(148,189,216,.06)');
+      light?.addColorStop(1, 'rgba(33,37,55,.28)');
+      for (const x of [19, 66]) {
+        const left = x === 19, w = left ? 42 : 43;
+        if (on) {
+          const shade = c.createLinearGradient(0, 25, 0, 103);
+          shade.addColorStop(0, 'rgba(19,16,33,.48)');
+          shade.addColorStop(.45, 'rgba(19,16,33,.11)');
+          shade.addColorStop(1, 'rgba(19,16,33,.39)');
+          box(shade, x, 23, w, 82);
+        } else {
+          box(glass, x, 23, w, 82);
+          // A recessed back wall, with returns on one side of the room.
+          if ((i & 2) === 0) box('rgba(40,43,66,.21)', x, 30, w, 9);
+          if (left === (i % 2 === 0)) box('rgba(34,38,59,.29)', x, 31, 8 + i % 6, 69);
+        }
+        if (blind) {
+          const drop = i === 2 ? 53 : i === 9 ? 43 : 70;
+          box(on ? 'rgba(8,12,28,.60)' : evening ? '#626677' : '#bdb7af', x, 25, w, drop - 25);
+          for (let y = 29; y < drop - 1; y += 5) box('rgba(24,27,46,.25)', x, y, w, 1);
+          box('rgba(19,24,42,.52)', x, drop, w, 2);
+        } else if (!bare && (i !== 12 || left)) {
+          const span = 7 + (i * (left ? 11 : 7)) % 24;
+          const start = left ? x : x + w - span;
+          box(on ? 'rgba(8,12,28,.60)' : evening ? '#646878' : cloth[i % 4], start, 27, span, 74);
+          for (let j = 0; j < span - 3; j += 7) {
+            const fold = left ? start + j : start + span - 4 - j;
+            box(on ? 'rgba(6,12,28,.33)' : 'rgba(31,28,50,.22)', fold, 27, 3, 74);
+            if (!evening) box('rgba(255,252,225,.36)', fold + 3, 27, 1, 74);
+          }
+          box(on ? 'rgba(9,14,25,.42)' : 'rgba(32,30,49,.22)', left ? start + span - 2 : start, 27, 2, 74);
+        }
+        // A few books on the sill, inside the glass and clear of the drapes.
+        if ((left && (i === 7 || i === 11)) || (!left && i === 2)) {
+          const a = left ? 43 : 70;
+          for (const [j, height] of [13, 16, 11].entries()) {
+            box(on ? '#342b32' : ['#535568', '#825f55', '#495f62'][j], a + 5 * j, 100 - height, 5, height);
+            if (!evening) box('#aa9d88', a + 5 * j, 103 - height, 4, 2);
+          }
+        }
+        if (!evening) box(light, x, 23, w, 82);
+        box(on ? 'rgba(9,14,25,.42)' : 'rgba(17,20,36,.39)', x, 23, w, 5);
+        box(on ? 'rgba(6,12,28,.33)' : 'rgba(17,20,36,.35)', left ? x : x + w - 3, 28, 3, 75);
+        box(on ? 'rgba(8,13,25,.54)' : 'rgba(19,20,36,.48)', x, 100, w, 5);
+        box(on ? 'rgba(0,0,0,.16)' : evening ? '#666978' : '#b8b0a8', x, 100, w, 2);
       }
-      ctx.globalAlpha = 1;
-      // The same horizon crosses both panes, including the cloth behind the glass.
-      const light = ctx.createLinearGradient(20, 25, 34, 104);
-      const h = .37 + (i % 4) * .08;
-      light.addColorStop(0, 'rgba(47,60,86,.28)');
-      light.addColorStop(h, 'rgba(189,225,243,.21)');
-      light.addColorStop(h + .025, 'rgba(148,189,216,.06)');
-      light.addColorStop(1, 'rgba(33,37,55,.28)');
-      ctx.fillStyle = light; ctx.fillRect(x, 24, 41, 81);
+      c.restore();
     }
-    ctx.restore();
   }
 }
 
@@ -379,7 +438,7 @@ function classifyAtlas(image, evening) {
     }
   }
   ectx.putImageData(out, 0, 0);
-  if (!evening) dayGlass(ctx, cell);
+  dressWindows(ctx, cell, evening, lit, ectx);
   shopMetal(ctx, cell);
   paintCondensers(ctx, cell);
   const color = new THREE.CanvasTexture(canvas), emissive = new THREE.CanvasTexture(em);
@@ -568,6 +627,9 @@ function panelCoordinates(geometry, walls) {
       const x = pos[i], y = pos[i + 1], z = pos[i + 2];
       const u = mapPos ? mapPos(x, y, z)[0] : x;
       uv[j] = Math.abs(nrm[i + 2]) > .5 ? u + origin : -8 - z;
+      // The front and back share upper sill coordinates, but only the
+      // front has shop piers. Module UVs run from 3.6 to 88.4 m.
+      if (nrm[i + 2] > .5) uv[j] += 128;
       uv[j + 1] = y;
     }
   }
@@ -590,7 +652,7 @@ function finishPanels(flat) {
         if (vFacade.x > 0. && vFacade.y > 4.) {
           // A narrow limestone cap over a cool return. The frame starts
           // 60 cm above the slab. Keep both edges inside the 4 m bay.
-          vec2 bay = vFacade / vec2(4., 3.2) - vec2(0., 1.25);
+          vec2 bay = vec2(mod(vFacade.x, 128.), vFacade.y) / vec2(4., 3.2) - vec2(0., 1.25);
           float x = abs(fract(bay.x) - .5) * 4.;
           float down = .60 - fract(bay.y) * 3.2;
           float paint = fract(dot(floor(bay), vec2(.38197, .72361)) + .18);
@@ -600,6 +662,19 @@ function finishPanels(flat) {
             * (1. - smoothstep(.12, .20 + .11 * paint, down));
           diffuseColor.rgb *= 1. + nearby * lip * (vec3(.105, .077, .041) * stone
             - vec3(.27, .25, .19) * shade);
+        } else if (vFacade.x > 128.) {
+          // A recessed pair of joints in the 80–100 cm piers, with a
+          // projecting stone base. Fade both before the edges turn subpixel.
+          float pier = abs(fract(.25 * vFacade.x + .5) - .5) * 4.;
+          float y = vFacade.y;
+          float joint = 1. - smoothstep(.008, .023 + aa, abs(pier - .26));
+          float lip = 1. - smoothstep(.012, .026 + aa, abs(pier - .22));
+          float base = 1. - smoothstep(.31 - aa, .31 + aa, y);
+          float seam = 1. - smoothstep(.014, .028 + aa, abs(y - .31));
+          float cap = smoothstep(2.69, 3.38, y) * (1. - smoothstep(3.54, 3.94, y));
+          diffuseColor.rgb *= 1. + nearby * (vec3(.11,.09,.06) * lip
+            - vec3(.28,.25,.22) * joint - vec3(.19,.17,.13) * base
+            - .24 * seam - .18 * cap);
         } else if (vFacade.x < 0.) {
           // Recessed joints between the long fibre cement panels.
           vec2 joint = abs(fract(vFacade / vec2(1.6, .8) + .5) - .5) * vec2(1.6, .8);

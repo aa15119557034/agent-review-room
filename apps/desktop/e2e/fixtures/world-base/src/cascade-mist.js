@@ -114,6 +114,15 @@ function impactFoam(island) {
   for (let i = 0; i < 110; ++i) {
     drops.push(-.72 + 1.55 * random(), 0, .008 + .017 * random() ** 2, 9 + random());
   }
+  // Small beads separate from short sections of the breaking lip. Keep
+  // the earlier seeded spray intact and reuse its ballistic trajectories.
+  for (let i = 0; i < 42; i++) {
+    const x = -4.9 + .25 * i + .08 * random(), phase = random();
+    for (let j = 0; j < 8; j++) {
+      drops.push(x + .32 * (random() - .5), -1, .009 + .018 * random(),
+        7 + (phase + .15 * random()) % 1);
+    }
+  }
   const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uWorld', 'uHeightTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
   const { uWaveA, uWaveB, uSea } = island.water.material.uniforms;
@@ -218,12 +227,20 @@ float returnWave(float x, float v, float time, float impact, out vec2 lane, out 
   float spent = impact * smoothstep(-.67, .94, .71 * bore + .27 * rush + .41 * trough);
   crown += impact * (.053 * spume - .031 - .174 * trough * trough);
   crown -= spent * (.117 + .106 * spilling + .18 * wash);
+  // A narrow tongue steepens under the jet, then runs out sideways.
+  // Share one phase across the rows so a whole section breaks together.
+  float shear = sin(3.88 * x + 2.82 * time + .49 * rush - .66 * sweep);
+  float shred = sin(8.93 * x + 5.17 * time + .67 * shear);
+  float peel = impact * smoothstep(-.43,.78,.74 * shear + .31 * shred - .26 * bore);
+  crown -= peel * (.061 + .22 * crown + .091 * wash);
+  notch += (1. - notch) * peel * .71;
   lane.x = x + carry * (.416 + .07 * sweep + .022 * rush) + .046 * head;
   lane.y = -.88 - .14 * eddy - (1.24 + .12 * sweep) * run;
   lane.y -= carry * (drive + .47 * wash) + .15 * wash * toe;
   lane.y -= spent * (.098 * carry + .14 * release);
   lane.y -= carry * impact * (.094 + .061 * spilling - .016 * notch + .015 * tongue);
-  float shoulder = rise * (1. + .24 * (1. - rise));
+  lane.y -= peel * (.16 * v + .085 * release);
+  float shoulder = rise * (1. + (.24 + .28 * peel) * (1. - rise));
   h = -.21 + edge * (shoulder * (crown + wash - .066 * notch)
                    + .129 * sin(3.14159 * v) + .038 * head * (1. - spilling));
   // At low water the outside end of the return runs across exposed
@@ -370,6 +387,18 @@ void main(){
         // the bubbles that emerge from the cross-current below.
         float rip = sin(12.1 * x + 4.86 * uTime + 1.23 * ripple);
         lift += washBack * (.012 * rip + .014 * spume) * tip;
+        // The inner sheet shears sideways as each pressure pulse runs
+        // out. Spend the lift on a longer skirt, not a second upright arch.
+        if (washBack > 0.) {
+          float crossFlow = sin(4.16 * x + 3.34 * uTime + .57 * eddy + .46 * swell);
+          float draw = smoothstep(-.20, .94, .65 * crossFlow + .53 * runBack
+                                + .17 * ripple - .14 * surge);
+          float peel = washBack * draw * (1. - smoothstep(5.1, 6.55, abs(x)));
+          lift -= peel * (.078 + .215 * lift + .031 * tip);
+          lift += washBack * (.027 * ripple - .024 * crossFlow) * (1. - draw) * tip;
+          throwD += peel * (.065 * v + .069 * skirt);
+          vNotch += (1. - vNotch) * peel * .84;
+        }
         float contact = curtainLanding(lane.x);
         lane.y = contact + side * throwD;
         // Carry the high shoulder past the start of each turn. The lower
@@ -465,7 +494,13 @@ void main(){
         h = returnWave(x, v, uTime, vImpact, lane, crest, vNotch);
       }
       if ((aJet.w > 2. && aJet.w < 2.5) || (aJet.w > 4. && aJet.w < 4.375)) {
-        vClearance = h - poolLevel(lane, uTime);
+        // Only the outer skirt can run clear of a receding pool.
+        // Ease its last rows below the same swell used for foam contact.
+        float level = poolLevel(lane, uTime);
+        if (aJet.w < 2.5) {
+          h -= smoothstep(.72, 1., v) * max(0., -.16 - level);
+        }
+        vClearance = h - level;
       }
       vSheet = vec2(x / 10., v + .43 - crest);
     } else if (aJet.w > 1.0) {
@@ -511,7 +546,10 @@ void main(){
       bool bank = aJet.w >= 6.;
       float flight = (bank ? .48 : .71) + .14 * sin(4.7 * aJet.x);
       float burst = fract(.88 * uTime + seed);
-      float age = min(1., burst / (.88 * flight));
+      // Small beads keep falling past mean water on the same arc.
+      // Even the longest tail ends before the next burst.
+      bool bead = aJet.w >= 7.;
+      float age = min(bead ? 1.44 : 1., burst / (.88 * flight));
       float t = age * flight;
       float side = aJet.y;
       motion = vec2(1.08 * sin(phase + aJet.x * 6.1) - .17 * side, side * (1.39 + .37 * cos(phase)));
@@ -521,6 +559,12 @@ void main(){
         start = returnWave(aJet.x, .39, uTime - t, vImpact, lane, crest, notch);
         motion.x += .54;
         r *= .75 + .54 * notch;
+        if (bead) {
+          // Release spray where a coherent tongue begins to break.
+          r *= vImpact * smoothstep(.23, .56, start) * (.68 + .55 * notch);
+          motion.x += .84 * sin(aJet.x * 9.1 - phase);
+          motion.y -= .24;
+        }
       } else {
         lane.y = curtainLanding(aJet.x) + side * .43;
         start = side > 0. ? 1.17 : .62;
@@ -528,7 +572,9 @@ void main(){
       lane += motion * t;
       h = start * (1. - age) + 4.9 * t * (flight - t);
       vy = 4.9 * (flight - 2. * t) - start / flight;
-      r *= smoothstep(0., .16, age) * (1. - smoothstep(.64, 1., age));
+      float fade = bead ? smoothstep(-.37, -.02, h) * (1. - smoothstep(1.26, 1.44, age))
+                        : 1. - smoothstep(.64, 1., age);
+      r *= smoothstep(0., .16, age) * fade;
     } else {
       float speed = 4.7 + seed * 6.0;
       float age = fract(uTime * (4.9 / speed) + seed * 19.0);
@@ -607,6 +653,11 @@ void main(){
     // crest to keep the last patches of air compact as they hit the pool.
     float drop = returning ? max(t - .095, 0.) : 0.;
     roll += vec2(28., 244.) * drop * drop;
+    // Stretch bubbles downstream only in the spent part of the curl.
+    if (inward) {
+      float trail = max(0., t) * vNotch;
+      roll += vec2(42., -96.) * trail;
+    }
     vec3 foam = ntex(roll).rgb;
     vec2 curl = ntex(roll * vec2(2.16,1.74) + 31. * foam.gb).ga;
     vec2 spray = ntex(roll * vec2(5.1,3.4) + 26. * curl).rb;
@@ -660,6 +711,30 @@ void main(){
     cover *= 1. - thin * wet * (.32 * pocket + .14 * gap);
     white *= 1. - thin * (.31 * throat + .43 * pocket);
     white = mix(white, .39 + .51 * seal, drain * .21 * top);
+    if (returning) {
+      // Let the open side of each fold show the turquoise water underneath.
+      // Foam continues past the shoulder as short, torn trails.
+      float ridge = smoothstep(-.23, -.035, sweep) * (1. - smoothstep(.03, .255, sweep));
+      float cut = vNotch * smoothstep(.21,.75,foam.g + .19 * (curl.g - .5));
+      float veins = max(lace * bubbles, edge * seal);
+      float frothLine = ridge * smoothstep(.26,.76,face + .21 * (fizz - .5));
+      cover *= 1. - vRoll * (.56 * cut + .22 * ridge) * (1. - veins);
+      white = mix(white, .27 + .56 * veins + .16 * bubbles, cut * vRoll);
+      foamCap = vRoll * frothLine * (1. - cut);
+    }
+    // Wind tears the very top of a breaking roll into islands of foam.
+    // Use the same moving cells as the film so gaps stay attached.
+    float burst = vRoll * vImpact * top * smoothstep(.21, .66, spray.g + .21 * (curl.r - .5));
+    cover *= 1. - .58 * burst * (1. - rib);
+    white = mix(white, .75 + .24 * bubbles, burst * seal);
+    if (inward) {
+      // The rims of adjoining bubbles persist in streaks while the
+      // water between them clears. Keep the pool contact continuous.
+      float tail = vNotch * smoothstep(-.11,.13,t) * (1. - smoothstep(.32,.54,t));
+      float net = lace * smoothstep(.23,.68,foam.r + .22 * (spray.g - .5));
+      cover = mix(cover, wet * (.68 * max(film,body) + .32 * net), .66 * tail);
+      white = mix(white, .20 + .25 * bubbles + .43 * net, .66 * tail);
+    }
   } else if (vSeed < 0.0) {
     // The leading bulb follows the projected velocity. A smaller bead
     // trails the neck as it tears apart. Vary the break along each arc.
@@ -857,6 +932,12 @@ void main(){
   }
   if (coverage <= 0.) discard;
   vec3 silk = mix(vec3(0.073, 0.323, 0.427), vec3(0.81, 0.90, 0.94), white);
+  if (returning || inward) {
+    float body = smoothstep(.02, .45, vClearance);
+    float porous = smoothstep(.23, .84, white + .20 * foamCap);
+    vec3 well = mix(vec3(.068,.339,.356), vec3(.168,.485,.541), body);
+    silk = mix(silk, mix(well, vec3(.83,.94,.96), porous), .64 * vRoll);
+  }
   vec3 light = (uSunColor * 0.15 + uAmbSky * 0.66) * ${island.timeOfDay === 'afternoon' ? '0.68' : island.timeOfDay === 'night' ? '4.4' : '0.93'};
   gl_FragColor = vec4(applyAtmosphere(silk * light, vWorld), coverage);
 }`,

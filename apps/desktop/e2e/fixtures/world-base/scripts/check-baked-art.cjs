@@ -153,6 +153,23 @@ async function checkDecals(T) {
   }
 }
 
+async function checkStreetPropClearance() {
+  const { indexStreetProps } = await import(url('src/vegetation-scatter.js'));
+  const items = Object.freeze([
+    { kind: 'wire', x: 0, z: 0, r: 20 },
+    { kind: 'postbox', x: 5, z: 0, r: .25 },
+    { kind: 'poleA', x: -3, z: 8, r: .25 },
+    { kind: 'guardrail', x: -3, z: 0, r: .5 },
+  ]);
+  const near = indexStreetProps(items);
+  assert.equal(near(0, 0, .5), false, 'wires do not block planting');
+  assert.equal(near(-4, 0, .5), false, 'touching the combined radius is allowed');
+  assert.equal(near(-3.99, 0, .5), true, 'include the prop radius and all equal-x entries');
+  assert.equal(near(5.74, 0, .5), true, 'include props left of the query');
+  assert.equal(near(5.6, .6, .5), false, 'use circular clearance, not just the x range');
+  console.log('PASS street prop clearance');
+}
+
 async function checkRiverMask(T) {
   const { riverMask } = await import(url('src/vegetation-scatter.js'));
   const terrain = { cell: 1.5, heightAt: (x, z) => 10 + .2 * x + .1 * z };
@@ -285,6 +302,7 @@ async function main() {
     const T = await import(three);
     await checkModels(T);
     await checkCascade(T);
+    await checkStreetPropClearance();
     await checkRiverMask(T);
     await checkHarbourLod(T);
     await checkDecals(T);
