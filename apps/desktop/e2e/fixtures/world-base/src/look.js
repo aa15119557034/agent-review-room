@@ -930,7 +930,10 @@ ${shingleSlope}
     // As the thick foam spreads, shorter pockets open along the flow.
     // Sample the same distance field in the drifting frame so their walls
     // stay attached to the larger cells. Keep a thread across the outer lip.
-    float openFilm = washMask * (1. - nearPool) * (1. - smoothstep(.033, .084, wbWaterFootprint));
+    // The pocket mip already filters the narrow axis. Retain its broad openings
+    // at grazing angles until the whole patch falls out of range.
+    float fadeFilm = smoothstep(.033, .084, wbWaterFootprint);
+    float openFilm = washMask * (1. - nearPool) * (1. - fadeFilm * fadeFilm);
     if (openFilm > 0.) {
       vec2 trail = (wash - vec2(.09, 1.24) * uTime + .12 * (cellNoise - .5)) * vec2(.097, .146);
       vec2 drawn = vec2(3.17 * trail.x + .76 * trail.y, 2.04 * trail.y - .43 * trail.x);
@@ -997,13 +1000,18 @@ ${shingleSlope}
       `foamCol *= mix(1.0, ${afternoon ? '0.72' : night ? '3.8' : '1.0'}, cascade);
   if (bankRange > 0.0 && min(surfaceDepth, tintDepth) < .23) {
     vec2 drift = ntex(P.xz * vec2(104., 139.) + uTime * vec2(-3., 4.)).gb;
-    float shift = (drift.y - .5) * .029;
-    float shore = smoothstep(.001, .062, surfaceDepth + shift);
-    float seam = 1.0 - smoothstep(.012, .051, abs(tintDepth + shift - .047));
-    float roll = seam * smoothstep(.34, .59, drift.x + .21 * (drift.y - .5));
+    // The line of bubbles advances unevenly. Exposed stones split the
+    // moving film while a few beads hang back in the channels between them.
+    float stone = shingle(P.xz, wbWaterDx, wbWaterDy);
+    vec2 runnel = bankNoise(P.xz, wbWaterDx, wbWaterDy, 13.).rb;
+    float ridge = .037 * (stone - .48) + .085 * (runnel.x - .5);
+    float filmDepth = max(0., surfaceDepth - ridge);
+    float shore = smoothstep(.003, .088, filmDepth);
+    float spread = filmDepth + .047 * (drift.y - .5) + .016 * (runnel.y - .5);
+    float seam = 1. - smoothstep(.007, .064, abs(spread - .048));
+    float roll = seam * smoothstep(.33,.68, drift.x + .38 * (runnel.y - .5));
     float sheet = smoothstep(.025, .20, surfaceDepth);
     foam = mix(foam, max(.74 * roll, foam * (.41 + .59 * sheet)), bankRange);
-    float stone = shingle(P.xz, wbWaterDx, wbWaterDy);
     float dry = (1.0 - shore) * bankRange;
     foam *= 1.0 - dry * (.4 + .49 * smoothstep(.26, .72, stone));
     float pebble = mix(.48, stone, .69);
@@ -1011,8 +1019,8 @@ ${shingleSlope}
     vec3 edgeCol = mix(col, foamCol * bank * (.63 + .82 * pebble), dry * .92);
     // The last centimetres of clear water expose the same pebbles as the
     // dry bank. Keep the reflection at grazing angles and fade into refraction.
-    float joinBank = (1. - smoothstep(4., 7., length(P.xz + vec2(213.5, 489.)))) * bankRange;
-    joinBank *= 1. - smoothstep(.003, .104, surfaceDepth);
+    float joinBank = (1. - smoothstep(6., 9., length(P.xz + vec2(213.5, 489.)))) * bankRange;
+    joinBank *= 1. - smoothstep(.011, .151, filmDepth);
     if (joinBank > 0.) {
       vec4 a = bankNoise(P.xz, wbWaterDx, wbWaterDy, 1.7);
       vec4 c = bankNoise(P.xz, wbWaterDx, wbWaterDy, 34.);
@@ -1028,7 +1036,9 @@ ${shingleSlope}
       vec3 amb = mix(uAmbGround, uAmbSky, bedNormal.y * .5 + .5) * light.g * .84;
       ${afternoon || night ? '' : 'amb += paint * vec3(.065, .077, .10);'}
       vec3 litBed = gravel * ${bankLight[1]};
-      edgeCol = mix(edgeCol, mix(litBed, col, F * .85), joinBank);
+      float glancing = F * mix(.13, .87, shore);
+      edgeCol = mix(edgeCol, mix(litBed, col, glancing), joinBank);
+      foam *= 1. - joinBank * (1. - smoothstep(.002,.028, filmDepth));
     }
     col = edgeCol;
   }
