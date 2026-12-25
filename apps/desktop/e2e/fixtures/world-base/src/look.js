@@ -531,8 +531,11 @@ export function createLook(renderer, camera) {
   float curl = 2.04 + .54 * sin(3.77 * aBank + .55 * sin(uTime * 2.4 + aBank))
               + .24 * cos(7.82 * aBank - 2.36 * uTime) + .18 * sin(uTime * 4.2 + 2.1 * aBank);
   float lipY = position.y - curl;
-  float roller = smoothstep(.92, 1.72, position.y) * (1. - smoothstep(-.2, 1.06, lipY));
-  vWorld.xz += uFlowDir * roller * (.39 + .11 * vBend) * (1. - max(aFilament.y, 0.));
+  // A fixed onset across the entire width makes a horizontal hinge in the
+  // sheet. Scale the rounded profile by the local height of each shoulder.
+  float shoulder = lipY / curl;
+  float roller = max(0., 1. - shoulder * shoulder);
+  vWorld.xz += uFlowDir * roller * roller * (.205 + .095 * vBend) * (1. - max(aFilament.y, 0.));
   vLipY = lipY;
   float d = distance(position, cameraPosition);`, 'fall shoulder');
       // Shorter packets pass across several channels at the speed of the
@@ -544,7 +547,15 @@ export function createLook(renderer, camera) {
   // within them individual streaks move with the accelerating water.
   vec2 facetUV = vec2(31. * vBank, 17. * vWorld.y);
   vec2 pieces = ntex(facetUV + 4.8 * front + vec2(6., 1.5) * vBend).gr;
-  vec2 pen = ntex(vec2(74. * vBank + 3.4 * vBend + 1.8 * front.r, 116. * travel + 3.7 * front.g)).br;`, 'fall packets');
+  vec2 pen = ntex(vec2(74. * vBank + 3.4 * vBend + 1.8 * front.r, 116. * travel + 3.7 * front.g)).br;
+  // The streamline coordinate crosses the joints between channel meshes.
+  // Travel is the parcel's time of flight, so thin striations lengthen as
+  // the sheet accelerates. Sample before the frayed edge discards pixels.
+  vec2 track = vec2(386. * vBank + 9. * vBend + 13. * front.g, 593. * travel);
+  vec3 filament = ntex(track + vec2(8. * pen.g, 12. * front.x)).rgb;
+  float streakWidth = fwidth(track.x);
+  vec3 faceN = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  float glance = 1. - abs(dot(faceN, normalize(cameraPosition - vWorld)));`, 'fall packets');
       // Thin only the exposed edge of a detached stream. Both faces of
       // the rounded jet share q, so the neck does not unzip its seam.
       const frill = 'edge += roll * (0.14 + 0.81 * (fray - 0.49));';
@@ -611,7 +622,7 @@ export function createLook(renderer, camera) {
   white = max(white, .65 * jet * smoothstep(.56,.63,pockets) * (.42 + .58 * margin));
   // The solid waves on the pool cast cool light onto the folded face.
   float waveY = vLipY + .48 * (front.g - .5) + .35 * (pockets - .5);
-  float cover = smoothstep(.86, 1.48, vWorld.y) * (1. - smoothstep(.16, .86, waveY));
+  float cover = smoothstep(-1.95, -.38, waveY) * (1. - smoothstep(.06, 1.16, waveY));
   cover *= (1. - .88 * opening) * (.45 + .12 * detail);
   float crestRim = 1. - smoothstep(.06, .46, abs(waveY + .12));
   float air = smoothstep(.37, .54, .41 * front.x + .38 * pockets + .21 * wash.g);
@@ -624,6 +635,20 @@ export function createLook(renderer, camera) {
   float bubblesAtToe = smoothstep(.36, .69, tendril + .08 * vBend);
   veil = mix(veil, vec3(.095,.37,.49), footAir * (.21 + .41 * bubblesAtToe));
   white = max(white, footAir * (.1 + .61 * bubblesAtToe) * (.24 + .76 * smoothstep(.25,.71,front.x)));
+  // Surface light glances off the flanks. Thin clear furrows darken
+  // under the threads of entrained air. Leave the high, distant flow alone.
+  float nearJet = detail * (1. - smoothstep(1.7, 6., streakWidth))
+                * smoothstep(.08, .96, vWorld.y) * (1. - smoothstep(21., 38., vWorld.y));
+  float cord = dot(filament, vec3(.55,.32,.13)) + .13 * (front.x - .5);
+  float channel = (1. - smoothstep(.305,.481,cord)) * (.76 + .24 * vBend);
+  float threadSun = smoothstep(.53, .694, cord);
+  float grazing = smoothstep(.23,.94,glance) * (.4 + .6 * filament.g);
+  float glimmer = threadSun * (.56 + .44 * smoothstep(.33,.67,pen.r));
+  vec3 downwash = mix(veil, vec3(.022,.141,.244), channel * .63);
+  downwash = mix(downwash, vec3(.156,.488,.615), .58 * grazing + .32 * glimmer);
+  veil = mix(veil, downwash, nearJet);
+  white = mix(white, max(white * (1. - .58 * channel),
+       .65 * glimmer + .17 * grazing * smoothstep(.4,.6,cord)), nearJet);
   ` + toe, 'fall cross light');
       fall.needsUpdate = true;
     }
