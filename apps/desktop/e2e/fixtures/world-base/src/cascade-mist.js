@@ -1,6 +1,24 @@
 import * as THREE from 'three';
-import { ATMOSPHERE, NOISE, NOISE_TEX } from '../upstream/petalwake/src/shaders/common.js';
+import { ATMOSPHERE, NOISE, NOISE_TEX, TERRAIN_LOOKUP } from '../upstream/petalwake/src/shaders/common.js';
 import { SKY_UNIFORMS } from '../upstream/petalwake/src/world/sky.js';
+
+export const BEACH_GROUND = /* glsl */`// Match the actual two triangles underfoot. The filtered heightfield
+// alone displaces the contact line on the diagonal of the sloping beach.
+float beachGround(vec2 xz, out vec2 slope) {
+  float cell = uWorld.x * uWorld.z;
+  vec2 grid = xz / cell - .5, ij = floor(grid), uv = fract(grid);
+  vec2 base = (ij + .5) * cell;
+  float a = terrainH(base), b = terrainH(base + vec2(cell, 0.0));
+  float c = terrainH(base + vec2(0.0, cell)), d = terrainH(base + cell);
+  if (mod(ij.x + ij.y, 2.0) > .5) {
+    slope = (uv.x + uv.y <= 1.0 ? vec2(b-a, c-a) : vec2(d-c, d-b)) / cell;
+    return uv.x + uv.y <= 1.0
+      ? a + (b - a) * uv.x + (c - a) * uv.y : d + (c - d) * (1.0 - uv.x) + (b - d) * (1.0 - uv.y);
+  }
+  slope = (uv.x < uv.y ? vec2(d-c, c-a) : vec2(b-a, d-b)) / cell;
+  return uv.x < uv.y ? a + (c - a) * uv.y + (d - c) * uv.x : a + (b - a) * uv.x + (d - b) * uv.y;
+}
+`;
 
 export const CURTAIN_LANDING = /* glsl */`// Continuous channels use this same lateral scale and downstream bow
 // at the foot of the curtain in River. The outer strands land separately.
@@ -93,7 +111,13 @@ function impactFoam(island) {
       }
     }
   }
-  const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex'].map(name => [name, island.U[name]]));
+  // The rock shelters the outside of the left jet. Only its submerged
+  // flank throws spray back across the little pocket below the bank.
+  for (const q of [-.61, -.17, .27, .71]) fans.push(q, 0, .22, 8.5);
+  for (let i = 0; i < 110; ++i) {
+    drops.push(-.72 + 1.55 * random(), 0, .008 + .017 * random() ** 2, 9 + random());
+  }
+  const uniforms = Object.fromEntries([...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uWorld', 'uHeightTex'].map(name => [name, island.U[name]]));
   uniforms.uFlow = { value: dir };
   const { uWaveA, uWaveB, uSea } = island.water.material.uniforms;
   Object.assign(uniforms, { uWaveA, uWaveB, uSea });
@@ -118,6 +142,37 @@ varying float vRoll;
 varying float vImpact;
 varying float vNotch;
 ${CURTAIN_LANDING}
+${TERRAIN_LOOKUP}
+${BEACH_GROUND}
+float jetDepth(vec2 lane, float level) {
+  vec2 at = modelMatrix[3].xz + vec2(-uFlow.y, uFlow.x) * lane.x + uFlow * lane.y;
+  vec2 slope;
+  return smoothstep(.012, .091, level - beachGround(at, slope));
+}
+float poolLevel(vec2 lane, float time) {
+  vec2 at = modelMatrix[3].xz + vec2(-uFlow.y, uFlow.x) * lane.x + uFlow * lane.y;
+  float level = 0.;
+  for (int i = 0; i < waveCount; ++i) {
+    vec4 a = uWaveA[i], b = uWaveB[i];
+    level += a.w * sin(a.z * dot(a.xy, at) - b.x * time + b.z);
+  }
+  return level * .30 * uSea;
+}
+// Follow the back of the outer jet at the waterline (River, first
+// lobe, columns 4–11). Its fastest ripples dissipate in the outflow.
+vec2 jetFoot(float q, float time, float spread) {
+  float flight = 4.806 - time;
+  float phase = 5.6 * flight, u = .07143 + .5 * q;
+  float p = 17.6 * flight + 5.48;
+  float bend = .21 * sin(p) + .104 * sin(2.27 * p + .7 * 5.48);
+  float neck = .28 * sin(1.43 * p + 1.4) + .16 * cos(2.6 * p);
+  bend *= 1. - .84 * spread;
+  neck *= 1. - .88 * spread;
+  vec2 toe = vec2(-8.86 + q * (.58 - .085 * q), -.455 + q * (.20 - .24 * q));
+  toe += .34 * vec2(cos(1.36 * phase + u), sin(phase + 2.4 * u));
+  toe += vec2(.506 * q * neck + .10 * (1. - spread) * sin(1.7 * p), bend + .467 * q * (.75 + 1.6 * neck));
+  return toe;
+}
 // The crest and each airborne drop use the same surface. For a drop,
 // evaluate the release point once in flight time, before gravity acts.
 float returnWave(float x, float v, float time, float impact, out vec2 lane, out float crest, out float notch) {
@@ -170,13 +225,7 @@ float returnWave(float x, float v, float time, float impact, out vec2 lane, out 
   // At low water the outside end of the return runs across exposed
   // shingle. Let the wave and the droplets born on it follow the swell.
   if (x < -5.1) {
-    vec2 at = modelMatrix[3].xz + vec2(-uFlow.y, uFlow.x) * lane.x + uFlow * lane.y;
-    float level = 0.;
-    for (int i = 0; i < waveCount; ++i) {
-      vec4 a = uWaveA[i], b = uWaveB[i];
-      level += a.w * sin(a.z * dot(a.xy, at) - b.x * time + b.z);
-    }
-    level *= .30 * uSea;
+    float level = poolLevel(lane, time);
     // Ease the full cross section into the water over the last 2.5 m.
     // Sampling the steep bed for every row would fold the lip vertically.
     h = mix(h, level - .10, smoothstep(5.1, 7.6, -x));
@@ -199,7 +248,24 @@ void main(){
   vSeed = aJet.w;
   vNotch = 0.;
   vSheet = vec2(u, v);
-  if (aJet.w > 7.) {
+  if (aJet.w > 8. && r > .2) {
+    float q = lane.x + r * u;
+    lane = jetFoot(q, uTime - .058 * v, v);
+    float eddy = sin(7.6 * q + 5.8 * uTime);
+    float rush = sin(13. * q - 7.2 * uTime + .8 * eddy);
+    float skirt = smoothstep(-.83, -.36, q) * (1. - smoothstep(.56, .93, q));
+    float front = .38 + .08 * eddy;
+    float t = (v - front) / (v < front ? front : 1. - front);
+    float lobe = 1. - t * t;
+    float kick = .5 + .5 * sin(21. * q + 5.8 * v - 7.24 * uTime + .86 * eddy);
+    float crest = .188 + .029 * eddy + .026 * rush + .043 * kick;
+    // A thin, ragged apron peels from the sheet in front of the rebound.
+    lane += vec2(.72, -.69) * (v * (.58 + .115 * rush) - .082 + .04 * lobe) * (.69 + .31 * skirt);
+    float level = poolLevel(lane, uTime);
+    h = level - .058 + jetDepth(lane, level) * skirt * lobe * crest;
+    vSheet = vec2(q, v);
+    vNotch = front;
+  } else if (aJet.w > 7. && r > .2) {
     // Sample the return at its crest. Keep the centre below the lip so
     // the foam stays attached as it tumbles into the trough.
     float x = aJet.x + u;
@@ -421,7 +487,19 @@ void main(){
   } else {
     vec2 motion;
     float vy;
-    if (aJet.w > 5.) {
+    if (aJet.w > 9.) {
+      float flight = .32 + .25 * fract(seed * 37.);
+      float age = fract(uTime / flight + seed);
+      float t = age * flight;
+      lane = jetFoot(aJet.x, uTime - t, 0.) + vec2(.092,-.095);
+      float start = poolLevel(lane, uTime - t);
+      r *= jetDepth(lane, start);
+      motion = vec2(.70 + .82 * sin(phase), -.35 + .34 * cos(2. * phase));
+      lane += motion * t;
+      h = start + 4.9 * t * (flight - t);
+      vy = 4.9 * (flight - 2. * t);
+      r *= smoothstep(.16, .42, age) * (1. - smoothstep(.58, .96, age));
+    } else if (aJet.w > 5.) {
       bool bank = aJet.w >= 6.;
       float flight = (bank ? .48 : .71) + .14 * sin(4.7 * aJet.x);
       float burst = fract(.88 * uTime + seed);
@@ -484,7 +562,18 @@ ${NOISE_TEX}
 ${ATMOSPHERE}
 void main(){
   float cover, white, foamCap = 0.;
-  if (vSeed > 7.) {
+  if (vSeed > 8.) {
+    vec2 uv = vec2(99. * vSheet.x + 11. * uTime, 85. * vSheet.y - 77. * uTime);
+    vec3 cell = ntex(uv).gbr;
+    vec2 spray = ntex(uv * 3.9 + 14. * cell.rg).ga;
+    float face = dot(cell, vec3(.54,.26,.20)) + .34 * (spray.g - .5);
+    float rim = 1. - smoothstep(.07,.35,abs(vSheet.y - vNotch + .29 * (cell.g - .5)));
+    float thread = 1. - smoothstep(.03,.19,abs(spray.x - cell.g));
+    float edge = smoothstep(.44,.94,abs(vSheet.x)) + smoothstep(.55,.91,vSheet.y);
+    float foam = face + .053 * rim + .106 * thread - .10 * edge;
+    cover = smoothstep(.406,.59,foam);
+    white = .16 + .58 * smoothstep(.37,.71,foam) + .20 * rim;
+  } else if (vSeed > 7.) {
     // Tinted depths on the underside and flecks of air crossing the top.
     vec2 jet = vec2(127. * vSheet.x + 63. * uTime, dot(vWorld.xz,uFlow) * 96. + vWorld.y * 93.);
     vec2 swirl = ntex(jet).rg;

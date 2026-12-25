@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { patchGladeBlades } from './island-ground.js';
-import { CURTAIN_LANDING } from './cascade-mist.js';
+import { BEACH_GROUND, CURTAIN_LANDING } from './cascade-mist.js';
 import { shingleDisplacement, shingleSlope } from './shore-water.js';
 import { Pipeline } from '../upstream/petalwake/src/core/pipeline.js';
 import { distanceToRoom } from './shadow-tint.js';
@@ -567,6 +567,12 @@ float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
   vec2 track = vec2(386. * vBank + 9. * vBend + 13. * front.g, 593. * travel);
   vec3 filament = ntex(track + vec2(8. * pen.g, 12. * front.x)).rgb;
   float streakWidth = fwidth(track.x);
+  // Fine rivulets stretch along a parcel's path. Keep the transverse
+  // oscillation slow enough for a narrow thread to stay in view.
+  vec2 spin = vec2(1140. * vBank + 39. * pen.g + 26. * front.r, 628. * travel + 19. * pen.r);
+  vec3 stream = ntex(spin).gbr;
+  vec2 beads = ntex(spin * vec2(.58, 4.35) + 19. * stream.rg).ga;
+  float blur = smoothstep(6., 21., fwidth(spin.x));
   vec3 faceN = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   float glance = 1. - abs(dot(faceN, normalize(cameraPosition - vWorld)));`, 'fall packets');
       // Thin only the exposed edge of a detached stream. Both faces of
@@ -662,6 +668,18 @@ float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
   veil = mix(veil, downwash, nearJet);
   white = mix(white, max(white * (1. - .58 * channel),
        .65 * glimmer + .17 * grazing * smoothstep(.4,.6,cord)), nearJet);
+  // Clear channels transmit the cool shadow below a bright strand.
+  // Diffuse the contrast at the foot, where the sheet breaks into air.
+  float stroke = (1. - blur) * (1. - smoothstep(7., 17., distance(cameraPosition, vWorld)));
+  float stria = dot(stream, vec3(.56,.27,.17)) + .14 * (pen.g - .5) + .23 * (beads.g - .5);
+  float trough = smoothstep(.48,.68,1. - stria);
+  float gleam = smoothstep(.57,.724,stria) * (.41 + .59 * air);
+  float ribs = smoothstep(.49,.685, .6 * beads.x + .4 * beads.y) * smoothstep(.43,.68,stria);
+  float spray = smoothstep(.43,.64, .41 * beads.y + .38 * front.g + .21 * filament.g);
+  float churn = (1. - smoothstep(.33, 1.62, vWorld.y + .74 * (front.x - .5))) * spray;
+  veil = mix(veil, vec3(.016,.14,.24), .46 * trough * stroke);
+  float whiteThreads = max(white * (1. - .35 * trough), .57 * gleam + .23 * ribs);
+  white = mix(white, mix(whiteThreads, .36 + .33 * beads.x, .68 * churn), stroke);
   ` + toe, 'fall cross light');
       fall.needsUpdate = true;
     }
@@ -693,22 +711,7 @@ uniform vec2 uCascadeFlowDir;
 uniform vec4 uCascadeToe[${toes.length}];
 uniform vec3 uCascadeToeDir[${toes.length}];
 uniform float uCascadeLod;
-// Match the actual two triangles underfoot. The filtered heightfield
-// alone displaces the contact line on the diagonal of the sloping beach.
-float beachGround(vec2 xz, out vec2 slope) {
-  float cell = uWorld.x * uWorld.z;
-  vec2 grid = xz / cell - .5, ij = floor(grid), uv = fract(grid);
-  vec2 base = (ij + .5) * cell;
-  float a = terrainH(base), b = terrainH(base + vec2(cell, 0.0));
-  float c = terrainH(base + vec2(0.0, cell)), d = terrainH(base + cell);
-  if (mod(ij.x + ij.y, 2.0) > .5) {
-    slope = (uv.x + uv.y <= 1.0 ? vec2(b-a, c-a) : vec2(d-c, d-b)) / cell;
-    return uv.x + uv.y <= 1.0
-      ? a + (b - a) * uv.x + (c - a) * uv.y : d + (c - d) * (1.0 - uv.x) + (b - d) * (1.0 - uv.y);
-  }
-  slope = (uv.x < uv.y ? vec2(d-c, c-a) : vec2(b-a, d-b)) / cell;
-  return uv.x < uv.y ? a + (c - a) * uv.y + (d - c) * uv.x : a + (b - a) * uv.x + (d - b) * uv.y;
-}
+${BEACH_GROUND}
 float cascadeBed(vec2 p, float bed){
   for (int i = 0; i < ${toes.length}; ++i){
     vec4 shelf = uCascadeToe[i];
@@ -924,6 +927,19 @@ ${shingleSlope}
     float thin = .021 + .21 * core + .071 * smoothstep(.38, .65, plume);
     float lace = 1. - smoothstep(thin, thin + .083, gap);
     lace *= smoothstep(.28, .53, cellNoise.x + .19 * core);
+    // As the thick foam spreads, shorter pockets open along the flow.
+    // Sample the same distance field in the drifting frame so their walls
+    // stay attached to the larger cells. Keep a thread across the outer lip.
+    float openFilm = washMask * (1. - nearPool) * (1. - smoothstep(.033, .084, wbWaterFootprint));
+    if (openFilm > 0.) {
+      vec2 trail = (wash - vec2(.09, 1.24) * uTime + .12 * (cellNoise - .5)) * vec2(.097, .146);
+      vec2 drawn = vec2(3.17 * trail.x + .76 * trail.y, 2.04 * trail.y - .43 * trail.x);
+      float pocket = textureLod(uMatN, vec3(drawn, 4.), lod + 2.18).a;
+      float lip = smoothstep(.0, thin + .038, gap);
+      float hole = smoothstep(.08 + .29 * lip, .87 + .29 * lip, pocket);
+      float rib = (1. - smoothstep(.016, .149, pocket)) * (1. - smoothstep(thin, thin + .24, gap));
+      lace = mix(lace, max(lace * (1. - .89 * hole), .85 * rib), openFilm);
+    }
     lace = max(lace, wisps * smoothstep(.42, .62, plume));
     float crest = smoothstep(0.90, 0.99, surge) * smoothstep(0.39, 0.64, bubbles);
     // Once the mesh curls cover only a few pixels, carry their white
