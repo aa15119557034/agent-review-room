@@ -1,0 +1,170 @@
+[
+  {
+    "file": "src/street-env/px.png",
+    "old": "3cd9361425c7a77dce57d3c7bd518ed8adf281b2f7c558d22c861531f4dc0716",
+    "current": "59ba11aed9c49b42eccb8b49cfd7c8a2d866a52a5b15ba5f9c38d47969a171a5",
+    "max": 9,
+    "mean": 0.015591,
+    "different": 2029,
+    "over2": [
+      0,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.006482802710675584
+  },
+  {
+    "file": "src/street-env/nx.png",
+    "old": "a0dd5f72d809509e3f20a91704f6b389f378345eb21532e635f169f04a5f71f9",
+    "current": "946a132eb2f40767e2bdb867d7a8599a637bf52b22c8807244e0bfa9c8d21240",
+    "max": 2,
+    "mean": 0.003517,
+    "different": 768,
+    "over2": [
+      0,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.005634984889190675
+  },
+  {
+    "file": "src/street-env/py.png",
+    "old": "5058a7e362a26f26af2c70f327bc58a53539421f37e93f9fd16d213600ff0d76",
+    "current": "5058a7e362a26f26af2c70f327bc58a53539421f37e93f9fd16d213600ff0d76",
+    "max": 0,
+    "mean": 0.0,
+    "different": 0,
+    "over2": [
+      0,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.005634984889190675
+  },
+  {
+    "file": "src/street-env/ny.png",
+    "old": "83581ab2c75d21dfb2d7390dbc8a4feb7d28070e9cd4db54c9a6d565acbe7607",
+    "current": "83581ab2c75d21dfb2d7390dbc8a4feb7d28070e9cd4db54c9a6d565acbe7607",
+    "max": 0,
+    "mean": 0.0,
+    "different": 0,
+    "over2": [
+      0,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.004965652231813
+  },
+  {
+    "file": "src/street-env/pz.png",
+    "old": "00742ff4e93a9ba3bdbc94e90e0aaf02e25c060104bf5170458466d5f877354e",
+    "current": "e8f6cbfd8ad4f69eb4a7be156c63b25aac13b897e60d18eacc399cc72f7cac04",
+    "max": 11,
+    "mean": 0.005947,
+    "different": 920,
+    "over2": [
+      0,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.006732801441164282
+  },
+  {
+    "file": "src/street-env/nz.png",
+    "old": "a4a6fe1c71b5cbd0722989b36f7005720eeb32c8ccf8e95775409bbbb318a0c2",
+    "current": "b3db95a33e75c2bab874752e078dcc6428391b3e899b8cdacf84f68894df1c3a",
+    "max": 22,
+    "mean": 0.004028,
+    "different": 374,
+    "over2": [
+      1,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.0069128373396483145
+  },
+  {
+    "file": "src/street-env-evening/px.png",
+    "old": "97f5f3fcd7d495cbb77ac9fe48a091ab8ebc96d0132e9bd1515c993f6b44da80",
+    "current": "84c64e737d1e34851c483a2e161c72ea5dabf25ae589e54f27f77047d4811134",
+    "max": 9,
+    "mean": 0.013103,
+    "different": 1672,
+    "over2": [
+      16,
+      4,
+      4
+    ],
+    "maxEncodingError": 0.007505270552387033
+  },
+  {
+    "file": "src/street-env-evening/nx.png",
+    "old": "d278ff4252a4ba84d7c872fb24bbe4459b03735c4074fb2400ac183eeb7f06d6",
+    "current": "dbe5db1cf91905913d9a41c7140ae5a32564ecf1597b69a54b61998f6c529617",
+    "max": 2,
+    "mean": 0.00293,
+    "different": 656,
+    "over2": [
+      2,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.008571381727659588
+  },
+  {
+    "file": "src/street-env-evening/py.png",
+    "old": "a1266a26fd0ebd820fd507340d995550f1ed473bb16dec4f5fd22aef5956c436",
+    "current": "a1266a26fd0ebd820fd507340d995550f1ed473bb16dec4f5fd22aef5956c436",
+    "max": 0,
+    "mean": 0.0,
+    "different": 0,
+    "over2": [
+      0,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.007005419495013987
+  },
+  {
+    "file": "src/street-env-evening/ny.png",
+    "old": "06bb7b2de35b6ea57167b74ba1537f468e58288ba8b8ef1a322ad2c8754eb85d",
+    "current": "06bb7b2de35b6ea57167b74ba1537f468e58288ba8b8ef1a322ad2c8754eb85d",
+    "max": 0,
+    "mean": 0.0,
+    "different": 0,
+    "over2": [
+      0,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.0031034010611700746
+  },
+  {
+    "file": "src/street-env-evening/pz.png",
+    "old": "35f64d9495d307b17e0cbb69df13d2485aca86dea42efa7d7d127d81faa84a69",
+    "current": "91080cf20efd2bb97da750e2f23a886d9bc9983afd6b3081ee7a9c5bb52c270d",
+    "max": 11,
+    "mean": 0.004581,
+    "different": 728,
+    "over2": [
+      17,
+      16,
+      16
+    ],
+    "maxEncodingError": 0.00746985066623429
+  },
+  {
+    "file": "src/street-env-evening/nz.png",
+    "old": "2d6619010bb5e15c3dc5c20ece7803256fc8d68cf37b0a8e47fb641f5841dc8e",
+    "current": "9833ecae357c7371c6d17e36c8fa76703368c8e715a40c26e754aac018ee8c67",
+    "max": 14,
+    "mean": 0.003353,
+    "different": 330,
+    "over2": [
+      1,
+      0,
+      0
+    ],
+    "maxEncodingError": 0.008571381727659588
+  }
+]
