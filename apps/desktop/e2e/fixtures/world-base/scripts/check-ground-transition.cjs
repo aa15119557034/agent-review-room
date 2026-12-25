@@ -132,6 +132,7 @@ async function main() {
       brush,
       time: { value: 0 },
       station: { root: actualRoot, bounds, groundBlend: actualBlend, ctx: { mat: { toon: () => new THREE.MeshToonMaterial() } } },
+      footings: [{ x: 11, z: -6, c: 0, s: 1, w: 6, d: 2 }],
       groundMaterials: [material], paintAt: () => 0.5, shadeAt: () => 0.5,
       canGrow: () => true, random: () => 0.5, heightAt: () => 0,
     });
@@ -173,7 +174,14 @@ async function main() {
     const grassMap = material.uniforms.uWbStationSwardField.value;
     assert.equal(actualEdge.material.uniforms.uWbStationSwardField.value, grassMap);
     const { data, width, height } = grassMap.image;
-    const grassAt = (x, z) => data[2 * (Math.floor((z - bounds.z0) * height / (bounds.z1 - bounds.z0)) * width
+    const box = material.uniforms.uWbPlinthRect.value;
+    const foot = (x, z) => data[4 * (Math.floor((z - box.y) / box.w * height) * width
+      + Math.floor((x - box.x) / box.z * width)) + 2];
+    assert.equal(foot(11, -6), 255);
+    assert.ok(foot(11, -1) > foot(16, -6), 'Plinth contact follows the rotated long edge');
+    assert.ok(foot(14, -6) > foot(17, -6) && foot(17, -6) > foot(20, -6));
+    assert.equal(foot(22.5, -6), 0);
+    const grassAt = (x, z) => data[4 * (Math.floor((z - bounds.z0) * height / (bounds.z1 - bounds.z0)) * width
       + Math.floor((x - bounds.x0) * width / (bounds.x1 - bounds.x0)))];
     assert.equal(grassAt(-71, 17), 255);
     assert.equal(grassAt(75, 110), 255);

@@ -729,7 +729,7 @@ export async function createVegetation({ scene, worldBase, island, station, flow
   // The station lawn has a separate seed and leaves the existing island batches intact.
   if (paintedSward && !dryRun) shadeStationTufts(station);
   const stationLawn = dryRun ? null : addStationLawn({
-    station, brush,
+    station, brush, footings: worldBase.blocks?.footings,
     groundMaterials: paintedSward ? [island.terrain.material, island.transition.material] : [],
     time: island.U.uTime,
     random: rngFrom(hash32(P.seed, 51)),

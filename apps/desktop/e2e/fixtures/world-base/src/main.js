@@ -168,14 +168,14 @@ async function init() {
   stage('正在读取岛屿地形、港镇和云层…');
   // ?time=afternoon keeps Petalwake's original light for before/after comparison.
   const timeOfDay = new URLSearchParams(location.search).get('time') ?? 'evening';
-  // 阴影更新策略。默认 every30（每 30 帧重烘一次，实测与静态同速，但会动物体阴影跟得上）。
+  // 默认每 30 帧刷新站区阴影。整块投影在视野外时延迟到重新入镜。
   //   ?shadow=dynamic  回到旧行为（每帧重渲）
-  //   ?shadow=static   只渲一次
-  //   ?shadowEvery=N   每 N 帧重渲一次（配合 static 或单独用）
+  //   ?shadow=static   只在前三帧绘制
+  //   ?shadowEvery=N   显式指定固定间隔，不与 static 或 dynamic 同用
   const shadowQuery = new URLSearchParams(location.search);
   const shadowMode = shadowQuery.get('shadow') ?? 'every30';
   const shadowStatic = shadowMode === 'static';
-  // static 是真·只渲一次；dynamic 每帧；其余按 shadowEvery（默认 30）
+  const deferOffscreen = !shadowQuery.has('shadow') && !shadowQuery.has('shadowEvery');
   const shadowEvery = (shadowStatic || shadowMode === 'dynamic')
     ? 0
     : Math.max(1, Number(shadowQuery.get('shadowEvery') ?? 30) | 0);
@@ -498,6 +498,8 @@ async function init() {
     const batch = new THREE.Group();
     batch.traverse = visit => selected.forEach(visit);
     r.compile(batch, view, activeScene);
+    // Queue the outlying terrain after the street requests, before first use.
+    if (main) prepareCascade(r, view);
   };
   if (refl) {
     stage('正在烘焙湿路分区反射…');
@@ -525,16 +527,28 @@ async function init() {
     }
   }
   loadMessage.textContent = '正在绘制港湾岛…';
-  let last = performance.now(), sampleStart = last, samples = 0;
-  let shadowFrames = 0;
-  let pendingFrame, pendingCascade;
+  let last = performance.now(), sampleStart, samples = 0;
+  // The sun and its orthographic projection are fixed. Test the entire
+  // receiver volume in light space, including the normal and depth biases.
+  const light = sun.shadow.camera;
+  const receivers = new THREE.Box3(
+    new THREE.Vector3(light.left, light.bottom, -light.far),
+    new THREE.Vector3(light.right, light.top, -light.near),
+  ).expandByScalar(sun.shadow.normalBias + Math.abs(sun.shadow.bias) * (light.far - light.near));
+  const clipFromLight = new THREE.Matrix4(), view = new THREE.Frustum();
+  function canSeeSunShadow() {
+    camera.updateMatrixWorld();
+    clipFromLight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(light.matrixWorld);
+    return view.setFromProjectionMatrix(clipFromLight).intersectsBox(receivers);
+  }
+  let shadowFrames = 0, shadowDue = false;
+  let pendingFrame;
   // The offscreen review ends while the world is still drawing. Stop the
   // page-owned frame loop before releasing materials and render targets.
   worldBase.dispose = () => {
     if (!worldBase.ready) return;
     worldBase.ready = false;
     cancelAnimationFrame(pendingFrame);
-    if (pendingCascade !== undefined) cancelIdleCallback(pendingCascade);
     removeEventListener('resize', resize);
     worldBase.weatheringDecals.dispose();
     worldBase.weathering.dispose();
@@ -554,27 +568,39 @@ async function init() {
       audio.update(walker, walkArea);
       island.update(dt, now / 1000);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
+      // Use the new pose, including jumps and turns. Retain a missed update
+      // until the first frame that can sample it, even between regular ticks.
+      if (shadowDue && canSeeSunShadow()) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDue = false;
+      }
       look.render(scene, dt);
       if (!worldBase.ready) {
-        pendingCascade = requestIdleCallback(() => prepareCascade(renderer, camera));
         stage('场景已就绪');
         document.querySelector('#loading').hidden = true;
         worldBase.ready = true;
+      } else if (sampleStart === undefined) {
+        // Start at the first timestamp after the loading screen goes away.
+        sampleStart = now;
+      } else {
+        samples++;
       }
       worldBase.cameraMode = walker.view;
       document.querySelector('#camera').textContent = `${walker.view === 'first' ? '第一' : '第三'}人称 · V`;
-      samples++;
-      if (now - sampleStart >= 700) {
+      if (samples && now - sampleStart >= 700) {
         const fps = 1000 * samples / (now - sampleStart);
         worldBase.frameStats = { fps, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
         document.querySelector('#performance').textContent = `${fps.toFixed(0)} FPS · ${(renderer.info.render.triangles / 1e6).toFixed(2)} M tris`;
         sampleStart = now; samples = 0;
       }
-      // 静态阴影：前 3 帧照常渲染，之后关掉 autoUpdate；shadowEvery=N 则每 N 帧重渲一次
+      // Keep the original warmup and periodic schedule.
       if (shadowStatic || shadowEvery > 0) {
         shadowFrames++;
         if (shadowFrames === 3) renderer.shadowMap.autoUpdate = false;
-        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
+        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) {
+          if (deferOffscreen) shadowDue = true;
+          else renderer.shadowMap.needsUpdate = true;
+        }
       }
       pendingFrame = requestAnimationFrame(frame);
     } catch (error) { fail(error); }

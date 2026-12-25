@@ -458,6 +458,7 @@ export function patchGroundShader(material, p, label, painted = null, paintExpos
     Object.assign(material.uniforms, {
       uWbStationSwardField: { value: null },
       uWbStationSwardRect: { value: new Vector4() },
+      uWbPlinthRect: { value: new Vector4(0, 0, 0, 0) },
       uWbWorldToStation: { value: new Matrix4() },
       uSwardDepth: { value: null },
       uSwardProjection: { value: new Matrix4() },
@@ -466,6 +467,7 @@ export function patchGroundShader(material, p, label, painted = null, paintExpos
     s = insert(s, 'void main(){', `
 uniform sampler2D uWbStationSwardField;
 uniform vec4 uWbStationSwardRect;
+uniform vec4 uWbPlinthRect;
 uniform mat4 uWbWorldToStation;
 ${SWARD_SHADOW}
 ${SWARD_WARMTH}
@@ -491,6 +493,14 @@ void main(){`, label + ' station paint');
   float alleyEdge = min(min(localXZ.x - alleyX.x, alleyX.y - localXZ.x),
                        min(localXZ.y - alleyZ.x, alleyZ.y - localXZ.y));
   float alleyLawn = smoothstep(-1.0, 2.5, alleyEdge);
+  // Preserve grass colour in the blade exclusion around the shops.
+  float plinth = 9.0;
+  if (uWbPlinthRect.z > 0.0) {
+    vec2 q = (localXZ - uWbPlinthRect.xy) / uWbPlinthRect.zw;
+    if (all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0)))) {
+      plinth -= textureLod(uWbStationSwardField, q, 0.0).b * (255.0 / 24.0);
+    }
+  }
   float paintCover = max(smoothstep(0.14, 0.64, splat.a), alleyLawn) * uWbGround;`, label + ' painted meadow');
     s = insert(s, 'm.n = mg.n * 0.6 * nearK;', 'm.n = mg.n * 0.6 * nearK * (1.0 - 0.9 * paintCover);', label + ' smooth sward normal');
     const lighting = 'vec3 col = m.c * (uSunColor * dif * sh + amb);';
@@ -540,6 +550,16 @@ ${SWARD_EXPOSURE}
     paintLit *= swardDetail(localXZ, lawnPixel);
     paintLit *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     col = mix(col, paintLit, paintCover * soft);
+  }
+  if (plinth < 9.0) {
+    // Modulate the lit ground so the original cast shadow crosses the verge.
+    float edge = 1.0 - smoothstep(2.4, 8.9, plinth);
+    float contact = 1.0 - smoothstep(-.32, .80, plinth);
+    float shade = 1.0 - smoothstep(.0, 2.1, plinth + (nzA.b - .5) * .45);
+    vec3 marks = swardDetail(localXZ, lawnPixel);
+    vec3 grass = mix(vec3(.76, .85, .89), vec3(1.10, 1.08, .94), smoothstep(.27, .71, nzB.g));
+    col *= mix(vec3(1.0), marks * grass, edge * (1.0 - paintCover) * soft * uWbGround);
+    col *= 1.0 - (.46 * contact + vec3(.20, .15, .075) * shade) * uWbGround;
   }
   // Damp gravel is visible between sedges at the head of the falls.
   // Follow wetness from the valley bake instead of drawing a uniform line.

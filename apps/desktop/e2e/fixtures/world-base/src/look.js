@@ -1281,7 +1281,7 @@ ${shingleSlope}
       mist.visible = visible;
       if (foliage) foliage.visible = visible;
     };
-    // Submit the cascade programs after input is live. The active frame
+    // Submit the cascade programs behind the first street draw list. The active frame
     // chooses its own visibility and material again on the next render.
     return (renderer, camera) => {
       const previous = renderer.getRenderTarget();

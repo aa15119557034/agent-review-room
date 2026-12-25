@@ -1,3 +1,4 @@
+import { GeoBuilder } from '../upstream/sakuragaoka/src/world/sakura/util.js';
 import * as THREE from 'three';
 import { createContext } from '../upstream/sakuragaoka/src/core/ctx.js';
 import { batchStatic } from '../upstream/sakuragaoka/src/core/batch2.js';
@@ -233,6 +234,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
       matureResources = resources;
       await module.build(ctx, variants);
       stationBlossoms(ctx.staticRoot);
+      stationCherryTips(ctx);
     } else if (name === 'shopsA') {
       const fixtures = await loadKonbiniFixtures(ctx);
       await module.build(ctx, { konbiniFixtures: fixtures });
@@ -435,4 +437,71 @@ function stationBlossoms(root) {
           }
           ${end}`);
   };
+}
+
+function stationCherryTips(ctx) {
+  const root = ctx.staticRoot.getObjectByName('sakura');
+  const trees = ctx.services.sakura.trees.filter(t => t.id === 'plaza' || t.id === 'w3');
+  const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(1, 0, 0), p = up.clone(), n = up.clone();
+  for (const mesh of root.children) {
+    if (mesh.material?.name !== 'sakura:blob') continue;
+    const g = mesh.geometry;
+    const candidates = trees.filter(t => g.boundingBox.distanceToPoint(p.set(t.x, t.y, t.z)) < t.r);
+    if (!candidates.length) continue;
+    const { position, color, uv, normal } = g.attributes;
+    const random = ctx.rng('cherry-tips-' + mesh.name);
+    const tips = new GeoBuilder(), anchors = [];
+    for (let i = 0; i < position.count; i++) {
+      if (color.getY(i) > 1.5 || random() > .017) continue;
+      p.fromBufferAttribute(position, i);
+      const tree = candidates.find(t => p.y > t.bottom + .56 && p.y < t.ground + t.h + .2 &&
+        (p.x - t.x) ** 2 + (p.z - t.z) ** 2 < t.r * t.r);
+      if (!tree) continue;
+      // Keep the station eaves and W3 garden's neighbouring houses clear.
+      if (tree.id === 'plaza' ? p.z < layout.STATION.z1 + 1.4 :
+        p.x < -9.8 || (p.x < -4.8 && (p.z < 22.85 || p.z > 31.15))) continue;
+      n.set(uv.getX(i), color.getZ(i), uv.getY(i)).normalize();
+      const envelope = new THREE.Vector3().fromBufferAttribute(normal, i);
+      if (n.dot(envelope) < .56 || anchors.some(a => a.distanceToSquared(p) < .46)) continue;
+      anchors.push(p.clone());
+      const tangent = new THREE.Vector3().crossVectors(n, Math.abs(n.y) > .9 ? right : up);
+      tangent.normalize().applyAxisAngle(n, random() * Math.PI * 2);
+      const start = p.clone().addScaledVector(n, -.095);
+      const length = .30 + .17 * random();
+      for (const turn of [0, 2.35, -1.84]) {
+        const side = tangent.clone().applyAxisAngle(n, turn);
+        const axis = n.clone().addScaledVector(side, turn ? .88 : .42).addScaledVector(up, -.24).normalize();
+        const width = turn ? .26 : .32;
+        const span = turn ? length * (.66 + .23 * random()) : length;
+        const base = tips.count;
+        const vertex = (v, dir, tone) => tips.v(v.x, v.y, v.z, envelope.x, envelope.y, envelope.z,
+          dir.x, dir.z, tone, color.getY(i), dir.y);
+        vertex(start, n, .25);
+        const across = new THREE.Vector3().crossVectors(axis, side).normalize();
+        for (const ring of [0, 1]) {
+          for (let k = 0; k < 5; k++) {
+            const radial = across.clone().applyAxisAngle(axis, 1.256637 * k + ring * .29);
+            const r = width * span * (ring ? .96 : .76) * (.87 + .22 * random());
+            const v = start.clone().addScaledVector(axis, span * ((ring ? .73 : .33) + .07 * random()))
+              .addScaledVector(radial, r);
+            const dir = n.clone().addScaledVector(radial, .61).addScaledVector(up, .15).normalize();
+            vertex(v, dir, .36 + .27 * ring + .07 * radial.y);
+          }
+        }
+        vertex(start.clone().addScaledVector(axis, span), axis, .81);
+        for (let k = 0; k < 5; k++) {
+          const a = base + k + 1, b = base + (k + 1) % 5 + 1;
+          tips.t(base, b, a); tips.t(a, b, a + 5);
+          tips.t(b, b + 5, a + 5); tips.t(base + 11, a + 5, b + 5);
+        }
+      }
+    }
+    if (!tips.count) continue;
+    const extra = tips.build();
+    mesh.geometry = ctx.geo.mergeGeometries([g, extra], false);
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+    g.dispose();
+    extra.dispose();
+  }
 }

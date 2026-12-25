@@ -209,43 +209,78 @@ function shopMetal(ctx, cell) {
     ctx.restore();
   }
 
-  // Four existing shutters in row five. Each fold has a rolled top and a dark underside.
-  for (let i = 0; i < 4; i++) {
+  shutterPaint(ctx, cell, strip);
+}
+
+function shutterPaint(ctx, cell, strip) {
+  const finishes = ['#838d91', '#978e83', '#7c8984', '#85828b', '#929397', '#798793', '#968b85', '#838784'];
+  for (let i = 0; i < 8; i++) {
     ctx.save();
     ctx.translate(i * cell, 4 * cell);
     ctx.scale(cell / 128, cell / 128);
-    strip(['#858892', '#858181', '#727e88', '#838789'][i], 8, 12, 112, 106);
-    for (let y = 16; y < 106; y += 6) {
-      strip('rgba(242,240,214,.32)', 9, y, 110, 1);
-      strip('rgba(34,39,55,.45)', 9, y + 4, 110, 2);
+    const pitch = [6, 9, 7, 5, 8, 10, 6, 7][i];
+    const split = i === 2 || i === 6;
+    const foot = [110, 105, 109, 110, 104, 108, 106, 110][i];
+    const dark = '#353a47', edge = '#bbb6a9';
+    strip(finishes[i], 8, 12, 112, foot - 12);
+    // Baked folds, with a softer return on wider insulated sections.
+    for (let y = foot - pitch; y >= 12; y -= pitch) {
+      strip('rgba(239,237,217,.24)', 8, y, 112, 1);
+      strip('rgba(47,49,65,.14)', 8, y + pitch - 3, 112, 2);
+      strip('rgba(29,34,53,.48)', 8, y + pitch - 1, 112, 1);
     }
-    const sheen = ctx.createLinearGradient(8, 0, 120, 0);
-    sheen.addColorStop(0, 'rgba(26,30,45,.54)');
-    sheen.addColorStop(.08, 'rgba(26,30,45,.09)');
-    sheen.addColorStop(.31 + i * .12, 'rgba(222,234,244,.13)');
-    sheen.addColorStop(.93, 'rgba(26,30,45,.07)');
-    sheen.addColorStop(1, 'rgba(26,30,45,.50)');
-    strip(sheen, 8, 16, 112, 90);
-    strip('#474957', 8, 106, 112, 12);
-    strip('#bfb9ab', 8, 106, 112, 2);
-    strip('#797b80', 8, 108, 112, 7);
-    for (const x of i % 2 ? [32, 80] : [56]) {
-      strip('#313342', x, 108, 16, 6);
-      strip('#d3c8af', x + 2, 109, 12, 2);
+    if (i === 0 || i === 4 || i === 7) {
+      const enamel = ['#526e71', '#6d6573', '#70625a'][i === 0 ? 0 : i === 4 ? 1 : 2];
+      strip(enamel, 8, foot - pitch * 3, 112, pitch - 1);
+      strip(enamel, 8, foot - pitch * 2, 112, 2);
     }
-    for (const x of [5, 119]) strip('#898890', x, 12, 3, 106);
+    // Recessed inspection slots, kept dark even when upstairs lights come on.
+    if (i === 1 || i === 5) {
+      const y = foot - pitch * 6;
+      for (const x of i === 1 ? [24, 72] : [14, 48, 82]) {
+        strip(edge, x, y, 32, pitch + 1);
+        strip(dark, x, y, 32, pitch);
+        strip('#566675', x + 2, y + 2, 28, pitch - 3);
+        strip('#8695a0', x + 2, y + 2, 28, 2);
+      }
+    }
+    const falloff = ctx.createLinearGradient(0, 14, 0, foot);
+    falloff.addColorStop(0, 'rgba(27,28,40,.34)');
+    falloff.addColorStop(.24, 'rgba(27,28,40,0)');
+    falloff.addColorStop(.68, 'rgba(210,223,230,.06)');
+    falloff.addColorStop(1, 'rgba(33,38,56,.14)');
+    strip(falloff, 8, 12, 112, foot - 12);
+    // A dark seal below the angle and a narrow threshold in front of it.
+    strip('#484c56', 8, foot, 112, 121 - foot);
+    strip(i % 2 ? '#737884' : '#77716a', 8, foot + 2, 112, 115 - foot);
+    strip(edge, 8, foot, 112, 2);
+    strip('#272a34', 8, 118, 112, 3);
+    strip('#928b82', 5, 121, 118, 2);
+    for (const x of split ? [8, 64, 120] : [8, 120]) {
+      strip('rgba(31,36,50,.30)', x - 6, 12, 12, 106);
+      strip(dark, x - 3, 12, 6, 109);
+      strip('#85848a', x - 2, 12, 4, 108);
+      strip(edge, x - 2, 12, 1, 108);
+    }
+    for (const x of split ? [36, 92] : i % 2 ? [28, 100] : [64]) {
+      strip(dark, x - 7, foot + 2, 14, 6);
+      strip('#d1cab7', x - 5, foot + 3, 10, 2);
+      strip('#606372', x - 5, foot + 5, 10, 1);
+    }
+    if (i % 2) {
+      strip('#4e5059', 60, foot + 3, 8, 9);
+      strip(edge, 61, foot + 4, 6, 6);
+      strip(dark, 63, foot + 6, 2, 3);
+    }
     ctx.restore();
   }
 }
 
-function shutterUV(uv, nrm, moduleNumber) {
+function shutterUV(uv, nrm) {
   for (let i = 0; i < nrm.length / 3; i++) {
-    const col = (moduleNumber + Math.floor(i / 24)) % 4;
-    if (nrm[i * 3 + 2] < -.5) uv[2 * i] += col * CELL;
-    else {
-      uv[2 * i] = (col + 3 / 128) * CELL;
-      uv[2 * i + 1] = 4.5 * CELL;
-    }
+    if (nrm[i * 3 + 2] < -.5) continue;
+    uv[2 * i] = 3 / 128 * CELL;
+    uv[2 * i + 1] = 4.5 * CELL;
   }
 }
 
@@ -305,7 +340,7 @@ async function loadTemplates(loader) {
       const name = o.name, box = g.boundingBox.clone();
       if (name === 'sign-v-frame') return;
       if (name === 'windows') alignWindowUV(uv, nrm);
-      if (name === 'storefront') shutterUV(uv, nrm, n);
+      if (name === 'storefront') shutterUV(uv, nrm);
       if (/^sign-slot-v-/.test(name)) { t.vslots.push({ name, box }); return; }
       if (/^sign-slot-\d+$/.test(name)) { t.slots.push({ name, box }); return; }
       if (name === 'body') { t.width = box.max.x - box.min.x; t.depth = box.max.z - box.min.z; }
@@ -601,7 +636,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
   const materials = [flat, atlasMat];
 
   const stats = { slots: 0, replaced: 0, kept: [], modules: 0, perCluster: {}, windows: 0, litWindows: 0, signsH: 0, signsV: 0, triangles: 0, plinth: { max: 0, count: 0 }, combos: {}, terrain: [], words: {} };
-  const clusters = new Map(), modulesOut = [];
+  const clusters = new Map(), modulesOut = [], footings = [];
   const slots = massing.slots.filter(s => s.kind === 'facade');
   slots.forEach((slot, si) => {
     const rng = rngFrom(hash32(params.seed, 24, si));
@@ -641,7 +676,10 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       const trimX = x => Math.min(maxX, Math.max(minX, x));
       const trimEnd = (x, y, z) => [trimX(x), y, z];
       const left = trimX(-half - .38), right = trimX(half + .38);
-      addPlinth(cl.flat, F, (left + right) / 2, 0.2, right - left, t.depth + 0.36, gmin - B.sink, y0 + 0.02, plinthColor);
+      const centre = (left + right) / 2, span = right - left, depth = t.depth + .36;
+      addPlinth(cl.flat, F, centre, .2, span, depth, gmin - B.sink, y0 + .02, plinthColor);
+      const [x, , z] = F.p(centre, 0, .2);
+      footings.push({ x, z, c, s, w: span / 2, d: depth / 2 });
       stats.plinth.max = Math.max(stats.plinth.max, y0 - (gmin - B.sink)); stats.plinth.count++;
       const canopyTint = new THREE.Color(1, 1, 1).lerp(color(pick(mrng, palette.signs)), L.canopyTint);
       const litBase = L.litChance * (0.55 + mrng() * 0.9);
@@ -674,6 +712,15 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
           }
           addPart(cl.atlas, F, part, () => WHITE, i => shifts[Math.floor(i / 24)]);
           wBox += n; continue;
+        }
+        if (part.name === 'storefront') {
+          // One odd step permutes all eight finishes without consuming the shop sign RNG.
+          const seed = hash32(params.seed, si, k, t.n, 37);
+          const stride = 1 + 2 * ((seed >>> 8) & 3);
+          const shifts = Array.from({ length: part.pos.length / 72 }, (_, bay) =>
+            [((seed + stride * bay) & 7) * CELL, 0]);
+          addPart(cl.atlas, F, part, () => WHITE, i => shifts[Math.floor(i / 24)]);
+          continue;
         }
         const tint = part.name === 'canopy' ? canopyTint : WHITE;
         addPart(cl.atlas, F, part, () => tint);
@@ -733,7 +780,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
   stats.timeOfDay = timeOfDay;
   let disposed = false;
   return {
-    meshes, materials, stats, modules: modulesOut, signs, atlas,
+    meshes, materials, stats, modules: modulesOut, footings, signs, atlas,
     dispose() {
       if (disposed) return; disposed = true;
       for (const m of meshes) { m.removeFromParent(); m.geometry.dispose(); }

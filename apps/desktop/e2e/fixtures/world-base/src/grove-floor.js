@@ -1802,20 +1802,39 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
     }
   }
 
+  function shelter(matrix, width, height) {
+    const fans = underwood.map(([a, b, c, r, h]) => {
+      const centre = vec(a, b, c).applyMatrix4(matrix);
+      return { x: centre.x, y: centre.y, z: centre.z, r: r * width, h: h * height };
+    });
+    shadeVolumes.push(...fans);
+    const { x, z } = vec(0, 0, 0).applyMatrix4(matrix);
+    obstacles.push({ x, z, r: .135 * width, h: height, fans });
+  }
+
   // Fracture runs across the bank, alternating exposed faces with bracken.
   const rng = rngFrom(5174);
-  for (const [x, z, span, rise, yaw] of [
+  for (const [x, z, span, rise, yaw, leader] of [
     [-352.2, -512.65, 1.46, .63, .42], [-348, -513.1, 1.72, 1.24, -.34],
     [-346.5, -513.4, .88, .82, 1], [-351.4, -505.9, 2.18, 1.38, -.67],
     [-347.2, -506.8, 1.14, .88, .48], [-343.8, -507.6, .8, .51, .87],
     [-342, -514, 1.73, 1.17, 1.5], [-339.1, -505.4, 1.45, .96, -.62],
-    [-334.5, -515, 1.2, .42, .6], [-329.6, -505, .95, .46, .23],
-    [-325.7, -514, 1.5, .91, .94], [-321.3, -506.4, 1.04, .65, -1.21],
+    [-334.5, -515, 1.2, .42, .6, [1.14, 1.46]], [-329.6, -505, .95, .46, .23, [1.23, 1.31]],
+    [-325.7, -514, 1.5, .91, .94, [.94, 1.07]], [-321.3, -506.4, 1.04, .65, -1.21],
   ]) {
     const patch = { x, z, rock: [], shrub: [], chip: [], fern: [], contact: [] };
     function anchor(key, px, pz, angle, w, h, d) {
       const matrix = settle(ctx, px, pz, angle, w, h, d);
-      patch[key].push({ matrix, tint: .8 + rng() * .35 });
+      const tint = .8 + rng() * .35;
+      if (leader && key === 'shrub' && !patch.sapling) {
+        // One taller shoot above each exposed bank, at the original root.
+        const [width, height] = leader;
+        const stem = settle(ctx, px, pz, angle, width, height, width);
+        patch.sapling = [{ matrix: stem, tint }];
+        shelter(stem, width, height);
+      } else {
+        patch[key].push({ matrix, tint });
+      }
       if (key === 'chip') return;
       const shadow = matrix.clone().scale(vec(1.32, 1, 1.32));
       shadow.elements[13] += .028;
@@ -1874,12 +1893,7 @@ function westStand(ctx, root, gradientMap, aerial, patches, shadeVolumes) {
     const matrix = settle(ctx, x, z, yaw, width, height, width);
     clumps.push({ matrix, tint });
     transmission.stamp(sapling.sprays, matrix);
-    const fans = underwood.map(([a, b, c, r, h]) => {
-      const centre = vec(a, b, c).applyMatrix4(matrix);
-      return { x: centre.x, y: centre.y, z: centre.z, r: r * width, h: h * height };
-    });
-    shadeVolumes.push(...fans);
-    obstacles.push({ x, z, r: .135 * width, h: height, fans });
+    shelter(matrix, width, height);
   }
   root.add(makeBatch({ name: 'vegetation-west-sapling', model: sapling, material: leaf, items: clumps }));
   triangles += clumps.length * sapling.geometry.index.count / 3;

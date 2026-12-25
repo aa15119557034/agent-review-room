@@ -29,8 +29,40 @@ export function stationGroundGrassWeight(name, x, z, edgeBounds) {
 }
 
 
+function plinthField(data, nx, nz, footings) {
+  const bounds = new THREE.Box2();
+  const pad = 10;
+  // Bake the signed distance to the rotated, trimmed shop bases into B.
+  // It has its own UV rectangle, leaving both station lawn channels intact.
+  const boxes = footings.map(({ x, z, c, s, w, d }) => {
+    const rx = Math.abs(c) * w + Math.abs(s) * d + pad;
+    const rz = Math.abs(s) * w + Math.abs(c) * d + pad;
+    bounds.expandByPoint(new THREE.Vector2(x - rx, z - rz));
+    bounds.expandByPoint(new THREE.Vector2(x + rx, z + rz));
+    return { x, z, c, s, w, d, rx, rz };
+  });
+  if (bounds.isEmpty()) return new THREE.Vector4(0, 0, 0, 0);
+  const { min, max } = bounds;
+  const dx = (max.x - min.x) / nx, dz = (max.y - min.y) / nz;
+  for (const { x, z, c, s, w, d, rx, rz } of boxes) {
+    const x0 = Math.floor((x - rx - min.x) / dx), x1 = Math.ceil((x + rx - min.x) / dx);
+    const z0 = Math.floor((z - rz - min.y) / dz), z1 = Math.ceil((z + rz - min.y) / dz);
+    for (let j = Math.max(0, z0); j < Math.min(z1, nz); j++) {
+      const b = min.y + (j + .5) * dz - z;
+      for (let i = Math.max(0, x0); i < Math.min(x1, nx); i++) {
+        const a = min.x + (i + .5) * dx - x;
+        const u = Math.abs(c * a - s * b) - w, v = Math.abs(s * a + c * b) - d;
+        const dist = u > 0 && v > 0 ? Math.sqrt(u * u + v * v) : Math.max(u, v);
+        const k = (j * nx + i) * 4 + 2;
+        data[k] = Math.max(data[k], Math.min(255, Math.round((9 - dist) * 24)));
+      }
+    }
+  }
+  return new THREE.Vector4(min.x, min.y, max.x - min.x, max.y - min.y);
+}
+
 /** A short sward on the station's open lawn. Its ground and blades share the same map. */
-export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, brush, groundMaterials = [] }) {
+export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, brush, groundMaterials = [], footings = [] }) {
   // A single field covers both sides of the railway. The land-use mask,
   // not an east-only rectangle, determines which parts really are grass.
   const { x0, x1, z0, z1 } = station.bounds;
@@ -41,7 +73,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   // The colour field crosses blade blockers on eligible ground. Fade the tint
   // and blade density together before the outer edge so the lawn reads as part of the terrain.
   const nx = Math.ceil((x1 - x0) / 0.5), nz = Math.ceil((z1 - z0) / 0.5);
-  const data = new Uint8Array(nx * nz * 2);
+  const data = new Uint8Array(nx * nz * 4);
   const lawnWeight = (x, z, tone) => {
     const distance = Math.min(x - x0, x1 - x, z - z0, z1 - z);
     const feather = 5.8 + 1.4 * tone;
@@ -50,13 +82,14 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   for (let row = 0; row < nz; row++) {
     for (let column = 0; column < nx; column++) {
       const x = x0 + (column + 0.5) * (x1 - x0) / nx, z = z0 + (row + 0.5) * (z1 - z0) / nz;
-      const index = (row * nx + column) * 2;
+      const index = (row * nx + column) * 4;
       const tone = shadeAt(x, z);
       data[index] = Math.round(255 * lawnWeight(x, z, tone));
       data[index + 1] = Math.round(255 * paintAt(x, z));
     }
   }
-  const field = new THREE.DataTexture(data, nx, nz, THREE.RGFormat);
+  const plinthRect = plinthField(data, nx, nz, footings);
+  const field = new THREE.DataTexture(data, nx, nz, THREE.RGBAFormat);
   field.minFilter = field.magFilter = THREE.LinearFilter;
   field.needsUpdate = true;
   brush.wrapS = brush.wrapT = THREE.RepeatWrapping;
@@ -70,6 +103,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   };
   for (const material of groundMaterials) {
     material.uniforms.uWbStationSwardField.value = field;
+    material.uniforms.uWbPlinthRect.value.copy(plinthRect);
     material.uniforms.uWbStationSwardRect.value.copy(uniforms.uWbStationSwardRect.value);
     material.uniforms.uWbWorldToStation.value.copy(root.matrixWorld).invert();
   }
@@ -222,6 +256,9 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     ].join('\n'),
     'varying float vLawnTip, vLawnFold;\n',
     `vec2 stationLawn = readLawn(vLawnXZ);
+    if (vLawnXZ.x > uWbStationSwardRect.x + uWbStationSwardRect.z) {
+      stationLawn = vec2(1.0, .64 + .074 * sin(dot(vLawnXZ, vec2(1.17, .65))));
+    }
     vec3 bladeColor = mix(vec3(.81, .86, .99), vec3(2.2, 1.83, 1.23), smoothstep(.06, .95, vLawnTip));
     bladeColor += vec3(.74, .48, .08) * smoothstep(.66, 1.0, vLawnTip) * stationLawn.y;
     bladeColor *= 1.0 + .32 * vLawnFold;
@@ -233,7 +270,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   // path shoulder it opens up, revealing the same painted surface underneath.
   const cells = [];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    const weight = data[(j * nx + i) * 2] / 255;
+    const weight = data[(j * nx + i) * 4] / 255;
     if (!weight) continue;
     const x = x0 + (i + 0.1 + random() * 0.8) * (x1 - x0) / nx;
     const z = z0 + (j + 0.1 + random() * 0.8) * (z1 - z0) / nz;
@@ -264,6 +301,30 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
         if (random() >= weight || !canGrow(px, pz)) continue;
         const height = (0.78 + random() * 0.56) * (0.55 + 0.45 * weight);
         cells.push([px, pz, heightAt(px, pz), turn, height]);
+      }
+      if (cells.length > start) groups++;
+    }
+  }
+  // Short runs of fine grass in the gaps between the east shops. Test each
+  // root against the real lots, roads and props. Leave the shop fronts open.
+  if (footings.length) {
+    for (const [cx, cz, along, across, angle] of [
+      [97.3, 17.95, 3.36, .86, .34], [99.2, 22.4, 4.7, 1.35, -.52],
+      [96.6, 20.4, 3.6, .72, 1.16], [102.4, 25.9, 3.8, 1.3, .38],
+      [102.9, 29.35, 7.9, 1.35, .04], [95.6, 26.8, 2.2, .8, -.63],
+      [111.6, 34.6, 6.7, 1.35, 1.41], [111.8, 49.2, 8.6, 1.62, 1.67],
+      [123.4, 44.1, 5.6, 1.37, 1.44], [123.6, 53.7, 6.4, 1.45, 1.55],
+    ]) {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const start = cells.length;
+      for (let i = 0; i < along * across * 46; i++) {
+        const u = random() * 2 - 1, v = random() * 2 - 1;
+        const x = cx + u * along * c - v * across * s;
+        const z = cz + u * along * s + v * across * c;
+        const edge = 1 - u * u - v * v;
+        if (x <= x1 + .7 || random() > edge * (1.65 + .65 * shadeAt(x, z)) || !canGrow(x, z)) continue;
+        const height = (.46 + .51 * edge) * (.69 + .59 * random());
+        cells.push([x, z, heightAt(x, z), random(), height, .57 + .32 * random()]);
       }
       if (cells.length > start) groups++;
     }
