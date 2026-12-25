@@ -504,7 +504,7 @@ void main(){`, label + ' station paint');
     }
   }
   float paintCover = max(smoothstep(0.14, 0.64, splat.a), alleyLawn) * uWbGround;`, label + ' painted meadow');
-    s = insert(s, 'm.n = mg.n * 0.6 * nearK;', 'm.n = mg.n * 0.6 * nearK * (1.0 - 0.9 * paintCover);', label + ' smooth sward normal');
+    s = insert(s, 'm.n = mg.n * 0.6 * nearK;', 'm.n = mg.n * 0.6 * nearK * (1.0 - (0.9 - .28 * (1. - smoothstep(8., 32., dist))) * paintCover);', label + ' smooth sward normal');
     const lighting = 'vec3 col = m.c * (uSunColor * dif * sh + amb);';
     s = insert(s, lighting, `${lighting}
   if (paintCover > 0.0 && soft > 0.0) {
@@ -549,6 +549,11 @@ ${SWARD_EXPOSURE}
       float wear = tread + (relief - .47) * .62 + (nzA.a - .5) * .23;
       paintLit = mix(paintLit, soil * light * mix(.58, 1.0, sunlit) * ${f(paintExposure)}, smoothstep(.125, .79, wear) * smoothstep(0., .24, tread));
     }
+    // The colour wash used to replace all the fine ground pigment.
+    // Recover the value of the filtered thatch between blades at foot level.
+    float fleck = clamp(dot(gDetail, vec3(.22, .68, .10)) - 1., -.42, .4);
+    float resolved = 1. - smoothstep(.012, .089, lawnPixel);
+    paintLit *= 1. + fleck * .72 * resolved * (1. - tread);
     paintLit *= swardDetail(localXZ, lawnPixel);
     paintLit *= mix(vec3(1.0), vec3(0.54, 0.73, 0.88), dappleShade * mix(0.65, 1.0, sunlit));
     col = mix(col, paintLit, paintCover * soft);
@@ -598,10 +603,12 @@ ${SWARD_EXPOSURE}
     float wbL = dot(rc, vec3(0.299, 0.587, 0.114));
     float q = wbGStep3((wbL - ${f(p.rockLo)}) / ${f(p.rockHi - p.rockLo)}, ${f(p.rockEdge)});
     vec3 painted = q < 0.5 ? mix(${v3(p.rockDark)}, ${v3(p.rockMid)}, q * 2.0) : mix(${v3(p.rockMid)}, ${v3(p.rockLight)}, q * 2.0 - 1.0);
-    rc = mix(rc, painted, uWbGround * ${f(p.rockPaint)});
+    // Let mineral streaks come through only while their texels resolve.
+    float mineral = 1. - smoothstep(.012, .082, max(length(dPx), length(dPy)));
+    rc = mix(rc, painted, uWbGround * ${f(p.rockPaint)} * (1. - .24 * mineral));
   }`, label + ' rock paint');
   s = insert(s, 'vec3 rn = normalize(N + nx * b.x + nz * b.z + ny * b.y);',
-    `vec3 rn = normalize(N + (nx * b.x + nz * b.z + ny * b.y) * (1.0 - uWbGround * ${f(p.rockFlatten)}));`, label + ' rock normal');
+    `vec3 rn = normalize(N + (nx * b.x + nz * b.z + ny * b.y) * (1.0 - uWbGround * ${f(p.rockFlatten)} * (.64 + .36 * smoothstep(9., 38., dist))));`, label + ' rock normal');
   // The town mask and the original height blend still define each paved surface's edge.
   s = insert(s, 'm.c = mix(m.c, mp.c, paved);', `float flag = saturate(town.g / max(town.r + town.g, 1e-3));
     float footprint = max(length(dPx.xz), length(dPy.xz));

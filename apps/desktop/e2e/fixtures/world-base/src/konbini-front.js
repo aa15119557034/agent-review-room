@@ -20,6 +20,16 @@ function paintTrim(g) {
     g.fillStyle = '#ffe6be';
     g.fillRect(x + 1, 0, 2, 370);
   }
+  // Rear ventilation slots and folded seams in the canopy panels.
+  for (let i = -5; i <= 5; i++) {
+    const x = 512 + i * 260 / 3;
+    for (let j = 0; j < 6; j++) {
+      g.fillStyle = '#ffe5bd'; g.fillRect(x - 27, 62 + j * 6, 53, 3);
+      g.fillStyle = '#786153'; g.fillRect(x - 27, 61 + j * 6, 53, 2);
+    }
+    g.fillStyle = '#a78671'; g.fillRect(x - 41, 293, 82, 3);
+    g.fillStyle = '#ffe9c9'; g.fillRect(x - 41, 296, 82, 2);
+  }
   for (const x of lamps) {
     const [u, v] = soffit(x, -1.98);
     const light = g.createRadialGradient(u, v, 19, u, v, 113);
@@ -37,6 +47,22 @@ function paintTrim(g) {
   }
   g.fillStyle = rib;
   g.fillRect(0, 384, 768, 128);
+  // The long axis runs down each jamb and along the horizontal track.
+  const sheen = g.createLinearGradient(224, 0, 544, 0);
+  sheen.addColorStop(0, 'rgba(37,40,55,.23)');
+  sheen.addColorStop(.16, 'rgba(255,248,231,.42)');
+  sheen.addColorStop(.51, 'rgba(78,110,134,.18)');
+  sheen.addColorStop(.8, 'rgba(255,246,220,.22)');
+  sheen.addColorStop(1, 'rgba(48,41,45,.28)');
+  g.fillStyle = sheen; g.fillRect(218, 420, 332, 53);
+  for (const y of [425, 428, 460, 466, 469]) {
+    g.fillStyle = y % 2 ? '#b0b8c4' : '#f6f5f0';
+    g.fillRect(217, y, 334, 1.5);
+  }
+  for (const x of [237, 531]) {
+    g.fillStyle = '#788594'; g.fillRect(x - 1, 441, 2, 15);
+    g.fillStyle = '#f4f2e8'; g.fillRect(x - 1, 442, 1, 11);
+  }
 }
 
 // Sweep folded profiles into one indexed mesh, retaining a crisp normal at

@@ -653,6 +653,10 @@ void main(){
     float top = smoothstep(-.59, .74, vSheet.y + .67 * (swirl.r - .5));
     cover = smoothstep(.36,.57,cloud + .069 * top - .21 * vNotch + .33 * (froth - .5));
     white = mix(.128, .47, top) + .5 * smoothstep(.4, .68, cloud + .51 * (froth - .5));
+    // On the tumbling lip, keep the edges of the cells bright as
+    // the denser blue-green core turns through them.
+    float web = 1. - smoothstep(.044, .24, abs(swirl.r - swirl.g));
+    white = mix(white, .19 + .37 * web + .32 * froth, .61 * vRoll * top);
   } else if (returning || inward) {
     // The inward surge entrains air at impact. Carry the bubbles over
     // the rim with the flow, stretching them down the faster face.
@@ -738,7 +742,17 @@ void main(){
       float frothLine = ridge * smoothstep(.26,.76,face + .21 * (fizz - .5));
       cover *= 1. - vRoll * (.56 * cut + .22 * ridge) * (1. - veins);
       white = mix(white, .27 + .56 * veins + .16 * bubbles, cut * vRoll);
-      foamCap = vRoll * frothLine * (1. - cut);
+      // Streaks of air pull across the ridge and spill down one side.
+      // Reuse the moving film for both the rim and its draining wake.
+      float seam = t + .34 * (foam.g - .5) - .16 * (foam.b - .5);
+      float thread = 1. - smoothstep(.009, .084, abs(seam));
+      float strand = max(thread * (.41 + .59 * seal), lace * (.36 + .64 * bubbles));
+      float front = vRoll * smoothstep(.055, .34, vClearance) * (1. - plunge);
+      float wake = toe * smoothstep(.27, .71, .68 * foam.r + .32 * curl.g);
+      float braid = max(strand, wake * rib);
+      white = mix(white, .105 + .19 * seal + .62 * braid, front * (.78 * ridge + .21 * wake));
+      cover = mix(cover, wet * (.38 + .27 * seal + .34 * strand), front * .63 * ridge);
+      foamCap = vRoll * (1. - cut) * mix(frothLine, max(thread * seal, wake * rib), .67 * front);
     }
     // Wind tears the very top of a breaking roll into islands of foam.
     // Use the same moving cells as the film so gaps stay attached.

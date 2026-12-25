@@ -105,6 +105,14 @@ function varyStock(geometry, chilled, stand) {
         // Only the central pictogram fits on a narrow box or bag spine. Leave cup sleeves uncut.
         const across = normal.getZ(i) > 0 ? fx : 1 - fx;
         uv.setXY(i, (u + .25 + across * .5) / 8, (v + .22 + (1 - h) * .48) / 8);
+      } else if (!chilled && vertices.length === 34 && product === Math.floor(uv.getY(i) * 8) * 8 + Math.floor(uv.getX(i) * 8)
+          && uv.getX(i) * 1024 - col * 128 === 3.5) {
+        // The five unprinted faces of the hexagonal cup share a solid ink
+        // swatch. Wrap the illustration around them, avoiding the title,
+        // the original aisle-facing label and the lid's separate UVs.
+        const angle = Math.atan2(z - center.z, side * (x - center.x));
+        const turn = ((angle < 0 ? angle + 2 * Math.PI : angle) / Math.PI - 1 / 6) * .6;
+        uv.setXY(i, (u + .06 + .88 * turn) / 8, (v + .685 - h * .535) / 8);
       } else if (Math.floor(uv.getY(i) * 8) === row) {
         uv.setXY(i, uv.getX(i) + (u - col) / 8, uv.getY(i) + (v - row) / 8);
       }
@@ -126,6 +134,11 @@ function finishPackages(map) {
   ctx.drawImage(map.image, 0, 0);
   const ink = 'rgba(25,31,47,.44)', foil = 'rgba(255,242,196,.69)';
   const bar = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  const oval = (color, x, y, rx, ry, tilt = 0) => {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, tilt, 0, Math.PI * 2); ctx.fill();
+  };
+  const cream = '#fff2cb', kelp = '#28504e', rust = '#b1442d', yolk = '#f8ad35';
   for (let i = 0; i <= 34; i++) {
     ctx.save();
     ctx.translate(i % 8 * 128, Math.floor(i / 8) * 128);
@@ -157,9 +170,55 @@ function finishPackages(map) {
     if (i === 16 || i === 23) {
       for (let j = 0; j < 3; j++) bar(ink, 54 + 9 * j, 51 - 3 * j, 2, 18);
     }
-    if ((i >= 12 && i <= 15) || i === 34) {
-      bar(foil, 44, 62, 39, 2);
-      bar(ink, 55, 76, 18, 3);
+    // Keep the brand and price areas clear. The bowls on the back wall
+    // and the stock facing the aisle both use this part of the print.
+    if (i >= 12 && i <= 15) {
+      const glaze = [rust, '#23657b', '#873e32', '#393e69'][i - 12];
+      oval(glaze, 64, 62, 24, 15);
+      oval(cream, 64, 56, 26, 10);
+      oval(i === 14 ? '#914322' : '#e08934', 64, 56, 22, 7);
+      for (let x = 54; x < 79; x += 6) oval(kelp, x, 57 + (x % 5), 3, 1.7, -.55);
+      oval(cream, 56, 52, 9, 7, -.35);
+      oval(yolk, 57, 52, 5, 4);
+      for (const x of [69, 74, 79]) oval('#f5cd77', x, 47, 1.6, 11, .13);
+      for (const y of [33, 37]) oval('#683929', 83, y, 19, 1.3, -.22);
+      for (const x of [54, 64, 74]) oval(cream, x, 70, 2.5, 2);
+    } else if (i === 33 || i === 34) {
+      const pudding = i === 33;
+      oval('#fff4da', 64, 59, 30, 29);
+      oval(pudding ? '#ca7340' : '#417398', 64, 68, 24, 11);
+      oval(pudding ? '#ffcf63' : '#adced7', 64, 60, 20, 13);
+      oval(pudding ? '#963924' : '#fffdf0', 64, 53, 19, 8);
+      oval('#f28d68', 58, 52, 8, 2, -.22);
+      oval('#bf3842', 65, 43, 6, 6);
+      oval('#fffad2', 63, 41, 2, 2);
+      oval('#477458', 72, 36, 8, 3, -.52);
+    } else if (i === 22 || i === 2) {
+      for (let j = 0; j < 5; j++) {
+        const a = j * Math.PI * .4;
+        oval('#fff1dc', 64 + 12 * Math.sin(a), 59 - 12 * Math.cos(a), 7, 12, a);
+      }
+      oval(rust, 64, 59, 6, 6);
+      oval(yolk, 64, 59, 3, 3);
+    }
+    if (i < 12) {
+      // Fine foil collar with a broken specular edge on the printed bottles.
+      for (const x of [15, 100]) {
+        bar(ink, x, 39, 12, 2);
+        bar(foil, x, 41, 12, 2);
+        for (let j = 0; j < 3; j++) oval(cream, x + 5, 51 + j * 8, 4 - j, 3 - j);
+      }
+    }
+    if ((i >= 12 && i <= 15) || i === 33 || i === 34) {
+      // Two sprigs flanking each medallion read across the cup's folded seam.
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 4; j++) {
+          const x = 64 + side * (38 + j * 3);
+          oval(foil, x, 67 - j * 8, 3, 6, side * .58);
+          oval(ink, x, 70 - j * 8, 1, 3, side * .58);
+        }
+      }
+      bar(foil, 8, 83, 112, 2);
     }
     ctx.restore();
   }

@@ -381,8 +381,15 @@ export function createLook(renderer, camera) {
   vec2 uv = tilt * (p + vec2(213.5, 489.0));
   return textureGrad(uMatN, vec3(uv, 5.), tilt * dx, tilt * dy).a;
 }
+// The filtered shingle mask follows each pebble under the advancing
+// film. Keep the mean pigment neutral as the gaps merge in lower mips.
+vec3 shingleGrain(float h) {
+  float gap = 1. - smoothstep(.18, .395, h);
+  float chip = smoothstep(.46, .69, h);
+  return vec3(1.) - vec3(.21,.175,.125) * gap + vec3(.15,.139,.121) * chip;
+}
 vec3 bankPigment(vec3 P, float stone, vec4 nzA, vec4 nzC, out float reach) {
-  float chip = mix(.48, stone, .42 + .24 * smoothstep(.31, .64, nzC.g));
+  float chip = mix(.48, stone, .53 + .23 * smoothstep(.31, .64, nzC.g));
   // Water drains along the strike of the gravel bar. Wet streaks extend
   // inland from the tide line, separated by exposed warm sand.
   vec2 bar = P.xz + vec2(211.22, 494.87);
@@ -397,7 +404,7 @@ vec3 bankPigment(vec3 P, float stone, vec4 nzA, vec4 nzC, out float reach) {
   pigment *= mix(vec3(.73,.88,.95), vec3(1.26,1.19,1.09), dry) * (.62 + .81 * chip);
   vec3 gravel = mix(vec3(.055, .063, .082), vec3(.275, .243, .201), smoothstep(.30, .66, chip));
   gravel *= mix(vec3(1.19, 1.08, .96), vec3(.54, .83, 1.06), soak);
-  pigment = mix(pigment, gravel * (.78 + .49 * chip), reach * .89);
+  pigment = mix(pigment, gravel * (.78 + .49 * chip), reach * .89) * shingleGrain(stone);
   return pigment;
 }
 float bankShade(vec2 p, vec2 dx, vec2 dy, float shorePaint) {
@@ -865,6 +872,7 @@ ${shingleSlope}
       vec2 stones = mix(P.xz, refr, .72 * smoothstep(.0, .18, surfaceDepth));
       float gravel = mix(.48, shingle(stones, wbWaterDx, wbWaterDy), .96 - .39 * smoothstep(.12, .86, tintDepth));
       vec3 wet = mix(vec3(.050,.070,.081), vec3(.206,.188,.143), smoothstep(.29, .72, gravel));
+      wet *= mix(shingleGrain(gravel), vec3(1.), smoothstep(.16, .83, tintDepth));
       // Keep gravel visible through the first half metre. Warm wavelengths
       // attenuate fastest and caustics lose contrast below the ledge.
       float travel = min(tintDepth, 3.) / sqrt(.4375 + .5625 * V.y * V.y);
@@ -1086,7 +1094,7 @@ ${shingleSlope}
     foam *= 1.0 - dry * (.4 + .49 * smoothstep(.26, .72, stone));
     float pebble = mix(.48, stone, .69);
     vec3 bank = mix(vec3(.082,.093,.107), vec3(.252,.202,.141), smoothstep(.29, .72, pebble));
-    vec3 edgeCol = mix(col, foamCol * bank * (.63 + .82 * pebble), dry * .92);
+    vec3 edgeCol = mix(col, foamCol * bank * shingleGrain(stone) * (.63 + .82 * pebble), dry * .92);
     // The last centimetres of clear water expose the same pebbles as the
     // dry bank. Keep the reflection at grazing angles and fade into refraction.
     float joinBank = (1. - smoothstep(6., 9., length(P.xz + vec2(213.5, 489.)))) * bankRange;

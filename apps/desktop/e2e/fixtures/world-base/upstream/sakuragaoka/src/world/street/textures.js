@@ -135,12 +135,12 @@ export function makeStreetTextures(ctx) {
     g.putImageData(img, 0, 0);
   };
 
-  // ------------------------------------------------------------------ asphalt (6 m tile, world UV)
+  // ------------------------------------------------------------------ asphalt (4 m tile, world UV)
   const asphalt = T.draw(1024, 1024, (g, w, h) => {
     g.fillStyle = '#85868a'; g.fillRect(0, 0, w, h);
     // uneven wash: pixel-level tileable value noise (canvas gradients are dithered by Skia and the stacked
     // ordered-dither patterns showed up as a texel lattice in close-ups)
-    wash(g, w, h, [[5, 0.085], [13, 0.05], [37, 0.028]]);
+    wash(g, w, h, [[5, 0.067], [13, 0.049], [37, 0.045]]);
     // painterly dabs
     for (let i = 0; i < 1400; i++) {
       const x = R() * w, y = R() * h, r = 4 + R() * 12, t = R();
@@ -148,11 +148,29 @@ export function makeStreetTextures(ctx) {
       const rr = r * (0.5 + R() * 0.5), rot = R() * 3;
       wrap9(x, y, r, w, h, (X, Y) => ellipse(g, X, Y, r, rr, rot));
     }
-    // aggregate grain: soft round dots (>= 1.3 px radius so close-ups never show the texel lattice)
-    const dot = (rgb, n, r0, r1, a0, a1) => { for (let i = 0; i < n; i++) { const x = R() * w, y = R() * h, r = r0 + R() * (r1 - r0); g.fillStyle = `rgba(${rgb},${a0 + R() * (a1 - a0)})`; wrap9(x, y, r, w, h, (X, Y) => circle(g, X, Y, r)); } };
-    dot('176,176,178', 3200, 1.3, 2.3, 0.1, 0.2);
-    dot('100,102,108', 3200, 1.3, 2.4, 0.1, 0.18);
-    dot('192,190,186', 260, 2.0, 3.4, 0.16, 0.26);
+    // Rolled aggregate, about 10–23 mm across. Use the same seeds as the
+    // old dots so the cracks, markings and utility covers keep their layout.
+    const gravel = ctx.rng('street-aggregate');
+    const chips = (rgb, n, size, alpha) => {
+      for (let i = 0; i < n; i++) {
+        const x = R() * w, y = R() * h, r = size * (.54 + .46 * R());
+        const fill = rgba(rgb, alpha * (.54 + .46 * R()));
+        const a = gravel() * TAU, u = r * Math.cos(a), v = r * Math.sin(a);
+        const flat = .48 + .44 * gravel();
+        wrap9(x, y, r * 1.4, w, h, (X, Y) => {
+          g.fillStyle = fill; g.beginPath();
+          g.moveTo(X - u, Y - v);
+          g.lineTo(X - .34 * u + v * flat, Y - .34 * v - u * flat);
+          g.lineTo(X + .73 * u + .48 * v, Y + .73 * v - .48 * u);
+          g.lineTo(X + u - .29 * v, Y + v + .29 * u);
+          g.lineTo(X - .24 * u - v * flat, Y - .24 * v + u * flat);
+          g.fill();
+        });
+      }
+    };
+    chips('#bcbab2', 3200, 2.85, .27);
+    chips('#4c4d56', 3200, 3.05, .29);
+    chips('#c7c5c3', 260, 3.65, .32);
     // fine hairline cracks
     g.lineCap = 'round'; g.lineJoin = 'round';
     for (let i = 0; i < 3; i++) {
@@ -167,15 +185,37 @@ export function makeStreetTextures(ctx) {
   const pavers = T.draw(1024, 1024, (g, w, h) => {
     g.fillStyle = '#9d968c'; g.fillRect(0, 0, w, h);
     const cols = ['#cfc7ba', '#c7beb0', '#d6cfc3', '#cbc1b2', '#c2b8aa', '#d2c9bb'];
-    const bw = 64, bh = 128;
+    const bw = 64, bh = 128, edge = ctx.rng('street-paver-edges'), halves = [];
     for (let i = 0; i < w / bw; i++) for (let j = -1; j < h / bh + 1; j++) {
       const x = i * bw, y = j * bh + (i % 2 ? bh / 2 : 0);
       let c = cols[(R() * cols.length) | 0];
       if (R() < 0.06) c = '#c6ada0'; else if (R() < 0.05) c = '#b8b3aa';
+      // The staggered end blocks straddle the repeat. Reuse their colour,
+      // then wrap the wear instead of clipping it at the texture edge.
+      if (j === -1) halves[i] = c;
+      if (j === h / bh - 1 && i % 2) c = halves[i];
       g.fillStyle = c; T.roundRect(g, x + 2.5, y + 2.5, bw - 5, bh - 5, 6); g.fill();
       g.fillStyle = 'rgba(255,250,240,0.22)'; g.fillRect(x + 4, y + 4, bw - 8, 3); g.fillRect(x + 4, y + 4, 3, bh - 8);
       g.fillStyle = 'rgba(90,80,70,0.16)'; g.fillRect(x + 4, y + bh - 7, bw - 8, 3); g.fillRect(x + bw - 7, y + 4, 3, bh - 8);
-      if (R() < 0.3) { g.fillStyle = `rgba(110,100,90,${0.05 + R() * 0.07})`; ellipse(g, x + bw * R(), y + bh * R(), 8 + R() * 16, 6 + R() * 12, R() * 3); }
+      if (R() < 0.3) {
+        g.fillStyle = rgba('#6e645a', .05 + R() * .07);
+        const cx = x + bw * R(), cy = y + bh * R(), rx = 8 + R() * 16, ry = 6 + R() * 12, a = R() * 3;
+        if (j >= 0 && j < h / bh) wrap9(cx, cy, 24, w, h, (X, Y) => ellipse(g, X, Y, rx, ry, a));
+      }
+      if (j < 0 || j >= h / bh || edge() > .46) continue;
+      const right = edge() < .5, dir = right ? -1 : 1, sx = x + (right ? bw - 2 : 2);
+      const sy = (y + 14 + edge() * (bh - 28)) % h;
+      const len = 5 + edge() * 13, depth = dir * (3 + edge() * 6);
+      wrap9(sx, sy, len, w, h, (X, Y) => {
+        g.fillStyle = 'rgba(109,97,84,.46)';
+        g.beginPath(); g.moveTo(X, Y - len * .52);
+        g.lineTo(X + depth, Y - len * .17);
+        g.lineTo(X + depth * .61, Y + len * .26);
+        g.lineTo(X, Y + len * .48); g.fill();
+        g.strokeStyle = 'rgba(255,247,217,.45)'; g.lineWidth = 1.6;
+        g.beginPath(); g.moveTo(X + depth + dir, Y - len * .17);
+        g.lineTo(X + depth * .61 + dir, Y + len * .26); g.stroke();
+      });
     }
     speckle(g, 0, 0, w, h, 9000, ['rgba(150,140,128,0.25)', 'rgba(235,228,216,0.25)', 'rgba(120,112,104,0.2)'], 0.6, 1.4);
     for (let i = 0; i < 26; i++) {

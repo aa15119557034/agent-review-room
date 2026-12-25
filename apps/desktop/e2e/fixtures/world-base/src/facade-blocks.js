@@ -5,7 +5,7 @@ import { WHITE, hash32, rngFrom, pick, Bucket, frameOf, addPart, addPlinth, addS
 // Art round 24 / 25 (#254 X-51): the real facade modules (assets/blocks-2026-11-20/street-facade-01..04.glb) replace the r23 placeholder
 // `facade` slots. Each slot becomes a row of modules (16 / 20 / 24 m, 10 m deep, +Z towards the street) that tile end to end.
 // Everything is merged per cluster into three meshes: flat colours (walls, podium, pilasters, trim, stair cores, plinths), the shared
-// 1024 atlas (windows, shops, canopies, air conditioners; evening lit cells go through an emissive map) and the shop signs
+// 2048 atlas (windows, shops, canopies, air conditioners; evening lit cells go through an emissive map) and the shop signs
 // (a small canvas atlas with Japanese shop words). Parameters: massing.json "blocks". ?blocks=off keeps the r23c placeholders.
 
 export const blocksEnabled = () => new URLSearchParams(location.search).get('blocks') !== 'off';
@@ -333,12 +333,31 @@ function paintDisplays(ctx, ectx, cell, evening) {
         rect('#513834', x - 36, y - 22, 72, 35);
         for (let j = 0; j < 3; j++) for (let k = 0; k < 5; k++) {
           const a = x - 26 + k * 13 + rng() * 6, b = y - 37 + j * 13 - rng() * 8;
-          oval(rng() < .5 ? fruit : leaf, a, b, 9, 9);
-          oval('#fff6c290', a - 3, b - 3, 3, 2);
+          const r = 7 + rng() * 2.6;
+          oval('#23172ad6', a + 1, b + 2, r + 1, r);
+          oval(rng() < .5 ? fruit : leaf, a, b, r, r);
+          oval('#76302046', a + 2, b + 3, r - 2, r - 3);
+          if (rng() > .39) {
+            rect('#503328', a, b - r - 1, 1.6, 4);
+            oval('#456333', a + 4, b - r, 5, 2.5, -.5);
+            oval('#a5bc54', a + 3, b - r - 1, 3.4, 1, -.5);
+          }
+          oval('#fff6c2c9', a - 3, b - 3, 2.5, 1.6, -.68);
         }
         rect('#9e5d3e', x - 36, y - 8, 72, 25);
         rect('#d48b50', x - 36, y - 8, 72, 7);
-        rect(paper, x - 13, y - 6, 26, 16); rect(ink, x - 9, y, 18, 4);
+        for (const dx of [-33, 27]) {
+          rect('#cd8151', x + dx, y - 8, 6, 23);
+          for (const dy of [-4, 10]) oval('#693e32', x + dx + 3, y + dy, 1.5, 1.5);
+        }
+        rect('#632f28', x - 27, y + 5, 54, 2);
+        rect('#f8ca88', x - 27, y - 8, 54, 1.5);
+        rect('#4c3333', x - 17, y - 5, 34, 19);
+        rect(paper, x - 16, y - 7, 32, 18);
+        rect('#b74c35', x - 13, y - 5, 7, 13);
+        rect(ink, x - 3, y - 3, 15, 2.8);
+        rect(ink, x - 3, y + 3, 8 + Math.floor(6 * rng()), 2);
+        oval('#ffe4b8', x - 9.5, y + 1, 2, 2.4);
       }
     } else if (col === 1 || col === 7) {
       const colors = col === 1 ? ['#b75642', '#e0ac67', '#518385', '#486485', '#8b4033', '#edd79c']
@@ -396,7 +415,9 @@ function paintDisplays(ctx, ectx, cell, evening) {
       }
     }
     // A glazed door breaks up the merchandise, recessed behind the stiles.
-    if (col !== 3) {
+    if (col === 3) {
+      rect('#2b364581', 87, 60, 82, 144);
+    } else {
       const door = ctx.createLinearGradient(90, 66, 165, 204);
       door.addColorStop(0, '#162432e8'); door.addColorStop(1, '#2e424df0');
       rect(door, 87, 60, 82, 144);
@@ -409,8 +430,30 @@ function paintDisplays(ctx, ectx, cell, evening) {
       if (col === 7) {
         rect(paper, 114, 119, 28, 6); rect(paper, 125, 114, 6, 17);
       } else {
-        rect(paper, 114, 118, 28, 3); rect(paper, 120, 125, 16, 2);
+        if (col === 1) {
+          for (const x of [115, 129]) {
+            rect(paper, x, 116, 12, 12);
+            rect(frame, x + 2, 118, 8, 1); rect(frame, x + 2, 121, 6, 1);
+          }
+        } else if (col === 5) {
+          for (let j = 0; j < 5; j++) {
+            const a = j * Math.PI * .4;
+            oval('#ffbaa0', 128 + 5 * Math.sin(a), 122 + 5 * Math.cos(a), 3.6, 3.6);
+          }
+          oval(paper, 128, 122, 3, 3);
+        } else {
+          oval('#ee8353', 128, 124, 8, 6);
+          oval('#bed77a', 132, 117, 5, 2, -.46);
+          oval(paper, 125, 122, 2, 1);
+        }
       }
+    }
+    // The jambs shade the edges of the back panel and the lights behind it.
+    for (const x of [13, 89, 169]) {
+      const rim = ctx.createLinearGradient(x, 0, x + 75, 0);
+      rim.addColorStop(0, '#101529ba'); rim.addColorStop(.2, '#1e203000');
+      rim.addColorStop(.82, '#1e203000'); rim.addColorStop(1, '#101529a6');
+      rect(rim, x, 61, 75, 143);
     }
     // Reflected sky on the top of the glass. Leave the lights under it.
     const sky = ctx.createLinearGradient(0, 52, 0, 180);
@@ -449,10 +492,28 @@ function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
   const paint = new THREE.Color(display.frame), brass = new THREE.Color('#c29a62');
   const rail = (c, u, v, width, height, d, lift = 0) => addPart(bucket, F, cube, () => c, null,
     (x, y, z) => [min.x + u * w + x * width, max.y - v * h + y * height, max.z + lift + (z + .45) * d]);
-  for (const u of [.034, .336, .666, .962]) rail(paint, u, .54, .085, h * .82, .076);
-  rail(paint, .5, .222, w * .96, .094, .09);
-  rail(paint, .5, .799, w * .96, .063, .098);
-  rail(paint, .5, .954, w, .11, .139);
+  const reveal = paint.clone().multiplyScalar(.56);
+  const oak = new THREE.Color('#aa7049'), edge = new THREE.Color('#e4b678');
+  for (const u of [.034, .336, .666, .962]) {
+    rail(reveal, u, .561, .08, h * .77, .172);
+    rail(paint, u, .561, .096, h * .77, .047, .15);
+  }
+  rail(paint, .5, .222, w * .96, .094, .205);
+  rail(reveal, .5, .244, w * .94, .033, .15);
+  rail(paint, .5, .799, w * .96, .063, .193);
+  rail(paint, .5, .954, w, .11, .198);
+  // Depth between the merchandise and the front rail is visible down the street.
+  const rows = display.col === 0 ? 1 : 2;
+  const levels = display.col === 0 ? [136, 200] : display.col === 3 ? [173]
+    : display.col === 5 ? [] : [104, 150, 196];
+  for (const u of [.185, .814]) {
+    rail(paint, u, .784, .302 * w, .052, .245);
+    for (const y of levels) {
+      const v = (y / 256 - .025 / rows) / (1 - .05 / rows);
+      rail(oak, u, v, .29 * w, .054, .144);
+      rail(edge, u, v - .007, .29 * w, .015, .023, .127);
+    }
+  }
   // Tie the threshold into the same foundation as the podium. One
   // module may stand high on the downhill side of a bank.
   const [x, sill, z] = F.p((min.x + max.x) * .5, min.y, max.z + .4);
@@ -466,8 +527,8 @@ function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
     rail(stone, .5, 1 + (min.y - (top + bottom) / 2) / h, .43 * w, top - bottom, depth);
     rail(trim, .5, 1 + (min.y - top) / h, .445 * w, .043, depth + .021);
   }
-  rail(brass, .642, .65, .037, .36, .04, .064);
-  for (const v of [.593, .707]) rail(brass, .642, v, .04, .036, .084);
+  rail(brass, .661, .65, .043, .36, .042, .21);
+  for (const v of [.593, .707]) rail(brass, .661, v, .043, .036, .069, .167);
 }
 
 function shutterUV(uv, nrm) {
@@ -612,12 +673,22 @@ function classifyAtlas(image, evening) {
     }
   }
   ectx.putImageData(out, 0, 0);
-  dressWindows(ctx, cell, evening, lit, ectx);
-  shopMetal(ctx, cell);
-  paintDisplays(ctx, ectx, cell, evening);
-  paintCondensers(ctx, cell);
-  const color = new THREE.CanvasTexture(canvas), emissive = new THREE.CanvasTexture(em);
-  for (const t of [color, emissive]) { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
+  // Classify the source at its native resolution. Rasterise the new details
+  // at twice the density, keeping the two glass masks in the same UV space.
+  const paint = source => {
+    const sheet = document.createElement('canvas');
+    sheet.width = sheet.height = 2 * size;
+    const c = sheet.getContext('2d');
+    c.drawImage(source, 0, 0, sheet.width, sheet.height);
+    return c;
+  };
+  const face = paint(canvas), light = paint(em);
+  dressWindows(face, 2 * cell, evening, lit, light);
+  shopMetal(face, 2 * cell);
+  paintDisplays(face, light, 2 * cell, evening);
+  paintCondensers(face, 2 * cell);
+  const color = new THREE.CanvasTexture(face.canvas), emissive = new THREE.CanvasTexture(light.canvas);
+  for (const t of [color, emissive]) { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
   return { lit, day, color, emissive };
 }
 
@@ -811,19 +882,29 @@ function panelCoordinates(geometry, walls) {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-function finishPanels(flat) {
+function finishPanels(flat, stucco) {
   const compile = flat.onBeforeCompile, key = flat.customProgramCacheKey();
   flat.customProgramCacheKey = () => key + '|facade-panels';
   flat.onBeforeCompile = (shader, renderer) => {
     compile.call(flat, shader, renderer);
+    shader.uniforms.uStucco = { value: stucco };
     const common = '#include <common>\nvarying vec2 vFacade;';
     shader.vertexShader = shader.vertexShader.replace('#include <common>', common)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = uv;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', common)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', common + '\nuniform sampler2D uStucco;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 facadePixel = fwidth(vFacade);
         float aa = max(.009, max(facadePixel.x, facadePixel.y) * .55);
         float nearby = 1. - smoothstep(.035, .14, aa);
+        // Wall coordinates are in metres and stay zero on all the metalwork.
+        vec2 tile = vFacade / vec2(6.4, -6.4);
+        vec2 dx = dFdx(tile), dy = dFdy(tile);
+        if (vFacade.x != 0. && nearby > 0.) {
+          vec3 stucco = textureGrad(uStucco, tile, dx, dy).rgb;
+          float grain = .29 * (stucco.r - .50) + .52 * (stucco.g - .50);
+          float rain = stucco.b * (.057 + .24 * (1. - smoothstep(.09, 1.27, vFacade.y)));
+          diffuseColor.rgb *= 1. + nearby * (grain - rain * vec3(1., .83, .54));
+        }
         if (vFacade.x > 0. && vFacade.y > 4.) {
           // A narrow limestone cap over a cool return. The frame starts
           // 60 cm above the slab. Keep both edges inside the 4 m bay.
@@ -867,7 +948,12 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
   const { B, L, palette, evening, signs, signMat } = shared;
   const o = station.root.position, ox = o.x, oz = o.z;
   const heightAt = (x, z) => island.heightAt(x + ox, z + oz);
-  const { templates, image } = await loadTemplates(new GLTFLoader());
+  const [{ templates, image }, stucco] = await Promise.all([
+    loadTemplates(new GLTFLoader()),
+    new THREE.TextureLoader().loadAsync(new URL('./facade-stucco.png', import.meta.url).href),
+  ]);
+  stucco.wrapS = stucco.wrapT = THREE.RepeatWrapping;
+  stucco.anisotropy = 8;
   const widths = templates.map(t => t.width);
   const atlas = classifyAtlas(image, evening);
   const cube = new THREE.BoxGeometry();
@@ -882,7 +968,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
   // The atlas holds windows, not paint: no flat-colour mip pull and no printed-sign outline (the lit windows are emissive, the walls are lit toon).
   atlasMat.userData.wbNoFlat = true; atlasMat.userData.wbNoSignLine = true; atlasMat.userData.wbEveningGlow = true;
   patchAerial(flat, shared.aerial, 'lit'); patchAerial(atlasMat, shared.aerial, 'lit');
-  finishPanels(flat);
+  finishPanels(flat, stucco);
   const materials = [flat, atlasMat];
 
   const stats = { slots: 0, replaced: 0, kept: [], modules: 0, perCluster: {}, windows: 0, litWindows: 0, signsH: 0, signsV: 0, triangles: 0, plinth: { max: 0, count: 0 }, combos: {}, terrain: [], words: {} };
@@ -1061,7 +1147,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       if (disposed) return; disposed = true;
       for (const m of meshes) { m.removeFromParent(); m.geometry.dispose(); }
       for (const m of materials) m.dispose();
-      atlas.color.dispose(); atlas.emissive.dispose();
+      atlas.color.dispose(); atlas.emissive.dispose(); stucco.dispose();
     },
   };
 }

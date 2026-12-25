@@ -26,10 +26,17 @@ vec3 stoneDetail(vec3 rock, vec3 p, float up, float damp, float cover) {
   vec4 rag = ntex(cap * 118.0 + bed.ba * 9.0);
   // Linear masks: chipped calcite and branching joints in R, tufts in G.
   // Interrupt repeated joints with the existing, independently scaled beds.
-  vec2 uv = slope / vec2(6.8, 4.9) + .031 * (bed.ba - .5);
+  // Keep the vein bends below the width of a chip. A large displacement
+  // here selects a coarse mip even on the nearest shoulder.
+  vec2 uv = slope / vec2(6.8, 4.9) + .008 * (bed.ba - .5);
   vec2 paint = texture(uKarst, uv).rg;
   float gate = smoothstep(.27, .61, bed.g);
-  float mineral = (paint.r - .50) * (.51 + .69 * gate);
+  float mineral = (paint.r - .50) * (.65 + .76 * gate);
+  // The tile stores both sides of the fracture. Stain the incised side
+  // with cool silt and leave a pale, matte edge on exposed limestone.
+  float joint = 1. - smoothstep(.25, .47, paint.r);
+  float chalk = smoothstep(.565, .74, paint.r) * (.45 + .55 * gate);
+  rock *= vec3(1.) - joint * vec3(.25, .18, .09) + chalk * vec3(.16, .13, .085);
   float wash = .51 * bed.a + .49 * rag.r;
   rock *= .90 + .115 * smoothstep(.39, .50, wash)
                + .10 * smoothstep(.53, .64, wash) + mineral;
@@ -196,10 +203,21 @@ void main(){
   float facets = smoothstep(.419, .466, face) + smoothstep(.535, .578, face);
   vec3 stone = vRock * (.39 + .65 * wear.r + .118 * facets);
   stone *= mix(vec3(1.0), vec3(.652, .706, .78), fault);
+  // Split part of each large bed into flakes along the same fault.
+  // Derive the width in continuous coordinates, before wrapping.
+  float bedding = .69 * dip + .48 * bed.a + .18 * (wear.r - .5);
+  float footprint = fwidth(bedding);
+  float strata = fract(bedding) - .5;
+  float fissile = smoothstep(.36, .58, .62 * bed.r + .38 * wear.b + .09 * cut)
+                * (1. - smoothstep(.09, .29, footprint))
+                * (1. - .83 * abs(n.y)) * (1. - .63 * wet);
+  float groove = 1. - smoothstep(.009, .052 + .35 * footprint, abs(strata));
+  float bevel = 1. - smoothstep(.022, .10 + .33 * footprint, abs(strata - .075));
+  stone *= vec3(1.) + fissile * (vec3(.19,.15,.11) * bevel - vec3(.39,.32,.23) * groove);
   stone *= mix(vec3(1.09, 1.01, 0.97), vec3(0.79, 0.87, 1.01), stain * 0.67);
   stone *= mix(vec3(1.0), vec3(0.43, 0.61, 0.72), wet);
   stone = mix(stone, leaf, moss * 0.93);
-  stone = mix(stone, stoneDetail(stone, vP, n.y, damp, moss), nearby * 0.58);
+  stone = mix(stone, stoneDetail(stone, vP, n.y, damp, moss), nearby * .76);
   // From the path the broad rock still fills a few hundred pixels.
   // Group the limestone into warm planes and chipped blue recesses,
   // with a thinner exposed lip where the bedding catches the light.
@@ -762,6 +780,7 @@ export async function addCascadeRocks(island) {
     new THREE.TextureLoader().loadAsync(new URL('./karst.png', import.meta.url).href),
   ]);
   karst.wrapS = karst.wrapT = THREE.RepeatWrapping;
+  karst.anisotropy = 4;
   erosion.anisotropy = 4;
   erosion.flipY = false;
   erosion.wrapS = erosion.wrapT = THREE.RepeatWrapping;

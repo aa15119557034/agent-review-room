@@ -76,13 +76,13 @@ export async function loadModel(url, spec = {}, id = url, warnings = []) {
     if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i));
     if (spec.window && m.name === spec.window) {
       windowParts.push(g); windowMap = m.map; windowEmission = m.emissiveMap;
-    } else if (card) { cardParts.push(g); map ??= m.map; map.anisotropy = 4; }
+    } else if (card) { cardParts.push(g); map ??= m.map; map.anisotropy = 8; }
     else { parts.push(g); o.material.dispose?.(); }
   });
   if (spec.window && (windowParts.length !== 1 || !windowMap || !windowEmission)) {
     throw new Error(`${url}: expected one textured ${spec.window} mesh with an emissive map`);
   }
-  if (windowMap) windowMap.anisotropy = windowEmission.anisotropy = 4;
+  if (windowMap) windowMap.anisotropy = windowEmission.anisotropy = 8;
   if (!parts.length && !cardParts.length && !windowParts.length) throw new Error(`${url}: no meshes`);
   const merge = list => { if (!list.length) return null; const g = list.length === 1 ? list[0] : mergeGeometries(list, false); if (list.length > 1) for (const p of list) p.dispose(); return g; };
   const geometry = merge(parts), cardGeometry = merge(cardParts), windowGeometry = merge(windowParts);
@@ -110,7 +110,7 @@ export async function getAerial(worldBase, island) {
   const palette = params[island.timeOfDay === 'afternoon' ? 'afternoon' : 'evening'];
   return makeAerial(island, palette.fog, params.blocks.fog.start);
 }
-export function makeMaterial({ gradientMap, aerial, name, map = null, alphaTest = 0, tint = null, height = 1, toonCrown = false, grove = false }) {
+export function makeMaterial({ gradientMap, aerial, name, map = null, alphaTest = 0, tint = null, height = 1, toonCrown = false, grove = false, bark }) {
   const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap, name });
   if (toonCrown) m.defines.TOON_TREE_CROWN = 1;
   if (grove) m.defines.GROVE_BARK = 1;
@@ -121,7 +121,10 @@ export function makeMaterial({ gradientMap, aerial, name, map = null, alphaTest 
   // patchAerial reads the vertex position in model space; with instancing the instance matrix has to be applied first.
   const aerialHook = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
-    if (toonCrown && toonEnabled()) applyCrownColors(shader, toonCrown);
+    if (toonCrown && toonEnabled()) {
+      if (grove) shader.uniforms.uBark = { value: bark };
+      applyCrownColors(shader, toonCrown);
+    }
     else if (grove) {
       // Unpainted mode keeps only the solid foliage, without the cutout strips.
       shader.vertexShader = shader.vertexShader
@@ -213,8 +216,12 @@ function applyCrownColors(shader, [shade, side, top]) {
         fract(dot(anchor.xz, vec2(0.376, 0.721))) - 0.5);
 #ifdef GROVE_BARK
       vSprig = stationCrown * uv;
-      if (stationCrown < 0.5) vLeafCoord.xy = uv / 0.19;
-      else if (uv.x < 0.0) vLeafCoord.xy = vec2(-uv.x - 4.0, uv.y) + anchor.xz;
+      if (stationCrown < 0.5) {
+        // U closes once per ring. The detailed trunks switch to a denser
+        // V scale near the fork; compress the excess along that same axis.
+        float v = .68 * uv.y - .53 * max(0., uv.y - .60 * max(.90, position.y));
+        vLeafCoord = vec3(vec2(uv.x, v) + fract(anchor.zx * vec2(.23, .61)), position.y);
+      } else if (uv.x < 0.0) vLeafCoord.xy = vec2(-uv.x - 4.0, uv.y) + anchor.xz;
       // Independent traits at each root, shared between LODs. Follow the
       // same bend and twist along the boughs and their terminal foliage.
       vec3 h = fract(anchor.xzx * vec3(0.1031, 0.1030, 0.0973));
@@ -229,7 +236,7 @@ function applyCrownColors(shader, [shade, side, top]) {
     `);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vStationCrown;\n'
-      + 'varying vec3 vLeafCoord; uniform sampler2D uLeafWash; uniform vec3 uCrownShade, uCrownSide, uCrownTop;\n#ifdef GROVE_BARK\nvarying vec2 vSprig;\n#endif')
+      + 'varying vec3 vLeafCoord; uniform sampler2D uLeafWash; uniform vec3 uCrownShade, uCrownSide, uCrownTop;\n#ifdef GROVE_BARK\nuniform sampler2D uBark;\nvarying vec2 vSprig;\n#endif')
     .replace('#include <opaque_fragment>', `
       vec3 crownUp = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
 #if NUM_DIR_LIGHTS > 0
@@ -237,7 +244,8 @@ function applyCrownColors(shader, [shade, side, top]) {
 #endif
 #ifdef GROVE_BARK
       bool sprig = vSprig.x > 0.5;
-      vec4 woodLeaf = texture2D(uLeafWash, sprig ? vSprig - vec2(1., 0.) : vLeafCoord.xy * 0.19);
+      vec4 woodLeaf = vStationCrown < .5 ? texture2D(uBark, vLeafCoord.xy)
+        : texture2D(uLeafWash, sprig ? vSprig - vec2(1., 0.) : vLeafCoord.xy * 0.19);
       if (sprig && woodLeaf.a < 0.48) discard;
       float wash = (sprig ? woodLeaf.b : woodLeaf.r) - 0.5;
 #else
@@ -270,8 +278,16 @@ function applyCrownColors(shader, [shade, side, top]) {
       float rim = smoothstep(0.53, 0.95, 1.0 - abs(dot(normal, geometryViewDir)))
         * max(0.0, -dot(groveSun, geometryViewDir)) * smoothstep(-0.41, 0.10, facing);
       crown += uSunColor * vec3(0.107, 0.096, 0.021) * (warmth * exposed * (beam + 0.82 * rim));
-      vec3 wood = outgoingLight * (0.92 + (woodLeaf.g - 0.5) * 0.94);
-      outgoingLight = mix(wood, outgoingLight, vStationCrown);
+      if (vStationCrown < .5) {
+        // Red holds the plates and fissures. Catch light on their sunward
+        // edges, leaving diffuse pigment on the shaded side of each trunk.
+        vec3 across = cross(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+        float relief = (woodLeaf.g - .5) * dot(across, groveSun) * smoothstep(-.24, .52, facing);
+        float foot = 1. - smoothstep(.06, .97, vLeafCoord.z + .23 * wash);
+        float moss = woodLeaf.b * (.28 + .66 * foot);
+        vec3 patina = mix(vec3(1.), vec3(.58, 1.32, .89), moss);
+        outgoingLight *= patina * clamp(.94 + wash * 1.88 + .84 * relief - .17 * foot, .26, 1.56);
+      }
 #else
       crown *= mix( 0.89, 1.10, smoothstep( 0.06, 0.38, leafValue ) );
 #endif
@@ -309,7 +325,7 @@ function applyTint(shader, tint, height) {
   return shader.uniforms;
 }
 /** Cache materials by model when tint, tree shading or alpha-masked cards need their own program. */
-export function makeMaterialSet({ gradientMap, aerial, name, windowLight = 0, timeOfDay }) {
+export function makeMaterialSet({ gradientMap, aerial, name, windowLight = 0, timeOfDay, bark }) {
   // The painted colours replace outgoing radiance, so they need their own
   // moonlit values. Use the same ramp on the low and high resolution meshes.
   const moon = timeOfDay === 'night';
@@ -323,7 +339,7 @@ export function makeMaterialSet({ gradientMap, aerial, name, windowLight = 0, ti
     if (!card && !model.spec.tint && !toonCrown) return shared;
     if (!cache.has(key)) cache.set(key, makeMaterial({
       gradientMap, aerial, name: name + '-' + key, map: card ? model.map : null,
-      tint: model.spec.tint ?? null, height: model.size[1], toonCrown, grove: kind === 'grove',
+      tint: model.spec.tint ?? null, height: model.size[1], toonCrown, grove: kind === 'grove', bark,
     }));
     return cache.get(key);
   };

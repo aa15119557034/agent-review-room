@@ -61,6 +61,42 @@ function plinthField(data, nx, nz, footings) {
   return new THREE.Vector4(min.x, min.y, max.x - min.x, max.y - min.y);
 }
 
+// A centimetre-scale footprint for every stem in the east plot. Only the
+// station soil needs this texture; the island blend has no spare samplers.
+function flowerSoil(root) {
+  const plants = root.getObjectByName('env-flora-nanoField-flower');
+  const n = 1024;
+  const { x0, x1, z0, z1 } = NANO_E;
+  const box = new THREE.Vector4(x0 - 1, z0 - 1, x1 - x0 + 2, z1 - z0 + 2);
+  const pixels = new Uint8Array(n * n);
+  const m = new THREE.Matrix4();
+  if (plants) {
+    const toLocal = root.matrixWorld.clone().invert().multiply(plants.matrixWorld);
+    for (let i = 0; i < plants.count; i++) {
+      plants.getMatrixAt(i, m);
+      m.premultiply(toLocal);
+      const a = m.elements, u = (a[12] - box.x) * n / box.z - .5, v = (a[14] - box.y) * n / box.w - .5;
+      const w = Math.hypot(a[0], a[2]), rx = (.14 + w * .51) * n / box.z, rz = (.16 + w * .58) * n / box.w;
+      for (let y = Math.max(0, Math.ceil(v - rz)); y <= Math.min(n - 1, v + rz); y++) {
+        for (let x = Math.max(0, Math.ceil(u - rx)); x <= Math.min(n - 1, u + rx); x++) {
+          const r = ((x - u) / rx) ** 2 + ((y - v) / rz) ** 2;
+          if (r >= 1) continue;
+          const k = y * n + x;
+          const shade = .55 * (1 - r) ** 2 + .45 * (1 - smoothstep(0, .14, r));
+          pixels[k] += Math.round((255 - pixels[k]) * shade);
+        }
+      }
+    }
+  }
+  const mask = new THREE.DataTexture(pixels, n, n, THREE.RedFormat);
+  mask.generateMipmaps = true;
+  mask.minFilter = THREE.LinearMipmapLinearFilter;
+  mask.magFilter = THREE.LinearFilter;
+  mask.anisotropy = 8;
+  mask.needsUpdate = true;
+  return { mask, box };
+}
+
 /** A short sward on the station's open lawn. Its ground and blades share the same map. */
 export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, random, time, brush, groundMaterials = [], footings = [], border = [] }) {
   // A single field covers both sides of the railway. The land-use mask,
@@ -118,7 +154,8 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   field.minFilter = field.magFilter = THREE.LinearFilter;
   field.needsUpdate = true;
   brush.wrapS = brush.wrapT = THREE.RepeatWrapping;
-  brush.anisotropy = 4;
+  brush.anisotropy = 8;
+  const soil = flowerSoil(root);
   const uniforms = {
     uWbStationSwardField: { value: field },
     uWbStationSwardRect: { value: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) },
@@ -161,7 +198,11 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     material.onBeforeCompile = function (shader, renderer) {
       compile.call(this, shader, renderer);
       Object.assign(shader.uniforms, uniforms, { uLawnObject: { value: transform } });
-      if (material === base.material) shader.uniforms.uLawnBrush = { value: brush };
+      if (material === base.material) {
+        shader.uniforms.uLawnBrush = { value: brush };
+        shader.uniforms.uBedShade = { value: soil.mask };
+        shader.uniforms.uBedRect = { value: soil.box };
+      }
       shader.vertexShader = 'varying vec2 vLawnXZ;\n' + vertexDeclarations + shader.vertexShader
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vertex);
       // Keep the painted light patches and reuse the sun's shadow tap to shade them.
@@ -185,13 +226,25 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
   }
   patchMaterial(
     base.material, 'x51-lawn-ground', 'uniform mat4 uLawnObject;\n',
-    'vLawnXZ=(uLawnObject*vec4(position,1.0)).xz;', 'uniform sampler2D uLawnBrush;\n' + SWARD_DETAIL,
+    'vLawnXZ=(uLawnObject*vec4(position,1.0)).xz;', 'uniform sampler2D uLawnBrush, uBedShade;\nuniform vec4 uBedRect;\n' + SWARD_DETAIL,
     `vec2 stationLawn = readLawn(vLawnXZ);
     float footprint = max(length(dFdx(vLawnXZ)),length(dFdy(vLawnXZ)));
     // Read before the land-use branch so the mip gradients stay valid at path edges.
     vec2 drift = vec2(dot(vLawnXZ, vec2(.29, .33)), dot(vLawnXZ, vec2(.23, -.36)));
     vec2 brushUV = (vLawnXZ + 0.53 * sin(drift)) * 0.125;
     vec3 paint = texture2D(uLawnBrush, brushUV).rgb;
+    vec2 bedUV = (vLawnXZ - uBedRect.xy) / uBedRect.zw;
+    vec2 bx = dFdx(bedUV), by = dFdy(bedUV);
+    vec2 margin = min(bedUV, 1. - bedUV) * uBedRect.zw;
+    float bed = smoothstep(0., 1.55, min(margin.x, margin.y));
+    if (bed > 0.) {
+      float root = textureGrad(uBedShade, bedUV, bx, by).r;
+      float stalks = (paint.r - .49) * smoothstep(.14, .64, root + .28);
+      vec3 earth = mix(vec3(1.05,.92,.83), vec3(.95,1.04,.96), smoothstep(.21,.63,stationLawn.y));
+      earth *= 1. + vec3(1.41, 1.17, .89) * stalks;
+      earth *= 1. - root * vec3(.79, .66, .49);
+      diffuseColor.rgb *= mix(vec3(1.), earth, bed);
+    }
     if (stationLawn.x > 0.0) {
       vec3 grass = lawnColor(stationLawn) * swardDetail(vLawnXZ, footprint);
       grass *= 1.0 + vec3(1.68, 1.28, 1.10) * (paint.r - 0.49);
@@ -290,7 +343,7 @@ export function addStationLawn({ station, heightAt, canGrow, shadeAt, paintAt, r
     diffuseColor.rgb = lawnColor(stationLawn) * bladeColor;`,
     'normal*=faceDirection;',
   );
-  material.addEventListener('dispose', () => { field.dispose(); brush.dispose(); });
+  material.addEventListener('dispose', () => { field.dispose(); brush.dispose(); soil.mask.dispose(); });
   // A low, uneven carpet follows the lawn field. In the shade and on the
   // path shoulder it opens up, revealing the same painted surface underneath.
   const cells = [];

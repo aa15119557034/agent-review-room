@@ -571,12 +571,18 @@ export function indexStreetProps(items) {
 export async function createVegetation({ scene, worldBase, island, station, flowerBeds = [], dryRun = false }) {
   const t0 = performance.now(), P = PARAMS, T = P.tree, rng = rngFrom(hash32(P.seed, 1));
   const ctx = await getContext({ worldBase, island, station, scene });
-  const [aerial, table, brush] = await Promise.all([
+  const [aerial, table, brush, bark] = await Promise.all([
     getAerial(worldBase, island), loadTable(),
     dryRun ? null : new THREE.TextureLoader().loadAsync(new URL('./lawn-brush.png', import.meta.url).href),
+    dryRun ? null : new THREE.TextureLoader().loadAsync(new URL('./grove-bark.png', import.meta.url).href),
   ]);
+  if (bark) {
+    bark.wrapS = bark.wrapT = THREE.RepeatWrapping;
+    bark.anisotropy = 8;
+  }
   const model = await loadModels(table.vegetation), SP = table.vegetation.species, kindOf = sp => pickWeighted(rng, SP[sp].models), scaleOf = sp => range(SP[sp].scale);
-  const materials = makeMaterialSet({ gradientMap: station.ctx.mat.gradientMap, aerial, name: 'vegetation', timeOfDay: island.timeOfDay });
+  const materials = makeMaterialSet({ gradientMap: station.ctx.mat.gradientMap, aerial, name: 'vegetation', timeOfDay: island.timeOfDay, bark });
+  if (bark) materials.shared.addEventListener('dispose', () => bark.dispose());
   const root = new THREE.Group(); root.name = 'vegetation-scatter';
   const items = {}, rejects = {}, bump = k => { rejects[k] = (rejects[k] ?? 0) + 1; return null; };
   const push = (kind, it) => (items[kind] ??= []).push(it);
