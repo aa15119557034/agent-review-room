@@ -268,7 +268,6 @@ async function bootstrap(): Promise<void> {
 
   // C-46 / D-46a：项目笔记（存版本 + 从回答里切 room-note + 拼 Prompt 用）
   const github = new GithubSyncService({ db, settings, emit: broadcast });
-  if (!cliRequested) github.start();
   const notes = new NotesService({
     db,
     queue,
@@ -374,6 +373,8 @@ async function bootstrap(): Promise<void> {
   });
   // §32 第 3 步：收拾上次崩溃留下的半截数据；任何一项失败都不挡启动（见 startup-repair.ts）
   const recoveredRuns = cliRequested ? 0 : (await runStartupRepairs({ db, queue, voice, jobs, chat })).recoveredRuns;
+  // 后台同步等启动修复收尾完再拉起
+  if (!cliRequested) github.start();
 
   const world = new WorldService({ db, queue, emit: broadcast, knownAgents: () => repo.listAgents().map((agent) => agent.id), agentName: (id) => repo.listAgents().find((agent) => agent.id === id)?.displayName ?? id, dbPath: join(userData, "room.db") });
   let worldReady = false;
