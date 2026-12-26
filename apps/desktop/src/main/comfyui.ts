@@ -36,6 +36,8 @@ export interface ComfyUiConfig {
   pollIntervalMs?: number;
   /** 问一次「活着没有」的超时 */
   healthTimeoutMs?: number;
+  /** 收尾和释放显存的请求（看队列 / 删队列 / 打断 / free）每一个最多等多久 */
+  cleanupTimeoutMs?: number;
 }
 
 export interface ComfyUiDrawInput {
@@ -69,6 +71,7 @@ type FetchFn = typeof fetch;
 const DEFAULT_TOTAL_TIMEOUT_MS = 300_000;
 const DEFAULT_POLL_INTERVAL_MS = 400;
 const DEFAULT_HEALTH_TIMEOUT_MS = 1_000;
+const DEFAULT_CLEANUP_TIMEOUT_MS = 5_000;
 
 export class ComfyUiClient {
   readonly #cfg: ComfyUiConfig;
@@ -190,20 +193,42 @@ export class ComfyUiClient {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ delete: [id] }),
+        signal: this.#cleanupSignal(),
       });
     } catch {
-      // 删队列失败就靠下面的 interrupt（如果确认在跑）
+      // 删队列失败 / 超时就靠下面的 interrupt（如果确认在跑）
     }
-    if (running) await this.interrupt();
+    // 上面的请求可能等到超时：这期间当前任务换了人，就不能再打断（会停掉下一张）
+    if (running && this.#activePromptId === id) await this.interrupt();
   }
 
   /** GET /queue 看我们的 prompt 是不是正在执行的那个（不是就只排队，删掉就行） */
   async #isRunning(promptId: string): Promise<boolean> {
     try {
-      const res = await this.#fetch(new URL("/queue", this.#cfg.baseUrl));
+      const res = await this.#fetch(new URL("/queue", this.#cfg.baseUrl), { signal: this.#cleanupSignal() });
       if (!res.ok) return false;
       const body = (await res.json()) as { queue_running?: unknown[] };
       return (body.queue_running ?? []).some((entry) => Array.isArray(entry) && entry[1] === promptId);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 让 ComfyUI 卸掉模型、把显存让出来（POST /free，issue #163：画图之后接语音）。
+   * ComfyUI 画完不会自己卸模型。它收到请求先回 200、随后由工作线程卸载，所以 true 只表示「它接下了」。
+   * 没开 / 版本太旧 / 超时返回 false，不抛错：调用方照常往下走。
+   */
+  async free(): Promise<boolean> {
+    try {
+      const res = await this.#fetch(new URL("/free", this.#cfg.baseUrl), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ unload_models: true, free_memory: true }),
+        signal: this.#cleanupSignal(),
+      });
+      await res.body?.cancel();
+      return res.ok;
     } catch {
       return false;
     }
@@ -213,10 +238,18 @@ export class ComfyUiClient {
   async interrupt(): Promise<void> {
     if (this.#activePromptId === null) return;
     try {
-      await this.#fetch(new URL("/interrupt", this.#cfg.baseUrl), { method: "POST" });
+      await this.#fetch(new URL("/interrupt", this.#cfg.baseUrl), { method: "POST", signal: this.#cleanupSignal() });
     } catch {
-      // 打断失败不影响本地状态：任务照样按取消收尾，结果到达时丢掉
+      // 打断失败 / 超时不影响本地状态：任务照样按取消收尾，结果到达时丢掉
     }
+  }
+
+  /**
+   * 收尾请求自己的期限（issue #193 F6）：不能用画图那个 signal（它这时已经 abort 了），
+   * 也不能没有期限——ComfyUI 卡住会让整条显卡队列一直不动。
+   */
+  #cleanupSignal(): AbortSignal {
+    return AbortSignal.timeout(this.#cfg.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS);
   }
 
   #buildPrompt(input: { prompt: string; width: number; height: number; seed: number }): Record<string, unknown> {
