@@ -36,7 +36,10 @@ export interface ComfyUiConfig {
   pollIntervalMs?: number;
   /** 问一次「活着没有」的超时 */
   healthTimeoutMs?: number;
-  /** 收尾和释放显存的请求（看队列 / 删队列 / 打断 / free）每一个最多等多久 */
+  /**
+   * 收尾和释放显存的请求（看队列 / 删队列 / 打断 / free）每一个最多等多久。
+   * 只给代码内部和测试用：loadComfyUiConfigFile 不从 comfyui.json 读它。
+   */
   cleanupTimeoutMs?: number;
 }
 
@@ -78,6 +81,8 @@ export class ComfyUiClient {
   readonly #fetch: FetchFn;
   /** 正在跑的 prompt_id（打断用） */
   #activePromptId: string | null = null;
+  /** 第几次 draw()：收尾时用来分清「当前任务清空了」和「换了下一张」 */
+  #drawCount = 0;
 
   constructor(config: ComfyUiConfig, fetchFn: FetchFn = fetch) {
     this.#cfg = config;
@@ -122,6 +127,7 @@ export class ComfyUiClient {
     const prompt = this.#buildPrompt({ prompt: input.prompt, width, height, seed: input.seed });
     const clientId = `room-${Date.now()}-${Math.trunc(Math.random() * 1e6)}`;
     const interval = this.#cfg.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    this.#drawCount += 1;
 
     // 总时限从 draw() 一开始算（不是等 /prompt 回来才算）；所有请求都吃这个 signal（林离 #123）
     const deadline = new AbortController();
@@ -187,6 +193,7 @@ export class ComfyUiClient {
   async cancelActive(): Promise<void> {
     const id = this.#activePromptId;
     if (id === null) return;
+    const drawCount = this.#drawCount;
     const running = await this.#isRunning(id);
     try {
       await this.#fetch(new URL("/queue", this.#cfg.baseUrl), {
@@ -198,8 +205,9 @@ export class ComfyUiClient {
     } catch {
       // 删队列失败 / 超时就靠下面的 interrupt（如果确认在跑）
     }
-    // 上面的请求可能等到超时：这期间当前任务换了人，就不能再打断（会停掉下一张）
-    if (running && this.#activePromptId === id) await this.interrupt();
+    // 上面的请求可能等到超时：这期间开始了下一张，就不能再打断（会停掉下一张）。
+    // 只是当前任务被清空（用户取消后 draw() 先结束了）仍要打断
+    if (running && this.#drawCount === drawCount) await this.#sendInterrupt();
   }
 
   /** GET /queue 看我们的 prompt 是不是正在执行的那个（不是就只排队，删掉就行） */
@@ -218,14 +226,15 @@ export class ComfyUiClient {
    * 让 ComfyUI 卸掉模型、把显存让出来（POST /free，issue #163：画图之后接语音）。
    * ComfyUI 画完不会自己卸模型。它收到请求先回 200、随后由工作线程卸载，所以 true 只表示「它接下了」。
    * 没开 / 版本太旧 / 超时返回 false，不抛错：调用方照常往下走。
+   * opts.signal：调用方取消时立刻返回 false，不用等到期限。
    */
-  async free(): Promise<boolean> {
+  async free(opts: { signal?: AbortSignal } = {}): Promise<boolean> {
     try {
       const res = await this.#fetch(new URL("/free", this.#cfg.baseUrl), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ unload_models: true, free_memory: true }),
-        signal: this.#cleanupSignal(),
+        signal: combineSignals(opts.signal, this.#cleanupSignal()),
       });
       await res.body?.cancel();
       return res.ok;
@@ -237,6 +246,10 @@ export class ComfyUiClient {
   /** 打断正在跑的任务（「停」/取消用）。没有在跑的任务就什么都不做 */
   async interrupt(): Promise<void> {
     if (this.#activePromptId === null) return;
+    await this.#sendInterrupt();
+  }
+
+  async #sendInterrupt(): Promise<void> {
     try {
       await this.#fetch(new URL("/interrupt", this.#cfg.baseUrl), { method: "POST", signal: this.#cleanupSignal() });
     } catch {

@@ -130,6 +130,9 @@ function historyBlocks(input: DiscussionPromptInput): {
         blocks.push(block(input.nonce, "长度说明", `因长度上限，这里有 ${note.omittedBefore} 条较早的用户发言没有带上`));
       }
       blocks.push(block(input.nonce, `human 的消息 ${note.message.id}；类型 human_note（轮外发言）`, note.message.content));
+      if (note.omittedAfter > 0) {
+        blocks.push(block(input.nonce, "长度说明", `因长度上限，这里有 ${note.omittedAfter} 条之后的用户发言没有带上`));
+      }
     }
   };
 
@@ -174,7 +177,7 @@ function historyBlocks(input: DiscussionPromptInput): {
 }
 
 /** 超过上限时保留第一条（通常是议题说明）和最新的若干条，并记下中间省略了几条 */
-function betweenRoundNotes(input: DiscussionPromptInput): { message: Message; omittedBefore: number }[] {
+function betweenRoundNotes(input: DiscussionPromptInput): { message: Message; omittedBefore: number; omittedAfter: number }[] {
   const notes = input.notes ?? [];
   if (notes.some((message) => message.kind !== "human_note" || message.roundId !== null ||
     message.projectId !== input.round.projectId)) {
@@ -189,8 +192,9 @@ function betweenRoundNotes(input: DiscussionPromptInput): { message: Message; om
     used += rest[start]!.content.length;
   }
   return [
-    { message: first, omittedBefore: 0 },
-    ...rest.slice(start).map((message, index) => ({ message, omittedBefore: index === 0 ? start : 0 })),
+    // 后面一条都放不下时，省略条数记在第一条后面，不能悄悄丢掉
+    { message: first, omittedBefore: 0, omittedAfter: start === rest.length ? start : 0 },
+    ...rest.slice(start).map((message, index) => ({ message, omittedBefore: index === 0 ? start : 0, omittedAfter: 0 })),
   ];
 }
 

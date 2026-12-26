@@ -545,7 +545,7 @@ export class MediaJobsService {
       // 放在队列里做（这时不会有我们的画图在跑）。释放不成不算语音失败：显存够就照样合成得出来。
       try {
         const comfy = this.deps.comfy();
-        if (comfy !== null && !(await comfy.free())) {
+        if (comfy !== null && !(await comfy.free({ signal: controller.signal })) && !controller.signal.aborted) {
           console.warn("[comfyui] 合成语音前没能让 ComfyUI 释放显存（没开、超时或不支持 /free），照常合成");
         }
       } catch (error) {
