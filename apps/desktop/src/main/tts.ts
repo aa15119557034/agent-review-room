@@ -168,6 +168,29 @@ export function waitChildExit(child: ChildExitLike, ms: number): Promise<boolean
 }
 
 /**
+ * 引擎自己的输出要不要原样进日志（默认不要，只认 ROOM_TTS_DEBUG=1）。
+ *
+ * main 的 console.warn 会抄进 `<数据目录>/logs/main.log`（C-51），那个文件是要请用户发给开发者的；
+ * 引擎是第三方的（torch / CUDA / 模型代码），它打印的东西里可能就是正在朗读的那段文字。
+ */
+export function forwardEngineOutput(flag: string | undefined): boolean {
+  return flag === "1";
+}
+
+/** 引擎 stderr 的摘要：非空行数和字节数，不含内容 */
+export function summarizeEngineChunk(chunk: string): { lines: number; bytes: number } {
+  let lines = 0;
+  for (const line of chunk.split(/\r?\n/)) if (line.trim() !== "") lines += 1;
+  return { lines, bytes: Buffer.byteLength(chunk, "utf8") };
+}
+
+/** stdout 上认不出来的一行怎么记：默认只说多长，调试时给前 200 字 */
+export function describeUnparsableLine(flag: string | undefined, line: string): string {
+  if (forwardEngineOutput(flag)) return `${line.length} 字：${line.slice(0, 200)}`;
+  return `${line.length} 字（内容不进日志；要原话时设 ROOM_TTS_DEBUG=1）`;
+}
+
+/**
  * 独立进程的客户端。一个实例一个进程；`synthesize` 串行（一次只跑一个，显卡一次只跑一个）。
  */
 export class TtsRunner {
@@ -314,8 +337,13 @@ export class TtsRunner {
       });
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", (chunk: string) => {
-        // 引擎的日志进 main 的控制台，不进 renderer、不进 git
-        for (const line of chunk.split(/\r?\n/)) if (line.trim() !== "") console.warn("[tts]", line.trim());
+        // 引擎的日志默认只记行数和字节数（原因见 forwardEngineOutput）
+        if (forwardEngineOutput(process.env["ROOM_TTS_DEBUG"])) {
+          for (const line of chunk.split(/\r?\n/)) if (line.trim() !== "") console.warn("[tts]", line.trim());
+          return;
+        }
+        const { lines, bytes } = summarizeEngineChunk(chunk);
+        if (lines > 0) console.warn(`[tts] 引擎日志 ${lines} 行 / ${bytes} 字节（内容不进日志；要原话时设 ROOM_TTS_DEBUG=1）`);
       });
       child.on("error", (error) => fail(new TtsUnavailableError("语音合成进程起不来：" + error.message)));
       child.on("exit", (code) => {
@@ -347,7 +375,7 @@ export class TtsRunner {
     try {
       reply = JSON.parse(line) as RunnerReply;
     } catch {
-      console.warn("[tts] 看不懂的一行输出：", line.slice(0, 200));
+      console.warn("[tts] 看不懂的一行输出：" + describeUnparsableLine(process.env["ROOM_TTS_DEBUG"], line));
       return;
     }
     if (reply.type === "ready") {
@@ -359,7 +387,7 @@ export class TtsRunner {
       return;
     }
     if (this.#pending === null || this.#pending.id !== reply.id) {
-      console.warn("[tts] 收到不认识的回应：", line.slice(0, 200));
+      console.warn("[tts] 收到不认识的回应：" + describeUnparsableLine(process.env["ROOM_TTS_DEBUG"], line));
       return;
     }
     const pending = this.#pending;
