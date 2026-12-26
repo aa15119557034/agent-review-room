@@ -146,8 +146,6 @@ export class RemoteRun {
   }
 
   start(): void {
-    // 订阅者必须在 leaseMs 内连上事件流，否则视为 Orchestrator 已经不在了
-    this.armLease();
     this.totalTimer = setTimeout(
       () => this.stop({ outcome: "timed_out", kind: "total" }),
       this.limits.totalTimeoutMs,
@@ -190,6 +188,9 @@ export class RemoteRun {
       return;
     }
     this.child = child;
+    // 订阅者必须在 leaseMs 内连上事件流，否则视为 Orchestrator 已经不在了。
+    // 从 spawn 返回后才计时：spawn 是同步的，机器慢时会卡住事件循环，这段时间主控端没有机会连上来
+    this.armLease();
 
     child.once("spawn", () => this.push({ type: "started", seq: 0, ts: "" }));
     child.once("error", (err) => {
