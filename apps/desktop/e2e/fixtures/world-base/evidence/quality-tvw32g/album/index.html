@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>港湾岛 · 四季气象</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d222c;color:#f6f2df;font:15px/1.55 "Microsoft YaHei",system-ui,sans-serif}main{max-width:1390px;margin:auto;padding:clamp(16px,3.6vw,48px)}header,nav,.flex,footer,.pick{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between;margin-bottom:24px}h1{margin:4px 0;font:normal clamp(28px,3.8vw,49px)/1.32 STZhongsong,SimSun,serif;letter-spacing:.08em}small,footer{color:#a7c7c7}small{font:600 12px "Segoe UI",sans-serif;letter-spacing:.18em}a{color:#9dded7;text-decoration:none}a:hover{text-decoration:underline}button,select{appearance:none;background:#20424d;color:#edf6ee;cursor:pointer;border:0;border-radius:9px;padding:10px 15px;font:inherit;line-height:1.2}select{background:#35616a url("data:image/svg+xml,%3Csvg xmlns='htt<path>' viewBox='0 0 20 20'%3E%3Cpath d='M4 7l6 6 6-6' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E") right 10px center/16px no-repeat;padding-right:34px}button:hover,select:hover{background-color:#365c64}button[aria-pressed=true]{background:#f4d08e;color:#152d35}button:focus-visible,select:focus-visible{outline:2px solid #faf8ec;outline-offset:2px}figure{margin:16px 0 12px;background:#0a1a20;overflow:hidden;border-radius:12px;display:grid;place-items:center}img,video{display:block;max-height:72vh;width:100%;object-fit:contain}[hidden]{display:none!important}nav{gap:7px}.pick{margin:12px 0}.pick button{font-size:14px;padding:9px 13px}.flex{justify-content:space-between}.caption{font-size:17px;color:#e6ebdd}footer{font-size:13px;justify-content:space-between;border-top:1px solid #315461;margin-top:26px;padding-top:18px}.muted{font-size:14px;color:#b3cacc}aside{margin-top:18px}p{margin:6px 0}
+
+details{margin-top:24px;border-top:1px solid #315461;padding-top:18px}
+summary{cursor:pointer;color:#f4d08e}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0}
+.metrics h2{margin:0 0 6px;font-size:18px;font-weight:600}.pair{display:grid;grid-template-columns:5em 1fr 4.1em;align-items:center;gap:5px 10px;margin:19px 0}.pair em{font-style:normal;grid-row:span 2}.pair i{display:block;height:8px;background:#789099;border-radius:2px}.pair i:last-of-type{background:#86dfc4}.pair span{text-align:right;font:14px Consolas,monospace;color:#adc6c9}.pair span:last-child{color:#86dfc4}
+@media(max-width:700px){.metrics{grid-template-columns:1fr;gap:10px}}
+</style>
+<main>
+<header><div><small>X-51　 /　TVW32G</small><h1>港湾岛 · 岛上一年</h1></div>
+<div class="muted">实机画面　/　四季与天气<br>1280 × 800</div></header>
+<nav id="areas"></nav>
+<div class="pick" id="sky"></div>
+<figure><img id="still" alt="港湾岛天气实拍"><video hidden controls playsinline preload="none" poster="seasons.jpg" src="X51-TVW32G-weather.mp4"></video></figure>
+<div class="flex"><span class="caption" id="caption"></span><div class="flex" id="actions"><button id="back" aria-label="上一幅">←</button><button id="next" aria-label="下一幅">→</button>　<a id="open" target="_blank" rel="noopener">打开原图 ↗</a></div></div>
+<aside class="muted"><p>进入游戏后，点左上角「天气」选择季节和天气，或用七个滑杆自由组合。勾选「自动演变」后，每 45 秒进入该季节的下一种天气。</p>
+<p>试试先下暴雪，沿林间小径走几步，再回头看脚印。选「雪融」后观察积雪变成湿地。左上角设置可开声音，雷暴有闪光。</p></aside>
+<details><summary>加载与流畅度实测　/　展开对照</summary>
+<p class="muted">上方灰色为四季初版 TVW32C，下方绿色为分阶段预编译版 TVW32G。两版使用相同相机和采样设置，耗时越短越好。</p>
+<div class="metrics"><div><h2>冷启动到首次按键移动 · 秒</h2><div class="pair"><em>草坡</em><i style="width:82.42%"></i><span>37.09</span><i style="width:71.68%"></i><span>32.26</span></div><div class="pair"><em>街道</em><i style="width:93.25%"></i><span>41.96</span><i style="width:76.26%"></i><span>34.32</span></div><div class="pair"><em>W1 店铺</em><i style="width:91.92%"></i><span>41.37</span><i style="width:75.52%"></i><span>33.98</span></div></div><div><h2>首次切换后的最长帧 · 毫秒</h2><div class="pair"><em>阵雨</em><i style="width:97.46%"></i><span>126.7</span><i style="width:26.69%"></i><span>34.7</span></div><div class="pair"><em>飘雪</em><i style="width:30.38%"></i><span>39.5</span><i style="width:16.46%"></i><span>21.4</span></div><div class="pair"><em>扬尘</em><i style="width:28.77%"></i><span>37.4</span><i style="width:16.00%"></i><span>20.8</span></div></div></div><p>从地图点击到首次看见瀑布，耗时 89.3 → 42.2 毫秒。回街耗时 28.6 → 32.2 毫秒。冷启动草坡路线上最长帧 66.2 → 16.3 毫秒。</p><p>12 段键盘实走共 6,861 帧。首间隔另计，最长 36.3 毫秒，其中动态天气最长 25.0 毫秒。</p><p>另测同一配置关闭后重开，从开始加载到场景就绪耗时 18.60 → 19.51 秒。该项未见提升。</p><p class="muted">冷启动按每条路线新开进程和配置目录各测一次，未清理系统或驱动缓存。天气切换各记录 85 帧。实走按原比例晴天、精细档天气和原比例天气的顺序进行，后两轮共用已加载的资源。</p>
+</details>
+<footer><span>拍摄使用固定时钟，实际行走帧率另测。</span></footer>
+<script>
+const groups=[{"title":"站前四季","rows":[{"title":"春 晴朗","path":"afternoon-spring_clear_art-a-street.jpg"},{"title":"夏 晴朗","path":"afternoon-summer_clear_art-a-street.jpg"},{"title":"秋 晴朗","path":"afternoon-autumn_clear_art-a-street.jpg"},{"title":"冬 晴朗","path":"afternoon-winter_clear_art-a-street.jpg"},{"title":"春 海风","path":"afternoon-spring_breeze_art-a-street.jpg"},{"title":"夏 阴天","path":"afternoon-summer_cloudy_art-a-street.jpg"},{"title":"春 海雾","path":"afternoon-spring_mist_art-a-street.jpg"},{"title":"春 细雨","path":"afternoon-spring_drizzle_art-a-street.jpg"},{"title":"夏 阵雨","path":"afternoon-summer_rain_art-a-street.jpg"},{"title":"夏 大雨","path":"afternoon-summer_downpour_art-a-street.jpg"},{"title":"夏 雷暴","path":"afternoon-summer_storm_art-a-street.jpg"},{"title":"秋 扬尘","path":"afternoon-autumn_dust_art-a-street.jpg"},{"title":"冬 雨夹雪","path":"afternoon-winter_sleet_art-a-street.jpg"},{"title":"冬 飘雪","path":"afternoon-winter_snow_art-a-street.jpg"},{"title":"冬 暴雪","path":"afternoon-winter_blizzard_art-a-street.jpg"},{"title":"冬 冰霜","path":"afternoon-winter_frost_art-a-street.jpg"},{"title":"冬 雪融","path":"afternoon-winter_thaw_art-a-street.jpg"}]},{"title":"西林与草坡","rows":[{"title":"林径 · 春 晴朗","path":"afternoon-spring_clear_near.jpg"},{"title":"林径 · 夏 海风","path":"afternoon-summer_breeze_near.jpg"},{"title":"林径 · 秋 海风","path":"afternoon-autumn_breeze_near.jpg"},{"title":"林径 · 冬 飘雪","path":"afternoon-winter_snow_near.jpg"},{"title":"林径 · 冬 暴雪","path":"afternoon-winter_blizzard_near.jpg"},{"title":"花田 · 秋 海风","path":"afternoon-autumn_breeze_nano-wide.jpg"},{"title":"林缘 · 秋 扬尘","path":"afternoon-autumn_dust_wood.jpg"},{"title":"林缘 · 冬 暴雪","path":"afternoon-winter_blizzard_wood.jpg"},{"title":"草坪 · 夏 海风","path":"afternoon-summer_breeze_lawn.jpg"},{"title":"草坪 · 秋 海风","path":"afternoon-autumn_breeze_lawn.jpg"},{"title":"草坪 · 冬 飘雪","path":"afternoon-winter_snow_lawn.jpg"},{"title":"林缘 · 秋 晴朗","path":"afternoon-autumn_clear_wood.jpg"},{"title":"林地 · 冬 飘雪","path":"afternoon-winter_snow_down.jpg"}]},{"title":"海岸与河谷","rows":[{"title":"浅滩 · 夏 雷暴","path":"afternoon-summer_storm_wet-bluff.jpg"},{"title":"海港 · 夏 海风","path":"afternoon-summer_breeze_sample-e-harbour.jpg"},{"title":"海港 · 春 晴朗","path":"afternoon-spring_clear_sample-e-harbour.jpg"},{"title":"海港 · 夏 雷暴","path":"afternoon-summer_storm_sample-e-harbour.jpg"},{"title":"瀑布 · 秋 海雾","path":"afternoon-autumn_mist_cascade-overview.jpg"},{"title":"河湾 · 冬 冰霜","path":"afternoon-winter_frost_river-bend.jpg"},{"title":"全岛 · 冬 暴雪","path":"afternoon-winter_blizzard_island-aerial.jpg"},{"title":"砾石滩 · 冬 冰霜","path":"afternoon-winter_frost_wet-grit.jpg"},{"title":"全岛 · 春 晴朗","path":"afternoon-spring_clear_island-aerial.jpg"}]},{"title":"街巷与室内","rows":[{"title":"商住街 · 秋 扬尘","path":"afternoon-autumn_dust_bay02-2.jpg"},{"title":"便利店内 · 冬 暴雪","path":"afternoon-winter_blizzard_shop-interior.jpg"},{"title":"便利店 · 冬 飘雪","path":"afternoon-winter_snow_store-wide.jpg"},{"title":"便利店内 · 夏 阵雨","path":"afternoon-summer_rain_shop-interior.jpg"},{"title":"商住街 · 冬 飘雪","path":"afternoon-winter_snow_bay02-2.jpg"},{"title":"巷道 · 春 细雨","path":"afternoon-spring_drizzle_road-1.jpg"},{"title":"巷道 · 冬 飘雪","path":"afternoon-winter_snow_road-1.jpg"},{"title":"巷道 · 夏 雷暴","path":"afternoon-summer_storm_road-1.jpg"},{"title":"门口 · 春 细雨","path":"afternoon-spring_drizzle_store-close.jpg"},{"title":"街道 · 冬 飘雪","path":"afternoon-winter_snow_station-street.jpg"}]},{"title":"黄昏","rows":[{"title":"商住街 · 秋 扬尘","path":"evening-autumn_dust_bay02-2.jpg"},{"title":"海港 · 春 海雾","path":"evening-spring_mist_sample-e-harbour.jpg"},{"title":"站前 · 夏 雷暴","path":"evening-summer_storm_art-a-street.jpg"},{"title":"林径 · 冬 飘雪","path":"evening-winter_snow_near.jpg"},{"title":"站前 · 冬 暴雪","path":"evening-winter_blizzard_art-a-street.jpg"},{"title":"林缘 · 秋 海风","path":"evening-autumn_breeze_wood.jpg"},{"title":"便利店 · 冬 飘雪","path":"evening-winter_snow_store-wide.jpg"}]},{"title":"夜间","rows":[{"title":"站前 · 冬 飘雪","path":"night-winter_snow_art-a-street.jpg"},{"title":"便利店 · 冬 飘雪","path":"night-winter_snow_store-wide.jpg"},{"title":"站前 · 夏 阵雨","path":"night-summer_rain_art-a-street.jpg"},{"title":"站前 · 夏 雷暴","path":"night-summer_storm_art-a-street.jpg"},{"title":"站前 · 春 海雾","path":"night-spring_mist_art-a-street.jpg"},{"title":"商住街 · 冬 暴雪","path":"night-winter_blizzard_bay02-2.jpg"},{"title":"浅滩 · 夏 雷暴","path":"night-summer_storm_wet-bluff.jpg"},{"title":"河湾 · 冬 冰霜","path":"night-winter_frost_river-bend.jpg"}]},{"title":"交互实拍","rows":[{"title":"天气面板","path":"squall.jpg"},{"title":"街道 · 雨","path":"walk-rain.jpg"},{"title":"街道 · 霜","path":"walk-frost.jpg"},{"title":"西林 · 尘","path":"walk-dust.jpg"},{"title":"西林 · 雪","path":"walk-snow.jpg"},{"title":"浅滩 · 雷暴","path":"walk-storm.jpg"},{"title":"室内避雪","path":"shelter.jpg"}]}];
+const $=s=>document.querySelector(s);
+let tab=0,pos=0;
+function tabs(id,labels,selected,go){
+ const group=$(id);group.replaceChildren(...labels.map((text,i)=>{
+   const button=document.createElement('button');button.textContent=text;
+   button.setAttribute('aria-pressed',i===selected);button.onclick=()=>go(i);return button;
+ }));
+}
+function show(){
+ const movie=tab===groups.length;
+ const vid=$('video'),photo=$('#still');
+ vid.hidden=!movie;photo.hidden=movie;$('#actions').hidden=$('#sky').hidden=movie;
+ if(!movie)vid.pause();
+ tabs('#areas',[...groups.map(g=>g.title),'32 秒短片'],tab,i=>{tab=i;pos=0;show()});
+ if(movie){$('#caption').textContent='12 段实机镜头　·　1080p　/　立体声';return}
+ const rows=groups[tab].rows,item=rows[pos];
+ tabs('#sky',rows.map(x=>x.title),pos,i=>{pos=i;show()});
+ photo.src=$('#open').href=item.path;photo.alt=$('#caption').textContent=groups[tab].title+'　/　'+item.title;
+}
+function move(n){if(tab<groups.length){const len=groups[tab].rows.length;pos=(pos+len+n)%len;show()}}
+$('#back').onclick=()=>move(-1);$('#next').onclick=()=>move(1);
+addEventListener('keydown',e=>{if(tab===groups.length)return;if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)});
+show();
+</script></main></html>
+
+
