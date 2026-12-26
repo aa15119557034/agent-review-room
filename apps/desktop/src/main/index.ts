@@ -16,14 +16,14 @@ import {
 import { APP_DISPLAY_NAME, type AppEntry } from "./shell-policy";
 import { DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE } from "./window-state";
 import { dirname, join, isAbsolute } from "node:path";
-import { openDatabase, readResearchPlan, repairInterruptedRuns, WriteQueue } from "@room/db";
+import { openDatabase, readResearchPlan, WriteQueue } from "@room/db";
 import { HttpRemoteAgentAdapter, queueWhenBusy } from "@room/remote-client";
 import { IMAGE_URL_SCHEME, AUDIO_URL_SCHEME, IPC_CHANNELS, type ControlEvent } from "@room/schemas";
 import { ChatService } from "./chat";
 import { GithubSyncService } from "./github";
 import { NotesService } from "./notes";
 import { DiscussionService } from "./discussion";
-import { repairInterruptedTurns } from "./discussion-repair";
+import { repairOrWarn, runStartupRepairs } from "./startup-repair";
 import { createDispatcher } from "./ipc";
 import { ComfyUiClient, loadComfyUiConfigFile } from "./comfyui";
 import { MediaService } from "./media";
@@ -191,9 +191,6 @@ async function bootstrap(): Promise<void> {
     emit: broadcast,
     now: () => new Date().toISOString(),
   });
-  const repairedVoice = cliRequested ? 0 : voice.repairInterrupted();
-  if (repairedVoice > 0) console.warn(`[voice] 收尾了 ${repairedVoice} 条上次没转完的录音（应用重启，转写中断）`);
-
   // D-34a：选文件 / 表情用的对话框。renderer 只拿 ref，拿不到路径
   const comfyConfig = loadComfyUiConfigFile(join(userData, "comfyui.json"));
   if (comfyConfig === null) console.warn("[comfyui] 没有配置 userData/comfyui.json，本机画图不可用");
@@ -247,10 +244,6 @@ async function bootstrap(): Promise<void> {
     now: () => new Date().toISOString(),
   });
 
-  // 上次崩掉 / 被强杀留下的画图任务统一收尾（契约 media.ts：不留「生成中」）
-  const repairedMedia = cliRequested ? 0 : await jobs.repairInterrupted();
-  if (repairedMedia > 0) console.warn(`[media] 收尾了 ${repairedMedia} 个上次没跑完的画图任务`);
-
   const media = new MediaService({
     db,
     store: mediaStore,
@@ -266,23 +259,9 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  // §32 第 3 步：上次崩溃留下的 QUEUED / STARTING / RUNNING 统一标成 interrupted
-  // 讨论室的 Turn / 轮先收尾（它连 Run 一起结），剩下的 Run 再交给通用修复
-  // 修不动（脏数据、库正忙）只记日志：不能因为一行坏数据让应用起不来
-  let repairedTurns = 0;
-  if (!cliRequested) {
-    try {
-      repairedTurns = await repairInterruptedTurns(db, queue);
-    } catch (error) {
-      console.warn("[discussion] 启动时收尾没答完的发言失败，先继续启动：", error instanceof Error ? error.message : String(error));
-    }
-  }
-  if (repairedTurns > 0) console.warn(`[discussion] 收尾了 ${repairedTurns} 次上次没答完的发言（应用重启，回答中断）`);
-  const repaired = cliRequested ? { repaired: [] as unknown[] } : await repairInterruptedRuns(db, queue);
-
   const settings = new SettingsStore(join(userData, "settings.json"), safeStorage);
   // 旧设置里的 Reviewer 节点 -> user-pc（幂等）：多节点有了 Token 存储，单次评审照旧
-  migrateLegacyReviewerNode(db, settings);
+  await repairOrWarn("nodes", "把旧的评审节点迁进节点列表", () => migrateLegacyReviewerNode(db, settings));
 
   let discussion: DiscussionService | null = null;
   let research: ProjectResearchService | null = null;
@@ -393,8 +372,8 @@ async function bootstrap(): Promise<void> {
       return queueWhenBusy(adapter);
     },
   });
-  const repairedChat = cliRequested ? 0 : await chat.repairInterrupted();
-  if (!cliRequested) await chat.repairPendingImmersive();
+  // §32 第 3 步：收拾上次崩溃留下的半截数据；任何一项失败都不挡启动（见 startup-repair.ts）
+  const recoveredRuns = cliRequested ? 0 : (await runStartupRepairs({ db, queue, voice, jobs, chat })).recoveredRuns;
 
   const world = new WorldService({ db, queue, emit: broadcast, knownAgents: () => repo.listAgents().map((agent) => agent.id), agentName: (id) => repo.listAgents().find((agent) => agent.id === id)?.displayName ?? id, dbPath: join(userData, "room.db") });
   let worldReady = false;
@@ -524,7 +503,7 @@ async function bootstrap(): Promise<void> {
     nodes,
     research,
     appVersion: app.getVersion(),
-    recoveredRuns: repaired.repaired.length + repairedChat,
+    recoveredRuns,
     emit: broadcast,
   });
 
