@@ -13,21 +13,27 @@ import {
 import { dirname, join, resolve, sep } from "node:path";
 import yauzl from "yauzl";
 import type { CommandRequest, ControlEvent, PackErrorCode, PackId, PackProgress, PackStatus, Packs } from "@room/schemas";
+import { ASR_MODEL_VERSION, ASR_RUNTIME_VERSION } from "./asr-paths";
 import { TTS_MODEL_VERSION, TTS_RUNTIME_VERSION } from "./tts-paths";
 
 /**
  * 包的应用内导入（#209，契约 #214）。
  *
- * - packs.list：按登记表扫描安装目录 / LOCALAPPDATA / resources 下的 tts 目录，报 installed / missing / incomplete / version_mismatch。
- * - packs.import：main 弹选择框；zip 或文件夹 → 暂存到 staging → 读 pack.json 认包 → 校验必需项和版本 → 原子移动到 tts 目录。
+ * - packs.list：按登记表扫描安装目录 / LOCALAPPDATA / resources 下的 tts、asr 目录，报 installed / missing / incomplete / version_mismatch。
+ * - packs.import：main 弹选择框；zip 或文件夹 → 暂存到 staging → 读 pack.json 认包 → 校验必需项和版本 → 原子移动到 tts 或 asr 目录。
  * - 进度与结果走 packs.updated；失败给原因码，不抛原始异常。
  *
- * 包目录布局：zip 根（或它下面一层 tts/）里放 pack.json {id, version} 和包内容：
+ * 包目录布局：zip 根（或它下面一层 tts/、asr/）里放 pack.json {id, version} 和包内容：
  *   tts-runtime: python/ site-packages/ index-tts/ runtime.json
  *   tts-model:   models/IndexTTS-2/（含 model.json）
+ *   asr-runtime: python/ site-packages/ runtime.json
+ *   asr-model:   models/faster-whisper-small/（含 model.json）
+ * 语音合成装到 tts/，录音转写装到 asr/（两边都有 python/ 和 site-packages/，不能混放）。
  */
 export interface PackDefinition {
   id: PackId;
+  /** 装在哪个目录（评审室\<dir>），也是 zip 里可以多套的那一层 */
+  dir: "tts" | "asr";
   label: string;
   description: string;
   expectedVersion: string | null;
@@ -35,9 +41,10 @@ export interface PackDefinition {
   versionFile: string;
 }
 
-export const PACK_REGISTRY: readonly PackDefinition[] = [
+const TTS_PACKS: readonly PackDefinition[] = [
   {
     id: "tts-runtime",
+    dir: "tts",
     label: "语音运行环境",
     description: "语音合成用的 Python、依赖和 IndexTTS2 代码",
     expectedVersion: TTS_RUNTIME_VERSION,
@@ -46,11 +53,35 @@ export const PACK_REGISTRY: readonly PackDefinition[] = [
   },
   {
     id: "tts-model",
+    dir: "tts",
     label: "语音模型",
     description: "语音合成的 IndexTTS2 模型文件",
     expectedVersion: TTS_MODEL_VERSION,
     required: [join("models", "IndexTTS-2")],
     versionFile: join("models", "IndexTTS-2", "model.json"),
+  },
+];
+
+/** 应用的包登记表（index.ts 传给 PacksService） */
+export const PACK_REGISTRY: readonly PackDefinition[] = [
+  ...TTS_PACKS,
+  {
+    id: "asr-runtime",
+    dir: "asr",
+    label: "录音转写运行环境",
+    description: "把录音转成文字用的 Python 和依赖（需要 NVIDIA 显卡）",
+    expectedVersion: ASR_RUNTIME_VERSION,
+    required: ["python", "site-packages"],
+    versionFile: "runtime.json",
+  },
+  {
+    id: "asr-model",
+    dir: "asr",
+    label: "录音转写模型",
+    description: "faster-whisper small 模型文件",
+    expectedVersion: ASR_MODEL_VERSION,
+    required: [join("models", "faster-whisper-small")],
+    versionFile: join("models", "faster-whisper-small", "model.json"),
   },
 ];
 
@@ -68,6 +99,8 @@ export interface PacksServiceDeps {
   resourcesPath: string;
   localAppData: string | undefined;
   emit: (event: ControlEvent) => void;
+  /** 不给时只登记语音合成的两个包；应用传 PACK_REGISTRY */
+  registry?: readonly PackDefinition[];
 }
 
 class PackImportError extends Error {
@@ -82,7 +115,7 @@ class PackImportError extends Error {
 }
 
 const REPORT_INTERVAL_MS = 150;
-const ZIP_PREFIX = "tts/";
+const ZIP_PREFIXES = ["tts/", "asr/"];
 
 function readVersionFile(path: string): string | null {
   try {
@@ -128,63 +161,69 @@ export class PacksService {
   #lastReport = 0;
   readonly #progress = new Map<PackId, PackProgress>();
 
-  constructor(private readonly deps: PacksServiceDeps) {}
+  readonly #registry: readonly PackDefinition[];
 
-  list(): Packs {
-    return PACK_REGISTRY.map((definition) => this.#status(definition));
+  constructor(private readonly deps: PacksServiceDeps) {
+    this.#registry = deps.registry ?? TTS_PACKS;
   }
 
-  #target: string | null = null;
+  list(): Packs {
+    return this.#registry.map((definition) => this.#status(definition));
+  }
+
+  readonly #targets = new Map<PackDefinition["dir"], string>();
 
   /**
-   * 安装目录：优先 %LOCALAPPDATA%\评审室\tts；这个位置写不了（受限令牌 / 安全软件）就退到 exe 旁边的 tts。
-   * findTtsBundle 本来就会先找 exe 旁边的 tts，所以退回去也能被朗读用上。
+   * 安装目录：优先 %LOCALAPPDATA%\评审室\<dir>；这个位置写不了（受限令牌 / 安全软件）就退到 exe 旁边。
+   * findTtsBundle / findAsrBundle 本来就会先找 exe 旁边，所以退回去也能用上。
    */
-  #targetBase(): string {
-    if (this.#target !== null) return this.#target;
-    const preferred = this.#preferredBase();
-    for (const candidate of [preferred, this.#installDirBase()]) {
+  #targetBase(dir: PackDefinition["dir"]): string {
+    const known = this.#targets.get(dir);
+    if (known !== undefined) return known;
+    const preferred = this.#preferredBase(dir);
+    for (const candidate of [preferred, this.#installDirBase(dir)]) {
       try {
         mkdirSync(candidate, { recursive: true });
         const probe = join(candidate, ".write-test");
         writeFileSync(probe, "1");
         rmSync(probe, { force: true });
-        this.#target = candidate;
+        this.#targets.set(dir, candidate);
         return candidate;
       } catch {
         // 换下一个
       }
     }
-    this.#target = preferred;
+    this.#targets.set(dir, preferred);
     return preferred;
   }
 
-  #installDirBase(): string {
-    return join(this.deps.installDir, "tts");
+  #installDirBase(dir: PackDefinition["dir"]): string {
+    return join(this.deps.installDir, dir);
   }
 
   /** 首选位置：只读查询用这个，不建目录、不探测 */
-  #preferredBase(): string {
+  #preferredBase(dir: PackDefinition["dir"]): string {
     return this.deps.localAppData !== undefined && this.deps.localAppData !== ""
-      ? join(this.deps.localAppData, "评审室", "tts")
-      : this.#installDirBase();
+      ? join(this.deps.localAppData, "评审室", dir)
+      : this.#installDirBase(dir);
   }
 
-  #bases(): string[] {
-    const bases = [this.#installDirBase(), this.#preferredBase(), join(this.deps.resourcesPath, "tts")];
+  #bases(dir: PackDefinition["dir"]): string[] {
+    const bases = [this.#installDirBase(dir), this.#preferredBase(dir), join(this.deps.resourcesPath, dir)];
     return bases.filter((base, index) => bases.indexOf(base) === index);
   }
 
   /**
-   * 所有包按同一个 base 判断：和 findTtsBundle 的搜索顺序一致。
+   * 同一个 dir 的包按同一个 base 判断：和 findTtsBundle / findAsrBundle 的搜索顺序一致。
    * 运行环境和模型分在两个目录时，只认第一个有内容的 base，另一个包显示「没装」——和真正朗读时的结果一致。
    */
-  #sharedBase(): string | null {
-    for (const base of this.#bases()) {
-      const any = PACK_REGISTRY.some(
+  #sharedBase(dir: PackDefinition["dir"]): string | null {
+    for (const base of this.#bases(dir)) {
+      const any = this.#registry.some(
         (definition) =>
-          definition.required.some((item) => existsSync(join(base, item))) ||
-          existsSync(join(base, definition.versionFile)),
+          definition.dir === dir &&
+          (definition.required.some((item) => existsSync(join(base, item))) ||
+            existsSync(join(base, definition.versionFile))),
       );
       if (any) return base;
     }
@@ -192,7 +231,7 @@ export class PacksService {
   }
 
   #status(definition: PackDefinition): PackStatus {
-    const base = this.#sharedBase();
+    const base = this.#sharedBase(definition.dir);
     const progress = this.#progress.get(definition.id) ?? null;
     if (base === null) {
       return {
@@ -275,7 +314,7 @@ export class PacksService {
       this.#progress.set(definition.id, { phase: "checking", doneBytes: staged.bytes, totalBytes: staged.bytes, error: null });
       this.#publish();
       this.#validate(definition, staged.root);
-      this.#install(staged.root, this.#targetBase());
+      this.#install(staged.root, this.#targetBase(definition.dir));
       this.#progress.delete(definition.id);
       this.#publish();
       return { cancelled: false, packId: definition.id, error: null, packs: this.list() };
@@ -298,7 +337,7 @@ export class PacksService {
 
   #definitionById(id: PackId | null): PackDefinition {
     if (id === null) throw new PackImportError("PACK_UNKNOWN", null, "没有指定包");
-    const found = PACK_REGISTRY.find((item) => item.id === id);
+    const found = this.#registry.find((item) => item.id === id);
     if (found === undefined) throw new PackImportError("PACK_UNKNOWN", null, "未知的包 id");
     return found;
   }
@@ -327,7 +366,8 @@ export class PacksService {
             zip.readEntry();
             return;
           }
-          const name = entry.fileName.startsWith(ZIP_PREFIX) ? entry.fileName.slice(ZIP_PREFIX.length) : entry.fileName;
+          const prefix = ZIP_PREFIXES.find((item) => entry.fileName.startsWith(item));
+          const name = prefix === undefined ? entry.fileName : entry.fileName.slice(prefix.length);
           const destination = name === "" ? staging : resolve(staging, name);
           if (name === "" || (destination !== staging && !destination.startsWith(staging + sep))) {
             reject(new PackImportError("PACK_ARCHIVE_INVALID", requested, "压缩包里有不安全的路径"));
@@ -363,11 +403,8 @@ export class PacksService {
   }
 
   #stageFolder(source: string, requested: PackId | null): { definition: PackDefinition; root: string; bytes: number } {
-    const root = existsSync(join(source, "pack.json"))
-      ? source
-      : existsSync(join(source, "tts", "pack.json"))
-        ? join(source, "tts")
-        : source;
+    const nested = ZIP_PREFIXES.map((prefix) => join(source, prefix.slice(0, -1))).find((dir) => existsSync(join(dir, "pack.json")));
+    const root = existsSync(join(source, "pack.json")) ? source : (nested ?? source);
     const definition = this.#manifestOf(root, requested);
     const staging = this.#stagingDir();
     let bytes = 0;
@@ -390,8 +427,9 @@ export class PacksService {
     this.#publish();
   }
 
+  /** 解压前还不知道是哪个包，暂存放在第一个目录里；跨盘时 #install 会退回逐个复制 */
   #stagingDir(): string {
-    const base = this.#targetBase();
+    const base = this.#targetBase("tts");
     const staging = join(base, ".staging-" + Date.now());
     rmSync(staging, { recursive: true, force: true });
     mkdirSync(staging, { recursive: true });

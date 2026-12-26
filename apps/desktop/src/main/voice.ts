@@ -17,7 +17,7 @@ import type { VoiceAudioStore, VoiceRejectedError } from "./voice-store";
 export interface VoiceServiceDeps {
   db: SqliteDatabase;
   store: VoiceAudioStore;
-  /** 没配置（userData/asr.json 缺失）时是 null：import 明确拒绝，不假装成功 */
+  /** 没配置时是 null 或 available() 为 false：import 明确拒绝，不假装成功 */
   transcriber: Transcriber | null;
   emit: (event: ControlEvent) => void;
   now?: () => string;
@@ -30,8 +30,8 @@ export class VoiceService {
 
   /** chat.voice.import：收 base64、校验、落库，然后排队转写 */
   async import(command: CommandRequest<"chat.voice.import">): Promise<VoiceRecording> {
-    if (this.deps.transcriber === null) {
-      throw new ChatError("validation_failed", "本地转写还没配好（userData/asr.json），语音先用不了");
+    if (this.deps.transcriber === null || this.deps.transcriber.available?.() === false) {
+      throw new ChatError("validation_failed", "本地转写还没配好（在「设置 › 扩展包」里导入录音转写的两个包），语音先用不了");
     }
     const bytes = decodeBase64Strict(command.data);
     if (bytes === null) throw new ChatError("validation_failed", "录音数据不是标准 base64");

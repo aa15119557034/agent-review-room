@@ -25,8 +25,14 @@
 import argparse
 import json
 import os
+import site
 import sys
 import traceback
+
+# 导入的转写包自带的 site-packages：用 addsitedir 而不是只靠 PYTHONPATH，.pth 文件也会生效（同 tts/runner.py）
+_BUNDLED_SITE = os.environ.get("ROOM_SITE_PACKAGES")
+if _BUNDLED_SITE:
+    site.addsitedir(_BUNDLED_SITE)
 
 
 def log(*args):
@@ -41,12 +47,8 @@ def add_nvidia_dll_dirs():
     """
     if os.name != "nt":
         return
-    try:
-        import site
-    except Exception:  # noqa: BLE001 - 拿不到就按系统 PATH 试
-        return
     roots = []
-    for base in list(site.getsitepackages()) + [site.getusersitepackages()]:
+    for base in [_BUNDLED_SITE] + list(site.getsitepackages()) + [site.getusersitepackages()]:
         if base and os.path.isdir(os.path.join(base, "nvidia")):
             roots.append(os.path.join(base, "nvidia"))
     for root in roots:

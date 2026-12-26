@@ -8,11 +8,16 @@
 不会退回 CPU。传 `--device cpu` 会被参数校验拒掉；旧 `asr.json` 里写了 `"device": "cpu"` 的按 `auto`
 处理并打一条警告。
 
-## 准备（开发机）
+## 装到别的电脑上
+
+导入 `asr-runtime` 和 `asr-model` 两个包就能用，不用下面这些步骤（见 `docs/封装-安装包.md`）。
+
+## 准备（开发机 / 打包机）
 
 ```powershell
 # 1. 一个装了 faster-whisper 的 Python（模型自带 av，不用系统装 ffmpeg）
-python -m venv E:\AI\TTS\faster-whisper
+#    要打成安装包的话，用语音合成那份可移植 Python 3.11 建 venv
+E:\AI\TTS\pythons\cpython-3.11.13-windows-x86_64-none\python.exe -m venv E:\AI\TTS\faster-whisper
 E:\AI\TTS\faster-whisper\Scripts\pip install faster-whisper
 
 # 2. CUDA 运行时 DLL（Windows 上 CTranslate2 需要；不装会报 Library cublas64_12.dll is not found）
@@ -40,7 +45,7 @@ E:\AI\TTS\faster-whisper\Scripts\pip install nvidia-cublas-cu12 nvidia-cudnn-cu1
 }
 ```
 
-没有 `asr.json` 时 `chat.voice.import` 会明确报「本地转写还没配好」，不会假装转写。
+既没导入包、也没有 `asr.json` 时 `chat.voice.import` 会明确报「本地转写还没配好」，不会假装转写。
 
 ## 真机验证
 
