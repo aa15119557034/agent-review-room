@@ -1,0 +1,47 @@
+# 合并门禁（docs/design/ADR-009-合并门禁.md）。
+# 下面的触发方式都只用 main 上的工作流和脚本；这里从不检出或运行 PR 的代码。
+# 不许把 github.event 里的文字写进 run。
+name: Merge gate
+on:
+  workflow_run:
+    workflows: [Project verification]
+    types: [completed]
+  issue_comment:
+    types: [created, edited, deleted]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  gate:
+    # 手动触发可以选分支，这里只认 main。陌生人的评论在碰到私钥之前就拦掉。
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request && github.event.comment.user.login == 'aa15119557034'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: merge-gate
+      cancel-in-progress: false
+    environment:
+      name: merge-gate
+      deployment: false
+    # 这组权限只给「只看不合」用；合并一律用门禁 App 的令牌。
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      statuses: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node scripts/merge-gate/main.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GATE_APP_ID: ${{ vars.GATE_APP_ID }}
+          GATE_MODE: ${{ vars.GATE_MODE }}
+          GATE_PRIVATE_KEY: ${{ secrets.GATE_PRIVATE_KEY }}

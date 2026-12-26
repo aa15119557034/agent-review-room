@@ -25,6 +25,7 @@ async function run(name,args,cwd=root){
 const mode=process.argv[2]??"all";
 if(!["all","tests","types","build"].includes(mode))throw new Error("Usage: node scripts/verify.mjs [all|tests|types|build]");
 if(mode==="all"||mode==="tests")for(const [name,folder]of suites)await run("tests-"+name,[join(root,"node_modules/tsx/dist/cli.mjs"),"--test",...readdirSync(join(root,folder)).filter(f=>f.endsWith(".test.ts")).map(f=>join(root,folder,f))]);
+if(mode==="all"||mode==="tests"){const folder=join(root,"scripts/merge-gate/test");await run("tests-merge-gate",["--test",...readdirSync(folder).filter(f=>f.endsWith(".test.mjs")).map(f=>join(folder,f))]);}
 if(mode==="all"||mode==="types")for(const [name,config]of types)await run("types-"+name,[join(root,"node_modules/typescript/bin/tsc"),"-p",join(root,config)]);
 if(mode==="all"||mode==="build"){
  await run("build-desktop",["node_modules/electron-vite/bin/electron-vite.js","build"],join(root,"apps/desktop"));

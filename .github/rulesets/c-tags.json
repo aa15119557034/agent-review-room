@@ -1,0 +1,8 @@
+{
+  "name": "门禁 C：存档点不能删改",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/tags/before-merge/**/*"], "exclude": [] } },
+  "rules": [{ "type": "deletion" }, { "type": "update" }, { "type": "non_fast_forward" }],
+  "bypass_actors": []
+}
