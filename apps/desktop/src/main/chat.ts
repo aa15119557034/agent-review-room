@@ -222,6 +222,16 @@ export interface ChatServiceDeps {
 
 const TERMINAL = new Set(["completed", "error", "cancelled", "timed_out"]);
 
+const OUTER_JSON_FENCE = /^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```$/;
+
+/**
+ * C-67（契约见 ChatAgentOutput 的注释）：整段输出恰好是一个 ```json 或无语言标记的代码围栏时，取出里面的内容。
+ * 别的情况原样返回，交给 JSON.parse 判断；围栏里是不是一个合格的对象也由它和 schema 判断（两个代码块连在一起会解析失败）。
+ */
+function stripOuterJsonFence(raw: string): string {
+  return OUTER_JSON_FENCE.exec(raw.trim())?.[1] ?? raw;
+}
+
 export class ChatService {
   readonly #deps: ChatServiceDeps;
   readonly #active = new Map<string, AbortController>();
@@ -1043,12 +1053,12 @@ export class ChatService {
               await this.#finishHandoff(run, completedText, finish);
               return;
             }
-            // 契约：整段输出是一个 JSON 对象（首尾空白可以有），不是 JSON 字符串
+            // 契约：整段输出是一个 JSON 对象（首尾空白可以有），不是 JSON 字符串；整段外层的 json 围栏先剥掉
             const blank = (completedText ?? "").trim().length === 0;
             let output: unknown;
             let parseFailed = false;
             try {
-              output = JSON.parse(completedText ?? "");
+              output = JSON.parse(stripOuterJsonFence(completedText ?? ""));
             } catch {
               parseFailed = true;
             }
