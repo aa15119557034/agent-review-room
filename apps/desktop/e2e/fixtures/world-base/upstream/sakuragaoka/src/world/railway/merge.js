@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 function normalise(o, inv) {
-  const g = o.geometry.clone();
+  const g = new THREE.BufferGeometry().copy(o.geometry);
   if (!g.attributes.normal) g.computeVertexNormals();
   const n = g.attributes.position.count;
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));

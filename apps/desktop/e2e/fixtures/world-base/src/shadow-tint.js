@@ -17,24 +17,46 @@ const vec3 = (v) => `vec3(${f3(v)})`;
 /** Union bound of all (world AABB of the) boxes, so the common (outdoor) fragment pays one box test instead of one per shop. */
 const unionBox = (boxes) => [0, 1, 2].map((i) => Math.min(...boxes.map((b) => b.aabb[i]))).concat([3, 4, 5].map((i) => Math.max(...boxes.map((b) => b.aabb[i]))));
 const inAabb = (b) => `all( greaterThan( stW, ${vec3(b.slice(0, 3))} ) ) && all( lessThan( stW, ${vec3(b.slice(3))} ) )`;
-/** One room: world position is taken into the lot frame (x along the frontage, z toward the street), y stays world. */
-const inRoom = (b) => {
-  const height = b.max[1] - b.min[1];
-  const y0 = (b.min[1] + height * 0.62).toFixed(4), y1 = (b.min[1] + height * 0.88).toFixed(4);
-  const upper = b.lampUpper ? ` + ${vec3(b.lampUpper)} * smoothstep( ${y0}, ${y1}, q.y )` : '';
-  // The guard grows by a centimetre to include points affected by the rounded GLSL lot basis.
-  const guard = b.aabb.map((value, index) => value + (index < 3 ? -0.01 : 0.01));
-  return `if ( ${inAabb(guard)} ) { vec2 d = stW.xz - vec2( ${f3(b.o)} ); vec3 q = vec3( dot( d, vec2( ${f3(b.ex)} ) ), stW.y, dot( d, vec2( ${f3(b.ez)} ) ) );
-      if ( all( greaterThan( q, ${vec3(b.min)} ) ) && all( lessThan( q, ${vec3(b.max)} ) ) ) { stIn = 1.0;${b.lamp ? ` stLamp = ${vec3(b.lamp)}${upper};` : ''} } }`;
-};
+// Fixed-size tables keep one copy of the room test in each lit shader.
+// Values use the same four-decimal GLSL constants as the outer union.
+function roomTable(name, values) {
+  const type = 'vec' + values[0].length;
+  const entries = values.map(v => `${type}(${f3(v)})`).join(', ');
+  return `const ${type} ${name}[${values.length}] = ${type}[${values.length}](${entries});`;
+}
 export function indoorGlsl(boxes) {
   const u = unionBox(boxes);
-  // Inside any room (inner wall faces, floor, ground-floor ceiling) the fill is off: rooms keep their warm lamp-lit colours.
+  // Allow a centimetre around each world bound for the rounded lot basis.
+  const guard = boxes.map(b => b.aabb.map((v, i) => v + (i < 3 ? -0.01 : 0.01)));
+  const lamps = boxes.map((b, i) => {
+    if (!b.lamp) return '';
+    const height = b.max[1] - b.min[1];
+    const y0 = (b.min[1] + height * 0.62).toFixed(4), y1 = (b.min[1] + height * 0.88).toFixed(4);
+    const upper = b.lampUpper ? ` + ${vec3(b.lampUpper)} * smoothstep( ${y0}, ${y1}, q.y )` : '';
+    // Matching unlit rooms preserve any previous lamp in an overlap.
+    return `stLamp = mix(stLamp, ${vec3(b.lamp)}${upper}, bvec3(i == ${i}));`;
+  }).filter(Boolean);
   return `  vec3 stW = cameraPosition + geometryPosition * mat3( viewMatrix );
   float stIn = 0.0;
   vec3 stLamp = vec3( 0.0 );
   if ( ${inAabb(u)} ) {
-${boxes.map((b) => `    ${inRoom(b)}`).join('\n')}
+    ${roomTable('stGuardLo', guard.map(b => b.slice(0, 3)))}
+    ${roomTable('stGuardHi', guard.map(b => b.slice(3)))}
+    ${roomTable('stOrigin', boxes.map(b => b.o))}
+    ${roomTable('stEx', boxes.map(b => b.ex))}
+    ${roomTable('stEz', boxes.map(b => b.ez))}
+    ${roomTable('stLo', boxes.map(b => b.min))}
+    ${roomTable('stHi', boxes.map(b => b.max))}
+    for (int i = 0; i < ${boxes.length}; ++i) {
+      if (all(greaterThan(stW, stGuardLo[i])) && all(lessThan(stW, stGuardHi[i]))) {
+        vec2 d = stW.xz - stOrigin[i];
+        vec3 q = vec3(dot(d, stEx[i]), stW.y, dot(d, stEz[i]));
+        if (all(greaterThan(q, stLo[i])) && all(lessThan(q, stHi[i]))) {
+          stIn = 1.0;
+          ${lamps.join('\n          ')}
+        }
+      }
+    }
   }`;
 }
 

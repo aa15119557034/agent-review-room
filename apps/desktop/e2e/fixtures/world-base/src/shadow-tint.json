@@ -2,16 +2,16 @@
  "note": "Round 24 shadow tint. Shade is blue-violet, not grey: a sky-lit fill on every lit surface that is out of the sun, the same fill in the baked terrain shadow, a cool tint on AO creases, and a post split-tone that lifts and cools only the dark end. ?shadowtint=off restores round 23. fill = linear radiance multiplied by the surface albedo; sunLo/sunHi = how much direct light (relative to albedo) counts as 'in sun'.",
  "evening": {
   "fill": [
-   0.075,
-   0.08,
-   0.19
+   0.091,
+   0.105,
+   0.166
   ],
   "sunLo": 0.04,
   "sunHi": 0.5,
   "terrainFill": [
-   0.06,
-   0.065,
-   0.15
+   0.081,
+   0.096,
+   0.146
   ],
   "aoTint": [
    0.94,
@@ -22,7 +22,7 @@
    "mul": [
     0.97,
     0.975,
-    1.08
+    1.045
    ],
    "lift": [
     0.0025,

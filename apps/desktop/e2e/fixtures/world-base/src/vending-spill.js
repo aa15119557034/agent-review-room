@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeWallRay } from './weathering-decals.js';
 import { groundSpillFronts } from './shop-spill.js';
 
 const deck = { depth: 1.45, cell: 0.18, rayLift: 0.35 };
@@ -74,7 +75,7 @@ export function addVendingSpill({ parent, machines, station, city, town, terrain
       targets.push({ mesh, box: geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld) });
     });
   }
-  const ray = new THREE.Raycaster(), near = new THREE.Box3();
+  const firstHit = makeWallRay(), near = new THREE.Box3();
   const stationMachines = machines.filter(m => m.station);
   const casingHit = (p) => stationMachines.some(m => {
     const x = p.x - m.source.x, z = p.z - m.source.z, depth = x * m.forward.x + z * m.forward.z;
@@ -99,9 +100,7 @@ export function addVendingSpill({ parent, machines, station, city, town, terrain
       let nearest = null;
       for (const [back, out, down = 0, range = reach] of directions) {
         const direction = m.forward.clone().multiplyScalar(back).addScaledVector(right, side * out).setY(down).normalize();
-        ray.set(origin, direction);
-        ray.far = Math.min(nearest?.hit.distance ?? range, range);
-        const hit = ray.intersectObjects(local.filter(t => ray.ray.intersectsBox(t.box)).map(t => t.mesh), false)[0];
+        const hit = firstHit(local, origin, direction, Math.min(nearest?.hit.distance ?? range, range));
         if (!hit?.face || (m.station && casingHit(hit.point))) continue;
         const normal = normalOf(hit);
         if (Math.abs(normal.y) <= 0.2 && normal.dot(direction) <= -0.5) nearest = { hit, normal, range };

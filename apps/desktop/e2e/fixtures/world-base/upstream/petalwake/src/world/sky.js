@@ -3,7 +3,13 @@ import * as THREE from 'three';
 import { U, shared } from '../core/ctx.js';
 import { NOISE, ATMOSPHERE } from '../shaders/common.js';
 
-export const SKY_UNIFORMS = ['uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyMid', 'uSkyHorizon', 'uSunHalo', 'uAmbSky', 'uAmbGround', 'uFog', 'uCamPos', 'uSkyP0', 'uSkyP1', 'uSkyP2', 'uSkyP3', 'uSkyP4', 'uCloudP0', 'uCloudP1', 'uCloudP2', 'uCloudP3'];
+// Derived lighting, shared by the sky and both reflected sky paths.
+// Unmodified Petalwake scenes leave uDeckGain.w at zero.
+U.uDeckColor = { value: new THREE.Vector4() }; // lit stratus colour, coverage
+U.uDeckMotion = { value: new THREE.Vector4() }; // wind displacement, haze, lightning
+U.uDeckGain = { value: new THREE.Vector4(1, 1, 1, 0) }; // baked cloud gain, active
+
+export const SKY_UNIFORMS = ['uDeckColor', 'uDeckMotion', 'uDeckGain', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyMid', 'uSkyHorizon', 'uSunHalo', 'uAmbSky', 'uAmbGround', 'uFog', 'uCamPos', 'uSkyP0', 'uSkyP1', 'uSkyP2', 'uSkyP3', 'uSkyP4', 'uCloudP0', 'uCloudP1', 'uCloudP2', 'uCloudP3'];
 
 const tri = () => {
   const g = new THREE.BufferGeometry();
@@ -15,6 +21,7 @@ const tri = () => {
 export const CLOUD_LOOKUP = /* glsl */`
 uniform sampler2D uCloudTex;
 uniform float uCloudOn;
+uniform vec4 uDeckColor, uDeckMotion, uDeckGain;
 // direction -> lat-long uv (upper hemisphere stretched so the horizon gets the texels)
 vec2 cloudUV(vec3 d){
   float az = atan(d.z, d.x) * 0.15915494 + 0.5;
@@ -27,7 +34,33 @@ vec4 sampleClouds(vec3 d){
   // manual gradients avoid the seam at the azimuth wrap
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   dx.x -= floor(dx.x + 0.5); dy.x -= floor(dy.x + 0.5);
-  return textureGrad(uCloudTex, uv, dx, dy);
+  vec4 cl = textureGrad(uCloudTex, uv, dx, dy);
+  if (uDeckGain.w == 0.0) return cl;
+  cl.rgb *= uDeckGain.rgb;
+  float horizon = 1.0 - smoothstep(0.0, 0.55, d.y);
+  float cover = uDeckColor.a;
+  vec3 base = uDeckColor.rgb;
+  if (cover > 0.0) {
+    // A lower, wind-driven layer on a curved sky. The projection stays
+    // finite at the horizon and has no azimuth seam at the zenith.
+    vec2 p = d.xz / sqrt(0.035 + d.y*d.y) - uDeckMotion.xy;
+    float mass = fbm2(p * 1.55 + 7.8);
+    float wisp = fbm2(p * 5.9 + mass * 1.3);
+    float depth = mass * 0.76 + wisp * 0.24 + 0.07*horizon;
+    float opacity = smoothstep(0.72, 1.10, depth + cover) * min(1.0, 3.0*cover);
+    float light = 1.21 - 0.89*depth + 0.15*wisp + 0.24*horizon;
+    vec3 deck = base * light;
+    deck += uSunHalo * max(0.0, dot(d, uSunDir)) * (1.0 - opacity) * 0.21;
+    cl = mix(cl, vec4(deck, 1.0), opacity);
+  }
+  // Obliterate the hot solar disc at low visibility. At altitude some
+  // light still reaches the top of the cloud bank through the mist.
+  float veil = uDeckMotion.z * (0.22 + 0.78*horizon);
+  cl = mix(cl, vec4(base, 1.0), veil);
+  float pulse = max(0.0, dot(d, vec3(-0.48, 0.60, 0.64)));
+  cl.rgb += vec3(0.72, 0.82, 1.0) * uDeckMotion.w *
+    (0.28 + 1.55*pulse*pulse*pulse*pulse) * (0.26 + cl.a);
+  return cl;
 }
 `;
 

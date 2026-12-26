@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { buildAlleyFittings, paintAlleyTrim } from './alley-fittings.js';
+import { addPotContact, doorstepPotFrame } from './alley-props.js';
 
 /** Art round 1, shot D (24 laundromat): paper notices and stickers on the glass and wings,
  *  plus a second standing board. One canvas atlas (1024 px, 4 x 4 tiles) and one material;
@@ -217,10 +219,12 @@ export function addBackAlley({ root, ctx, own, ownTexture, frame, M, A, sheet, y
   spot('camera', 0.3, 0.3, -7.4, FLOOR + 1.5, FENCE_Z + 0.025);
   // Cardboard on the passage floor against the fence, one stack near the camera and two further in.
   const box = { uv: { rect: A.rects.cardboard, white: A.white } };
+  const parcels = [];
   const stack = (x, z, list) => {
     let y = FLOOR;
     list.forEach(([w, h, d, ry, dx], i) => {
       frame.boxB(M.atlas, i % 2 ? '#d8b98f' : '#c9a373', w, h, d, x + (dx || 0), y, z, { ...box, ry });
+      parcels.push({ x: x + (dx || 0), y, z, w, h, d, ry });
       y += h;
     });
   };
@@ -248,12 +252,19 @@ export function addBackAlley({ root, ctx, own, ownTexture, frame, M, A, sheet, y
   frame.cyl(M.metal, pipe, 0.04, 2.72, -3.6, FLOOR + 1.36, -131.1, { seg: 8 });
   // Feed the lower run into a wall outlet clear of the two existing stickers.
   const riserX = 3.94, pipeZ = -131.10, topY = FLOOR + 2.58, baseY = yardY + 0.14;
-  frame.cyl(M.metal, pipe, 0.034, riserX - 2.3, (riserX + 2.3) / 2, topY, pipeZ, { rz: Math.PI / 2, seg: 8 });
-  frame.cyl(M.metal, pipe, 0.034, topY - baseY, riserX, (topY + baseY) / 2, pipeZ, { seg: 8 });
+  const radius = .125;
+  frame.cyl(M.metal, pipe, 0.034, riserX - radius - 2.3, (riserX - radius + 2.3) / 2, topY, pipeZ, { rz: Math.PI / 2, seg: 8 });
+  frame.cyl(M.metal, pipe, 0.034, topY - radius - baseY, riserX, (topY - radius + baseY) / 2, pipeZ, { seg: 8 });
   for (const y of [baseY, baseY + 0.64, topY - 0.16]) {
     frame.box(M.metal, clip, 0.095, 0.065, 0.118, riserX, y, -131.068);
   }
-  return { fence: runs.length, screen: { ...screen, bottom: yardY }, cardboardStacks: 4, serviceCrates: 1, pipeRuns: 5, spots: 3 };
+  const trim = own(ctx.mat.toon('#ffffff', { vertexColors: true, paint: 0, name: 'alley-door-fittings' }));
+  trim.map = ownCanvasTexture(1024, 512, paintAlleyTrim);
+  ownTexture(trim.map);
+  const fittingTriangles = buildAlleyFittings(root, ctx, trim, yardY - .025, parcels, { x: riserX, z: pipeZ, topY, radius });
+  const contactTriangles = addPotContact(root, ctx, own, yardY - .025 + .14);
+  return { fence: runs.length, screen: { ...screen, bottom: yardY }, cardboardStacks: 4, serviceCrates: 1,
+    pipeRuns: 5, spots: 3, fittingTriangles, contactTriangles, fittingTexturePixels: 1024 * 512 };
 }
 
 /** Art round 3: rear-corridor dressing as a rule (city.js installs it as H.artRearCorridor for every
@@ -310,7 +321,12 @@ export function addDoorsteps(R, M, P, { unit, floorY, rng, ground, avoid = [] })
     const np = rng() < (ground ? .8 : .45) ? 1 + (rng() < .4 ? 1 : 0) : 0;
     // Pot scale .62 centred .245 m out keeps all foliage between the wall face and 0.5 m (r8b check: scale .75 at
     // .2 reached 0.495 m outward but up to 0.082 m into the wall, i.e. a half-extent of ~0.29 m at .75).
-    for (let i = 0; i < np; i++) { P.pot(R, x + s * (1.22 + i * .3), floorY, .245, rng, .62); pots++; }
+    for (let i = 0; i < np; i++) {
+      const px = x + s * (1.22 + i * .3);
+      const close = ground && x === 4 && R.origin.x === 2 && R.origin.z === -131;
+      P.pot(close ? doorstepPotFrame(R, M, px) : R, px, floorY, .245, rng, .62);
+      pots++;
+    }
     const ox = x - s * .95;
     if (rng() < .3 && free(ox, .2)) { (rng() < .5 ? P.bucket : P.wateringCan)(R, ox, floorY, .22, rng); small++; }
   }

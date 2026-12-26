@@ -1,0 +1,1175 @@
+[
+  {
+    "light": "afternoon",
+    "pose": "nano-wide",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      229.0,
+      4191782.0
+    ],
+    "now": [
+      0.0,
+      229.0,
+      4191782.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "nano-hill",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      222.0,
+      3907014.0
+    ],
+    "now": [
+      0.0,
+      222.0,
+      3907014.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "nano-side",
+    "mean": 1.3020833333333334e-05,
+    "peak": 1,
+    "pixels": 39,
+    "before": [
+      0.0,
+      222.0,
+      3667666.0
+    ],
+    "now": [
+      0.0,
+      222.0,
+      3667666.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "nano-line",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      222.0,
+      3921540.0
+    ],
+    "now": [
+      0.0,
+      222.0,
+      3921540.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "shop-foot",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      241.0,
+      4518394.0
+    ],
+    "now": [
+      0.0,
+      241.0,
+      4518394.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "shop-side",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      274.0,
+      5252742.0
+    ],
+    "now": [
+      0.0,
+      274.0,
+      5252742.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "branch",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      289.0,
+      8531570.0
+    ],
+    "now": [
+      0.0,
+      289.0,
+      8531570.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "near",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      292.0,
+      9031782.0
+    ],
+    "now": [
+      0.0,
+      292.0,
+      9031782.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "wood",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      290.0,
+      8871772.0
+    ],
+    "now": [
+      0.0,
+      290.0,
+      8871772.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "grass",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      283.0,
+      8342623.0
+    ],
+    "now": [
+      0.0,
+      283.0,
+      8342623.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "reveal",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      285.0,
+      7012360.0
+    ],
+    "now": [
+      0.0,
+      285.0,
+      7012360.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "view",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      303.0,
+      6884998.0
+    ],
+    "now": [
+      0.0,
+      303.0,
+      6884998.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "bay02-0",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      319.0,
+      5705750.0
+    ],
+    "now": [
+      0.0,
+      319.0,
+      5705750.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "bay02-1",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      257.0,
+      4647421.0
+    ],
+    "now": [
+      0.0,
+      257.0,
+      4647421.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "bay02-2",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      217.0,
+      3771829.0
+    ],
+    "now": [
+      0.0,
+      217.0,
+      3771829.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "flower-box",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      458.0,
+      5281691.0
+    ],
+    "now": [
+      0.0,
+      458.0,
+      5281691.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "flower-front",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      348.0,
+      4311716.0
+    ],
+    "now": [
+      0.0,
+      348.0,
+      4311716.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "flower-south",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      715.0,
+      6291623.0
+    ],
+    "now": [
+      0.0,
+      715.0,
+      6291623.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "range-22-1",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      175.0,
+      3089209.0
+    ],
+    "now": [
+      0.0,
+      175.0,
+      3089209.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "range-155-2",
+    "mean": 7.486979166666666e-06,
+    "peak": 1,
+    "pixels": 22,
+    "before": [
+      0.0,
+      210.0,
+      3362674.0
+    ],
+    "now": [
+      0.0,
+      210.0,
+      3362674.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "lawn-lip",
+    "mean": 8.7890625e-06,
+    "peak": 1,
+    "pixels": 27,
+    "before": [
+      0.0,
+      238.0,
+      3729774.0
+    ],
+    "now": [
+      0.0,
+      238.0,
+      3729774.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "block-east",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      222.0,
+      3775371.0
+    ],
+    "now": [
+      0.0,
+      222.0,
+      3775371.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "block-return",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      216.0,
+      3727975.0
+    ],
+    "now": [
+      0.0,
+      216.0,
+      3727975.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "lawn-cedar",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      192.0,
+      3111216.0
+    ],
+    "now": [
+      0.0,
+      192.0,
+      3111216.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "wet-grit",
+    "mean": 4.231770833333333e-06,
+    "peak": 1,
+    "pixels": 7,
+    "before": [
+      0.0,
+      137.0,
+      3069875.0
+    ],
+    "now": [
+      0.0,
+      137.0,
+      3069875.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "wet-bluff",
+    "mean": 7.161458333333333e-06,
+    "peak": 2,
+    "pixels": 16,
+    "before": [
+      0.0,
+      164.0,
+      3405147.0
+    ],
+    "now": [
+      0.0,
+      164.0,
+      3405147.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "cascade-bank",
+    "mean": 3.255208333333333e-07,
+    "peak": 1,
+    "pixels": 1,
+    "before": [
+      0.0,
+      177.0,
+      4298389.0
+    ],
+    "now": [
+      0.0,
+      177.0,
+      4298389.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "cascade-overview",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      201.0,
+      5259544.0
+    ],
+    "now": [
+      0.0,
+      201.0,
+      5259544.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "basin",
+    "mean": 1.6276041666666668e-06,
+    "peak": 1,
+    "pixels": 4,
+    "before": [
+      0.0,
+      271.0,
+      5124581.0
+    ],
+    "now": [
+      0.0,
+      271.0,
+      5124581.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "art-a-street",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      1204.0,
+      9384167.0
+    ],
+    "now": [
+      0.0,
+      1204.0,
+      9384167.0
+    ]
+  },
+  {
+    "light": "afternoon",
+    "pose": "spawn-1",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      1332.0,
+      10291019.0
+    ],
+    "now": [
+      0.0,
+      1332.0,
+      10291019.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "nano-hill",
+    "mean": 0.007953125,
+    "peak": 34,
+    "pixels": 2708,
+    "before": [
+      0.0,
+      226.0,
+      3914379.0
+    ],
+    "now": [
+      0.0,
+      226.0,
+      3914379.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "shop-foot",
+    "mean": 0.08716829427083334,
+    "peak": 71,
+    "pixels": 25149,
+    "before": [
+      0.0,
+      245.0,
+      4525759.0
+    ],
+    "now": [
+      0.0,
+      245.0,
+      4525759.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "shop-side",
+    "mean": 0.14828125,
+    "peak": 59,
+    "pixels": 37643,
+    "before": [
+      0.0,
+      278.0,
+      5260107.0
+    ],
+    "now": [
+      0.0,
+      278.0,
+      5260107.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "near",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      296.0,
+      9039147.0
+    ],
+    "now": [
+      0.0,
+      296.0,
+      9039147.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "grass",
+    "mean": 6.510416666666666e-07,
+    "peak": 1,
+    "pixels": 2,
+    "before": [
+      0.0,
+      287.0,
+      8349988.0
+    ],
+    "now": [
+      0.0,
+      287.0,
+      8349988.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "reveal",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      289.0,
+      7019725.0
+    ],
+    "now": [
+      0.0,
+      289.0,
+      7019725.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "view",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      307.0,
+      6892363.0
+    ],
+    "now": [
+      0.0,
+      307.0,
+      6892363.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "bay02-1",
+    "mean": 0.014153645833333334,
+    "peak": 39,
+    "pixels": 2514,
+    "before": [
+      0.0,
+      261.0,
+      4654786.0
+    ],
+    "now": [
+      0.0,
+      261.0,
+      4654786.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "flower-box",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      462.0,
+      5289056.0
+    ],
+    "now": [
+      0.0,
+      462.0,
+      5289056.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "flower-front",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      352.0,
+      4319081.0
+    ],
+    "now": [
+      0.0,
+      352.0,
+      4319081.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "flower-south",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      719.0,
+      6298988.0
+    ],
+    "now": [
+      0.0,
+      719.0,
+      6298988.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "lawn-lip",
+    "mean": 0.00041536458333333334,
+    "peak": 13,
+    "pixels": 315,
+    "before": [
+      0.0,
+      242.0,
+      3737139.0
+    ],
+    "now": [
+      0.0,
+      242.0,
+      3737139.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "wet-grit",
+    "mean": 5.533854166666667e-06,
+    "peak": 1,
+    "pixels": 15,
+    "before": [
+      0.0,
+      141.0,
+      3077240.0
+    ],
+    "now": [
+      0.0,
+      141.0,
+      3077240.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "wet-bluff",
+    "mean": 4.231770833333333e-06,
+    "peak": 1,
+    "pixels": 12,
+    "before": [
+      0.0,
+      168.0,
+      3412512.0
+    ],
+    "now": [
+      0.0,
+      168.0,
+      3412512.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "cascade-bank",
+    "mean": 9.765625e-07,
+    "peak": 1,
+    "pixels": 3,
+    "before": [
+      0.0,
+      181.0,
+      4305754.0
+    ],
+    "now": [
+      0.0,
+      181.0,
+      4305754.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "cascade-overview",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      205.0,
+      5266909.0
+    ],
+    "now": [
+      0.0,
+      205.0,
+      5266909.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "basin",
+    "mean": 1.26953125e-05,
+    "peak": 3,
+    "pixels": 24,
+    "before": [
+      0.0,
+      275.0,
+      5131946.0
+    ],
+    "now": [
+      0.0,
+      275.0,
+      5131946.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "art-a-street",
+    "mean": 1.953125e-06,
+    "peak": 1,
+    "pixels": 6,
+    "before": [
+      0.0,
+      1208.0,
+      9391532.0
+    ],
+    "now": [
+      0.0,
+      1208.0,
+      9391532.0
+    ]
+  },
+  {
+    "light": "evening",
+    "pose": "spawn-1",
+    "mean": 3.255208333333333e-07,
+    "peak": 1,
+    "pixels": 1,
+    "before": [
+      0.0,
+      1336.0,
+      10298384.0
+    ],
+    "now": [
+      0.0,
+      1336.0,
+      10298384.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "nano-hill",
+    "mean": 1.8880208333333334e-05,
+    "peak": 1,
+    "pixels": 56,
+    "before": [
+      0.0,
+      226.0,
+      3914500.0
+    ],
+    "now": [
+      0.0,
+      226.0,
+      3914500.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "shop-foot",
+    "mean": 0.000455078125,
+    "peak": 9,
+    "pixels": 857,
+    "before": [
+      0.0,
+      245.0,
+      4525880.0
+    ],
+    "now": [
+      0.0,
+      245.0,
+      4525880.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "shop-side",
+    "mean": 1.66015625e-05,
+    "peak": 7,
+    "pixels": 10,
+    "before": [
+      0.0,
+      278.0,
+      5260228.0
+    ],
+    "now": [
+      0.0,
+      278.0,
+      5260228.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "near",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      296.0,
+      9039268.0
+    ],
+    "now": [
+      0.0,
+      296.0,
+      9039268.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "grass",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      287.0,
+      8350109.0
+    ],
+    "now": [
+      0.0,
+      287.0,
+      8350109.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "reveal",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      289.0,
+      7019846.0
+    ],
+    "now": [
+      0.0,
+      289.0,
+      7019846.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "view",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      307.0,
+      6892484.0
+    ],
+    "now": [
+      0.0,
+      307.0,
+      6892484.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "bay02-1",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      261.0,
+      4654907.0
+    ],
+    "now": [
+      0.0,
+      261.0,
+      4654907.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "flower-box",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      462.0,
+      5289177.0
+    ],
+    "now": [
+      0.0,
+      462.0,
+      5289177.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "flower-front",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      352.0,
+      4319202.0
+    ],
+    "now": [
+      0.0,
+      352.0,
+      4319202.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "flower-south",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      719.0,
+      6299109.0
+    ],
+    "now": [
+      0.0,
+      719.0,
+      6299109.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "lawn-lip",
+    "mean": 4.8828125e-06,
+    "peak": 1,
+    "pixels": 15,
+    "before": [
+      0.0,
+      242.0,
+      3737260.0
+    ],
+    "now": [
+      0.0,
+      242.0,
+      3737260.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "wet-grit",
+    "mean": 3.90625e-06,
+    "peak": 1,
+    "pixels": 9,
+    "before": [
+      0.0,
+      141.0,
+      3077361.0
+    ],
+    "now": [
+      0.0,
+      141.0,
+      3077361.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "wet-bluff",
+    "mean": 2.9296875e-06,
+    "peak": 1,
+    "pixels": 6,
+    "before": [
+      0.0,
+      168.0,
+      3412633.0
+    ],
+    "now": [
+      0.0,
+      168.0,
+      3412633.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "cascade-bank",
+    "mean": 9.765625e-07,
+    "peak": 1,
+    "pixels": 3,
+    "before": [
+      0.0,
+      181.0,
+      4305875.0
+    ],
+    "now": [
+      0.0,
+      181.0,
+      4305875.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "cascade-overview",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      205.0,
+      5267030.0
+    ],
+    "now": [
+      0.0,
+      205.0,
+      5267030.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "basin",
+    "mean": 2.6041666666666666e-06,
+    "peak": 1,
+    "pixels": 7,
+    "before": [
+      0.0,
+      275.0,
+      5132067.0
+    ],
+    "now": [
+      0.0,
+      275.0,
+      5132067.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "art-a-street",
+    "mean": 6.510416666666666e-07,
+    "peak": 1,
+    "pixels": 2,
+    "before": [
+      0.0,
+      1208.0,
+      9391653.0
+    ],
+    "now": [
+      0.0,
+      1208.0,
+      9391653.0
+    ]
+  },
+  {
+    "light": "night",
+    "pose": "spawn-1",
+    "mean": 0.0,
+    "peak": 0,
+    "pixels": 0,
+    "before": [
+      0.0,
+      1336.0,
+      10298505.0
+    ],
+    "now": [
+      0.0,
+      1336.0,
+      10298505.0
+    ]
+  }
+]

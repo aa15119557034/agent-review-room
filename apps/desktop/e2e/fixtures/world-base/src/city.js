@@ -8,6 +8,7 @@ import { addStationArt } from './station-art.js';
 import { createTownPlants } from './town-plants.js';
 import { createTownPaving, finishTownLanes } from './town-paving.js';
 import { createApartmentSurfaces } from './apartment-surfaces.js';
+import { finishLaundryAlley } from './alley-finish.js';
 import { addLaundryRail, addLaundryCart, addDeliveryCorner } from './neighborhood-props.js';
 import { makeBicycle, BIKE_COLORS } from '../upstream/sakuragaoka/src/world/vehicles/bike.js';
 import { createNoticeSheet, addLaundryNotices, addStandingBoard, addBackAlley, addRearCorridor, addDoorsteps } from './art-r1-city.js';
@@ -339,7 +340,10 @@ export async function createCity({ scene, station, island, skyline }) {
         aFrame: stats.texturedProps.sign },
       totalTriangles: facades.reduce((n, f) => n + f.totalTriangles, signTriangles), walkable: false };
     stats.plants = plants.finish();
-    gb.flush(root, 'town-edge-kit');
+    const townMeshes = gb.flush(root, 'town-edge-kit');
+    const finish = finishLaundryAlley(townMeshes, H.apartmentSurfaces.materials.plaster, rear);
+    ownedTextures.add(finish);
+    const finishPixels = finish.image.width * finish.image.height;
     const laundry = H.laundry.build();
     if (laundry) { ownedMaterials.add(laundry.material); ownedMaterials.add(laundry.customDepthMaterial); }
     // Surface owner disposes its own four materials / nine maps; union only for
@@ -366,8 +370,8 @@ export async function createCity({ scene, station, island, skyline }) {
     stats.buildings = placements.length; stats.totalTriangles = stats.modelTriangles;
     stats.materials = allOwnedMaterials.size; stats.geometries = geometries.size; stats.borrowedTextures = borrowedTextures.size;
     stats.uniqueTextures = borrowedTextures.size + allOwnedTextures.size; stats.ownedTextures = allOwnedTextures.size;
-    stats.newTexturePixels = stats.plants.newTexturePixels + H.apartmentSurfaces.stats.sourcePixels;
-    stats.ownedTextureRGBA8WithMipsEstimateBytes = stats.plants.textureRGBA8WithMipsEstimateBytes + H.apartmentSurfaces.stats.estimatedRGBA8MipBytes; stats.textureCacheEntriesAdded = 0;
+    stats.newTexturePixels = stats.plants.newTexturePixels + H.apartmentSurfaces.stats.sourcePixels + finishPixels;
+    stats.ownedTextureRGBA8WithMipsEstimateBytes = stats.plants.textureRGBA8WithMipsEstimateBytes + H.apartmentSurfaces.stats.estimatedRGBA8MipBytes + Math.ceil(finishPixels * 16 / 3); stats.textureCacheEntriesAdded = 0;
     stats.laundryItems = H.laundry.count; stats.suppressedPhysicsCalls = suppressedPhysicsCalls;
     stats.ownership = 'City owns geometry, far/leaf instances, material clones, sprig atlas and hedge paint. Apartment surfaces own their maps. Borrow station atlases, far facade textures and gradient maps. Dispose before station.';
     stats.limitation = 'Background only: no new physics or navigable interiors. Foundations and stairs are CPU checked; camera composition and visible CDLOD contacts need GPU acceptance.';

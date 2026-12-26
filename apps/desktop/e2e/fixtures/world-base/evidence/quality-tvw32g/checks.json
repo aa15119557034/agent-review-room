@@ -1,0 +1,197 @@
+[
+  {
+    "cmd": "node --check src/main.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/station-view.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/shop-entry.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/weather.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/precipitation.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/climate.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/island-audio.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/weather-sound.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/weather-wind.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/weather-sky.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/weather-ground.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check upstream/petalwake/src/world/sky.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/check-weather-sound.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check scripts/check-climate.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/weather-roofs.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node --check src/look.js",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node scripts/check-climate.cjs",
+    "exit": 0,
+    "pass": 2
+  },
+  {
+    "cmd": "node scripts/check-weather-sound.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-shore-landing.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-island-audio.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-block-plinths.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-ground-transition.cjs",
+    "exit": 0,
+    "pass": 14
+  },
+  {
+    "cmd": "node scripts/check-station-trees.cjs",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node scripts/check-station-materials.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-grove-detail.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-camera-physics.cjs",
+    "exit": 0,
+    "pass": 8
+  },
+  {
+    "cmd": "node scripts/check-walker-input.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-wall-ray.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-konbini-front.cjs",
+    "exit": 0,
+    "pass": 4
+  },
+  {
+    "cmd": "node scripts/check-alley-fittings.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-cairnwick.cjs",
+    "exit": 0,
+    "pass": 1
+  },
+  {
+    "cmd": "node scripts/check-baked-art.cjs",
+    "exit": 0,
+    "pass": 25
+  },
+  {
+    "cmd": "node scripts/bake-pool-contacts.cjs --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "node assets/station-foliage-2026-11-27/cascade-rocks/build-gorge.cjs --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-karst.py --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-surface-marks.py --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-dressed-stone.py --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-lawn-brush.py --check",
+    "exit": 0,
+    "pass": 0
+  },
+  {
+    "cmd": "python -I scripts/bake-surface-detail.py --check",
+    "exit": 0,
+    "pass": 0
+  }
+]

@@ -14,13 +14,13 @@ export function createStationWalker(station, dom) {
   const camera = new THREE.PerspectiveCamera();
   const target = new THREE.Vector3(), desired = new THREE.Vector3();
   let enabled = false, disposed = false, mode = 'third', yaw = 4 * Math.PI / 180, pitch = -0.14;
-  let verticalSpeed = 0, grounded = true, dragging = false, lastX = 0, lastY = 0;
+  let verticalSpeed = 0, grounded = true, dragId = null, lastX = 0, lastY = 0;
   let indoorT = 0;          // 0..0.3 s，进店累加、出店递减
   let indoorBlend = 0, lastShot = null;
   const indoorPos = new THREE.Vector3(), indoorLook = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), lookM = new THREE.Matrix4(), rawThird = new THREE.Vector3();
   const radius = 0.3, height = 1.7, eye = 1.52;
   const editable = target => target?.closest?.('input,select,textarea,[contenteditable="true"]');
-  const clear = () => { keys.clear(); dragging = false; velocity.set(0, 0, 0); };
+  const clear = () => { keys.clear(); dragId = null; velocity.set(0, 0, 0); };
   window.addEventListener('keydown', event => {
     if (!enabled || editable(event.target)) return;
     keys.add(event.code);
@@ -33,17 +33,20 @@ export function createStationWalker(station, dom) {
   window.addEventListener('keyup', event => keys.delete(event.code), { signal });
   window.addEventListener('blur', clear, { signal });
   dom.addEventListener('pointerdown', event => {
-    if (!enabled || event.button !== 0) return;
-    dragging = true; lastX = event.clientX; lastY = event.clientY;
+    if (!enabled || event.button !== 0 || dragId !== null) return;
+    dragId = event.pointerId; lastX = event.clientX; lastY = event.clientY;
   }, { signal });
-  window.addEventListener('pointerup', () => { dragging = false; }, { signal });
+  const endDrag = event => { if (event.pointerId === dragId) dragId = null; };
+  window.addEventListener('pointerup', endDrag, { signal });
+  window.addEventListener('pointercancel', endDrag, { signal });
   window.addEventListener('pointermove', event => {
-    if (!enabled) return;
-    let dx = 0, dy = 0;
+    if (!enabled || (dragId !== null && event.pointerId !== dragId)) return;
+    let dx, dy;
     if (document.pointerLockElement === dom) { dx = event.movementX; dy = event.movementY; }
-    else if (dragging) { dx = event.clientX - lastX; dy = event.clientY - lastY; }
+    else if (dragId !== null) { dx = event.clientX - lastX; dy = event.clientY - lastY; }
+    else return;
     lastX = event.clientX; lastY = event.clientY;
-        if (indoorBlend < 0.5) yaw -= dx * 0.0022;   // 固定机位下不改 yaw
+    if (indoorBlend < 0.5) yaw -= dx * 0.0022;   // 固定机位下不改 yaw
     pitch = THREE.MathUtils.clamp(pitch - dy * 0.0022, -1.2, 1.2);
   }, { signal });
 
@@ -95,6 +98,7 @@ export function createStationWalker(station, dom) {
 
   const walker = {
     position, worldPosition,
+    get grounded() { return grounded; },
     get enabled() { return enabled; },
     set enabled(value) { walker.setEnabled(value); },
     get view() { return mode; },
@@ -127,7 +131,11 @@ export function createStationWalker(station, dom) {
       let sideways = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
       const length = Math.hypot(forward, sideways);
       if (length > 1) { forward /= length; sideways /= length; }
-      const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.4 : 3.1;
+      const surface = walker.surface;
+      const outside = surface?.outdoor && !walker.inWater;
+      const drag = outside ? surface.snow * .31 + surface.wet * .04 : 0;
+      const glaze = outside ? surface.ice * (1 - .73 * surface.snow) : 0;
+      const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.4 : 3.1) * (1 - drag);
       // 固定机位下，WASD 相对机位方向（W = 朝画面里走）
       let moveYaw = yaw;
       if (indoorBlend > 0.5 && lastShot) {
@@ -136,7 +144,7 @@ export function createStationWalker(station, dom) {
       }
       const vx = (-Math.sin(moveYaw) * forward + Math.cos(moveYaw) * sideways) * speed;
       const vz = (-Math.cos(moveYaw) * forward - Math.sin(moveYaw) * sideways) * speed;
-      const acceleration = Math.min(1, (grounded ? 10 : 2.5) * dt);
+      const acceleration = Math.min(1, (grounded ? 10 - 7.8 * glaze : 2.5) * dt);
       velocity.x += (vx - velocity.x) * acceleration;
       velocity.z += (vz - velocity.z) * acceleration;
       const count = Math.max(1, Math.ceil(Math.hypot(velocity.x, velocity.z) * dt / 0.12));
@@ -167,5 +175,3 @@ export function createStationWalker(station, dom) {
   };
   return walker;
 }
-
-
