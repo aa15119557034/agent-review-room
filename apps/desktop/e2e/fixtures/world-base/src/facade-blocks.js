@@ -531,6 +531,187 @@ function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
   for (const v of [.593, .707]) rail(brass, .661, v, .043, .036, .069, .167);
 }
 
+// 5a: Continuous paved sidewalk apron + raised stone curb + gutter in front of
+// each shopfront module so shops stand on a street instead of bare lawn.
+function addShopSidewalk(bucket, F, cube, t, left, right, heightAt, baseY, y0, footings, c, s, mir) {
+  const frontZ = t.n === 2 ? 7.55 : 5.38;
+  const walkW = 3.50, curbW = 0.24, gutterW = 0.30;
+  const paveA = new THREE.Color('#8c8f98'), paveB = new THREE.Color('#7f838d');
+  const curbC = new THREE.Color('#bab7b0'), curbShade = new THREE.Color('#5e626c');
+  const gutterC = new THREE.Color('#5a5e68');
+  const segs = Math.max(2, Math.round((right - left) / 2.2));
+  const segW = (right - left) / segs;
+  const box = (col, cx, cy, cz, w, h, d) => addPart(bucket, F, cube, () => col, null,
+    (x, y, z) => [cx + x * w, cy + y * h, cz + z * d]);
+  for (let i = 0; i < segs; i++) {
+    const sx = left + (i + .5) * segW;
+    const [wx0, , wz0] = F.p(sx, 0, frontZ + walkW * .35);
+    const [wx1, , wz1] = F.p(sx, 0, frontZ + walkW + curbW);
+    const gIn = heightAt(wx0, wz0), gOut = heightAt(wx1, wz1);
+    const topWorld = Math.max(gIn, gOut) + 0.16;
+    const top = Math.min(0.32, topWorld - y0);
+    const bot = Math.min(baseY, Math.min(gIn, gOut) - 0.35 - y0);
+    const slabH = Math.max(0.20, top - bot);
+    const cz = frontZ + walkW * .5;
+    // Main sidewalk slab with subtle alternating cool-stone paver tone
+    box(i % 2 === 0 ? paveA : paveB, sx, top - slabH * .5, cz, segW + 0.02, slabH, walkW);
+    // Longitudinal + cross paver joint strips
+    box(curbShade, sx, top + 0.004, frontZ + walkW * .48, segW + 0.02, 0.008, 0.045);
+    box(curbShade, left + i * segW, top + 0.004, cz, 0.045, 0.008, walkW);
+    // Raised curb stone at outer edge
+    const curbZ = frontZ + walkW + curbW * .5;
+    const curbTop = top + 0.065;
+    const curbH = Math.max(0.24, curbTop - bot);
+    box(curbC, sx, curbTop - curbH * .5, curbZ, segW - 0.03, curbH, curbW);
+    // Gutter strip just outside the curb
+    const gutZ = frontZ + walkW + curbW + gutterW * .5;
+    const gutTop = top - 0.045;
+    const gutH = Math.max(0.14, gutTop - bot);
+    box(gutterC, sx, gutTop - gutH * .5, gutZ, segW + 0.02, gutH, gutterW);
+  }
+  // Push sidewalk + curb into footings so transition.js clears grass cleanly outside the curb.
+  const totalD = walkW + curbW + gutterW + 0.45;
+  const [fx, , fz] = F.p((left + right) * .5, 0, frontZ + totalD * .5);
+  footings.push({ x: fx, z: fz, c, s, w: (right - left) * .5 + 0.30, d: totalD * .5 });
+}
+
+// 5a: Shop-type outdoor props (produce crates, café sign/table, flower barrels,
+// book rack, drugstore sign) + hanging flag + warm wall sconce, all in cl.flat.
+function dressShopOutdoor(bucket, F, cube, pos, display, heightAt, y0, seed, evening) {
+  const { min, max } = new THREE.Box3().setFromArray(pos);
+  const w = max.x - min.x, cx = (min.x + max.x) * .5;
+  const frontZ = max.z;
+  const [wx0, , wz0] = F.p(cx, 0, frontZ + 1.2);
+  const [wx1, , wz1] = F.p(cx, 0, frontZ + 3.6);
+  const floorY = Math.min(0.32, Math.max(heightAt(wx0, wz0), heightAt(wx1, wz1)) + 0.16 - y0);
+  const box = (col, x, y, z, bw, bh, bd) => addPart(bucket, F, cube, () => col, null,
+    (a, b, d) => [x + a * bw, y + b * bh, z + d * bd]);
+  const wood = new THREE.Color('#9c6642'), woodLt = new THREE.Color('#c78d5c');
+  const iron = new THREE.Color('#3b404d'), cream = new THREE.Color('#efe2c6');
+  const accent = new THREE.Color(display.frame);
+  const lampGlow = new THREE.Color(evening ? '#ffd98a' : '#f2e8cf');
+  const side = (seed & 1) ? 1 : -1;
+
+  // Pier wall sconce (left pier) & hanging shop flag (right pier)
+  const pierL = min.x + 0.14, pierR = max.x - 0.14;
+  box(iron, pierL, 2.38, frontZ + 0.16, 0.12, 0.08, 0.24);
+  box(iron, pierL, 2.46, frontZ + 0.24, 0.24, 0.06, 0.24);
+  box(lampGlow, pierL, 2.28, frontZ + 0.24, 0.14, 0.18, 0.14);
+  // Hanging banner/flag on opposite pier
+  box(iron, pierR, 2.74, frontZ + 0.34, 0.05, 0.05, 0.62);
+  box(accent, pierR, 2.34, frontZ + 0.44, 0.04, 0.72, 0.38);
+  box(cream, pierR, 2.36, frontZ + 0.44, 0.046, 0.34, 0.22);
+
+  // Shop-type matched street props on sidewalk (clear of center doorway)
+  const px = cx + side * (w * 0.31), pz = frontZ + 0.82;
+  if (display.col === 0) {
+    // 八百屋: wooden produce stand + stacked vegetable/citrus crates + price card
+    box(wood, px, floorY + 0.26, pz, 1.08, 0.52, 0.62);
+    box(woodLt, px, floorY + 0.54, pz, 1.12, 0.06, 0.66);
+    const produce = [new THREE.Color('#e68239'), new THREE.Color('#7da842'), new THREE.Color('#d64e3a'), new THREE.Color('#e8c758')];
+    for (let k = 0; k < 2; k++) {
+      const bx = px + (k === 0 ? -0.26 : 0.26);
+      box(wood, bx, floorY + 0.66, pz, 0.46, 0.18, 0.48);
+      box(produce[(seed + k) % produce.length], bx, floorY + 0.79, pz, 0.38, 0.14, 0.40);
+    }
+    box(cream, px, floorY + 0.96, pz - 0.14, 0.28, 0.20, 0.03);
+    box(wood, px, floorY + 0.84, pz - 0.14, 0.04, 0.14, 0.04);
+  } else if (display.col === 3) {
+    // 喫茶/珈琲/洋食/菓子: A-frame menu board + small café bistro table & 2 chairs
+    const sx = cx - side * (w * 0.32), sz = frontZ + 1.08;
+    box(wood, sx, floorY + 0.46, sz, 0.52, 0.88, 0.10);
+    box(iron, sx, floorY + 0.52, sz + 0.055, 0.42, 0.62, 0.02);
+    box(cream, sx, floorY + 0.66, sz + 0.07, 0.28, 0.06, 0.015);
+    box(cream, sx, floorY + 0.52, sz + 0.07, 0.22, 0.04, 0.015);
+    // Small café table + 2 chairs on opposite side
+    const tx = px, tz = frontZ + 1.35;
+    box(iron, tx, floorY + 0.36, tz, 0.08, 0.72, 0.08);
+    box(iron, tx, floorY + 0.04, tz, 0.44, 0.06, 0.44);
+    box(woodLt, tx, floorY + 0.74, tz, 0.72, 0.06, 0.72);
+    for (const cs of [-1, 1]) {
+      const chx = tx + cs * 0.56;
+      box(wood, chx, floorY + 0.44, tz, 0.34, 0.05, 0.34);
+      box(iron, chx, floorY + 0.22, tz, 0.30, 0.44, 0.30);
+      box(wood, chx + cs * 0.15, floorY + 0.64, tz, 0.05, 0.38, 0.34);
+    }
+  } else if (display.col === 5) {
+    // 花: pair of wooden barrel flower planters with lush foliage & blooms
+    const leaf = new THREE.Color('#4d7a4f'), leafLt = new THREE.Color('#7ca356');
+    const bloom = new THREE.Color((seed & 2) ? '#e58692' : '#f0b856');
+    for (const dx of [-0.34, 0.34]) {
+      const fx = px + dx, fz = pz + (dx > 0 ? 0.14 : -0.06);
+      box(wood, fx, floorY + 0.28, fz, 0.46, 0.56, 0.46);
+      box(iron, fx, floorY + 0.16, fz, 0.48, 0.05, 0.48);
+      box(iron, fx, floorY + 0.42, fz, 0.48, 0.05, 0.48);
+      box(leaf, fx, floorY + 0.68, fz, 0.52, 0.30, 0.52);
+      box(leafLt, fx + 0.04, floorY + 0.84, fz, 0.38, 0.18, 0.38);
+      box(bloom, fx - 0.08, floorY + 0.90, fz + 0.06, 0.22, 0.14, 0.22);
+      box(cream, fx + 0.10, floorY + 0.86, fz - 0.06, 0.16, 0.12, 0.16);
+    }
+  } else if (display.col === 1) {
+    // 本/文具: outdoor bargain book rack + small sign
+    box(wood, px, floorY + 0.42, pz, 1.02, 0.84, 0.44);
+    box(woodLt, px, floorY + 0.46, pz + 0.21, 0.96, 0.05, 0.10);
+    box(woodLt, px, floorY + 0.74, pz + 0.21, 0.96, 0.05, 0.10);
+    const spines = [new THREE.Color('#b85242'), new THREE.Color('#4d7d82'), new THREE.Color('#dfb163'), new THREE.Color('#5a6b8c')];
+    for (let b = 0; b < 4; b++) {
+      box(spines[(seed + b) % spines.length], px - 0.33 + b * 0.22, floorY + 0.60, pz + 0.18, 0.17, 0.22, 0.12);
+    }
+  } else {
+    // 薬: tall promotional A-frame sign + supply crate
+    box(cream, px, floorY + 0.50, pz + 0.18, 0.50, 0.96, 0.12);
+    box(accent, px, floorY + 0.58, pz + 0.245, 0.40, 0.62, 0.02);
+    box(cream, px, floorY + 0.62, pz + 0.26, 0.24, 0.07, 0.015);
+    box(cream, px, floorY + 0.62, pz + 0.26, 0.07, 0.24, 0.015);
+    box(woodLt, cx - side * (w * 0.30), floorY + 0.22, pz - 0.04, 0.54, 0.44, 0.46);
+  }
+}
+
+// 5a: Dress exposed blank side walls (all non-shared ends except t.n===4 -X which
+// already has dressServiceEnd) with seeded pipes, signboards, wall lamps & vents.
+function dressSideWall(bucket, F, cube, t, colors, side, seed, evening) {
+  const x = side * (t.width / 2);
+  const out = side;
+  const pod = t.n === 4 ? 0.42 : 0.04;
+  const box = (col, z, y, offset, w, h, d) => {
+    const face = y < 7.2 ? pod : 0.02;
+    return addPart(bucket, F, cube, () => col, null,
+      (a, b, c) => [x + out * (face + offset + d * .5) + a * d, y + b * h, z + c * w]);
+  };
+  const steel = new THREE.Color('#5c6373'), shade = new THREE.Color('#424858');
+  const enamel = new THREE.Color('#c8baa4'), cream = new THREE.Color('#e8dcc4');
+  const accent = new THREE.Color(['#9e4b3c', '#3d6368', '#b88246', '#4a6b55'][seed % 4]);
+  const lampGlow = new THREE.Color(evening ? '#ffd884' : '#f0e6cc');
+  const topY = Math.max(8, t.top - 0.4);
+  // Base plinth band & horizontal stringcourse
+  box(steel, 0, 0.26, 0.01, 9.6, 0.52, 0.07);
+  box(enamel, 0, 3.92, 0.01, 9.6, 0.14, 0.10);
+  // Vertical downspout pipe + brackets (seeded Z position)
+  const pipeZ = (seed & 1) ? -3.4 : -2.6;
+  box(enamel, pipeZ, topY * 0.5, 0.06, 0.13, topY, 0.13);
+  for (let y = 1.2; y < topY - 0.5; y += 2.6) box(steel, pipeZ, y, 0.02, 0.20, 0.09, 0.18);
+  // Secondary thinner conduit + pedestrian-height meter box
+  const boxZ = (seed & 2) ? 1.8 : -0.6;
+  box(steel, boxZ, 1.55, 0.02, 0.72, 0.92, 0.22);
+  box(enamel, boxZ, 1.55, 0.22, 0.62, 0.80, 0.04);
+  box(steel, boxZ - 0.22, 3.8, 0.02, 0.06, 4.4, 0.06);
+  // Side signboard (varied height & color so no two blank walls repeat)
+  const signZ = (seed & 1) ? 2.4 : 1.4;
+  const signY = 5.4 + (seed % 3) * 1.1;
+  box(shade, signZ, signY, 0.02, 2.30, 1.24, 0.14);
+  box(accent, signZ, signY, 0.14, 2.16, 1.10, 0.04);
+  box(cream, signZ, signY + 0.14, 0.17, 1.52, 0.22, 0.02);
+  box(cream, signZ, signY - 0.18, 0.17, 1.10, 0.14, 0.02);
+  // Warm wall sconce near street corner of side wall
+  box(steel, 3.6, 2.65, 0.02, 0.18, 0.10, 0.28);
+  box(lampGlow, 3.6, 2.50, 0.14, 0.18, 0.22, 0.18);
+  // Upper-floor AC condenser & service vent
+  const acZ = (seed & 2) ? -1.4 : 0.4;
+  box(steel, acZ, 4.65, 0.02, 1.05, 0.10, 0.62);
+  box(enamel, acZ, 5.05, 0.06, 0.86, 0.66, 0.42);
+  box(shade, acZ, 5.05, 0.46, 0.56, 0.46, 0.04);
+}
+
 function shutterUV(uv, nrm) {
   for (let i = 0; i < nrm.length / 3; i++) {
     if (nrm[i * 3 + 2] < -.5) continue;
@@ -1017,6 +1198,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       addPlinth(cl.flat, F, centre, .2, span, depth, gmin - B.sink, y0 + .02, plinthColor);
       const [x, , z] = F.p(centre, 0, .2);
       footings.push({ x, z, c, s, w: span / 2, d: depth / 2 });
+      addShopSidewalk(cl.flat, F, solid, t, left, right, heightAt, gmin - B.sink - y0, y0, footings, c, s, mir);
       stats.plinth.max = Math.max(stats.plinth.max, y0 - (gmin - B.sink)); stats.plinth.count++;
       const canopyTint = new THREE.Color(1, 1, 1).lerp(color(pick(mrng, palette.signs)), L.canopyTint);
       const litBase = L.litChance * (0.55 + mrng() * 0.9);
@@ -1072,7 +1254,11 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
           const shifts = Array.from({ length: part.pos.length / 72 }, (_, bay) =>
             [((seed + stride * bay) & 7) * CELL, 0]);
           shops.forEach(({ display }, bay) => {
-            if (display) shopFrame(cl.flat, F, solid, part.pos.subarray(bay * 72, (bay + 1) * 72), display, heightAt, gmin - B.sink - y0);
+            if (display) {
+              const bayPos = part.pos.subarray(bay * 72, (bay + 1) * 72);
+              shopFrame(cl.flat, F, solid, bayPos, display, heightAt, gmin - B.sink - y0);
+              dressShopOutdoor(cl.flat, F, solid, bayPos, display, heightAt, y0, hash32(params.seed, si, k, bay, 51), evening);
+            }
           });
           addPart(cl.atlas, F, part, () => WHITE, i => {
             const bay = Math.floor(i / 24), { display } = shops[bay];
@@ -1091,6 +1277,8 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       if (t.n === 1 || t.n === 3) dressWalkup(cl.flat, F, solid, t, roleColors, hash32(params.seed, si, k), trimX);
       // 04 has a stair core at +X. At -X only an unshared end can take fittings.
       if (t.n === 4 && minX === -Infinity) dressServiceEnd(cl.flat, F, solid, t, roleColors);
+      if (minX === -Infinity && t.n !== 4) dressSideWall(cl.flat, F, solid, t, roleColors, -1, hash32(params.seed, si, k, 71), evening);
+      if (maxX === Infinity) dressSideWall(cl.flat, F, solid, t, roleColors, 1, hash32(params.seed, si, k, 73), evening);
       // Sign boards: horizontal slots (front) and the vertical blade (both faces), seeded word + colour scheme.
       // Sign boards are built in the module frame AFTER the mirror (x' = mir * x), so the lettering always reads left to right.
       const F0 = frameOf(px, y0, pz, slot.yaw, 1);
