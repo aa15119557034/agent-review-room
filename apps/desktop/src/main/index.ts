@@ -17,7 +17,7 @@ import { APP_DISPLAY_NAME, type AppEntry } from "./shell-policy";
 import { DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE } from "./window-state";
 import { dirname, join, isAbsolute } from "node:path";
 import { openDatabase, readResearchPlan, repairInterruptedRuns, WriteQueue } from "@room/db";
-import { HttpRemoteAgentAdapter } from "@room/remote-client";
+import { HttpRemoteAgentAdapter, queueWhenBusy } from "@room/remote-client";
 import { IMAGE_URL_SCHEME, AUDIO_URL_SCHEME, IPC_CHANNELS, type ControlEvent } from "@room/schemas";
 import { ChatService } from "./chat";
 import { GithubSyncService } from "./github";
@@ -325,7 +325,8 @@ async function bootstrap(): Promise<void> {
         requestTimeoutMs: 10_000,
       });
       await adapter.initialize();
-      return adapter;
+      // 几位秘书共用一个节点时，后来的排队等空位，不直接失败
+      return queueWhenBusy(adapter);
     },
   });
 
@@ -389,7 +390,7 @@ async function bootstrap(): Promise<void> {
         requestTimeoutMs: 10_000,
       });
       await adapter.initialize();
-      return adapter;
+      return queueWhenBusy(adapter);
     },
   });
   const repairedChat = cliRequested ? 0 : await chat.repairInterrupted();
