@@ -493,15 +493,19 @@ export type ChatReplySlot = z.infer<typeof ChatReplySlot>;
 // ================================================================ 秘书的输出格式
 
 /**
- * 聊天 Run 的输出（message_complete 的全文）必须**整段**是一个 JSON 对象（首尾空白可以有，别的不行）：
+ * 聊天 Run 的输出（message_complete 的全文）必须**整段**是一个 JSON 对象（首尾空白可以有；别的不行，唯一例外是下面的外层围栏）：
  * - { "kind": "reply", "text": "…" }
  * - { "kind": "skip" }
  * 两种都 strict，多一个字段就是 parse_error。reply 上另外允许 speak / draw 两个媒体意图入口（C-42d）：
  * 这一层不校验它们的内容，由 extractMediaIntent（immersive.ts）各自校验，不合格只丢那一项、不让整条回答失败；
  * skip 带了它们照样是 parse_error。
+ * C-67 外层围栏：整段输出（首尾空白可以有）恰好是一个代码围栏包着一个 JSON 对象时，先剥掉围栏，里面的内容再按本注释的规则解析。
+ * 开头那行是三个反引号，后面要么什么都不写、要么只写小写的 json（行尾可以有空格）；结尾另起一行、只有三个反引号；只剥一层。
+ * 围栏外有任何非空白文字（前言、后语、第二个代码块）、别的语言标记、围栏没闭合，仍然是解析失败。
+ * JSON 字符串里面的代码围栏（比如 text 里的 room-chart / room-note）是正文的一部分，不受影响。
  * 解析失败按失败记，**不降级成 skip**；只有完整合法的 reply 才建消息。
  * 单聊或被点名的人给出 skip → failed(skip_not_allowed)，不能悄悄显示成「不回答」。
- * 分类顺序：整段输出去空白后为空 → empty_output；不是 JSON 或不合下面的 schema → parse_error；
+ * 分类顺序：整段输出去空白后为空 → empty_output；（按上面剥掉外层围栏后）不是 JSON 或不合下面的 schema → parse_error；
  * 合法 JSON、kind 为 reply 但 text 去空白后为空 → empty_output（schema 也拒绝它，所以空白回答不可能变成 answered）。
  */
 export const ChatAgentOutput = z.discriminatedUnion("kind", [
