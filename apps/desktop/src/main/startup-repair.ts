@@ -28,7 +28,9 @@ export function describeRepairError(error: unknown): string {
 
   // 只取原文之后的部分，原文里长得像调用栈的行也不会混进来；对不上就不记调用位置
   const stack = error.stack ?? "";
-  const at = error.message === "" ? 0 : stack.indexOf(error.message);
+  // 从类型名之后找起：原文恰好是类型名的一部分时，不能在头上就对上。name 可能被改成非字符串
+  const from = typeof error.name === "string" ? error.name.length : 0;
+  const at = error.message === "" ? 0 : stack.indexOf(error.message, from);
   if (at < 0) return text;
   const frames = stack
     .slice(at + error.message.length)

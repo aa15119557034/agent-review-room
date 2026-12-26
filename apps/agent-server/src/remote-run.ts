@@ -252,11 +252,28 @@ export class RemoteRun {
   }
 
   cancel(reason?: string): void {
+    this.retryKill();
     this.stop({ outcome: "cancelled", ...(reason ? { reason } : {}) });
   }
 
   shutdown(): void {
+    this.retryKill();
     this.stop({ outcome: "error", reason: "node_shutdown", exitCode: null });
+  }
+
+  /**
+   * 上一次杀进程树可能没成功（进程还活着）：再次取消 / 关闭时重发一次，终止原因仍用第一次的。
+   * 只从外部请求进来；stop() 自己会被每个超限的输出块调用，不能在那里重发。
+   */
+  private retryKill(): void {
+    if (this.isFinished || !this.pendingOutcome) return;
+    this.killChild();
+  }
+
+  private killChild(): void {
+    if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
+      killTree(this.child, this.cfg.killGraceMs);
+    }
   }
 
   /**
@@ -353,7 +370,7 @@ export class RemoteRun {
     this.pendingOutcome = outcome;
     this.clearTimers();
     if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
-      killTree(this.child, this.cfg.killGraceMs);
+      this.killChild();
       // A kill request or elapsed time does not prove the process stopped.
       // Until close arrives, retain the Run and its concurrency slot; callers
       // may time out waiting, but must not receive a fabricated terminal.
