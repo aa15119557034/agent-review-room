@@ -82,6 +82,9 @@ export class NodeRequestError extends Error {
   }
 }
 
+/** 节点回 429 node_busy 时错误事件里的说明；queueWhenBusy 靠它认出「节点正忙」 */
+export const NODE_BUSY_MESSAGE = "执行节点正忙（已达到并发上限），请稍后再试";
+
 const sha256Hex = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
 /**
@@ -512,7 +515,7 @@ export class HttpRemoteAgentAdapter implements RemoteAgentAdapter {
         res.status === 401
           ? "执行节点拒绝了 Token，请在设置里检查"
           : code === "node_busy"
-            ? "执行节点正忙（已达到并发上限），请稍后再试"
+            ? NODE_BUSY_MESSAGE
             : code === "unknown_profile"
               ? `执行节点上没有评审方式 "${this.node.profileId}"`
               : msg;
