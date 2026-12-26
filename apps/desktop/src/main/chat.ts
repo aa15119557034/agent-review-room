@@ -6,6 +6,7 @@ import {
   CHAT_SUMMARY_KEEP_RECENT,
   CHAT_SUMMARY_MIN_MESSAGES,
   capChatFileTexts,
+  type ChatPromptFile,
   createNonce,
   escapeAttachmentName,
   estimateTokens,
@@ -516,24 +517,7 @@ export class ChatService {
     }
 
     // ⑤ 拼 Snapshot（只能答的人）
-    const promptFiles =
-      content.kind === "text"
-        ? capChatFileTexts(
-            content.attachments
-              .filter((attachment) => attachment.kind === "file")
-              .map((attachment) => {
-                const text = this.#deps.readFileText?.(attachment.ref) ?? null;
-                // 记录说是文本、却读不到正文：文件本体丢了。别把「读了」演成「没读到」（林离 #124）
-                if (attachment.isText && text === null) {
-                  throw new ChatError(
-                    "validation_failed",
-                    `文件「${attachment.name}」找不到了，请重新选一次`,
-                  );
-                }
-                return { name: attachment.name, text };
-              }),
-          )
-        : [];
+    const promptFiles = this.#promptFiles(content);
     const snapshots = new Map<string, ChatSnapshot>();
     const adapterIds = new Map<string, string>();
     const summaries = this.#summariesFor(conversation.id);
@@ -764,15 +748,19 @@ export class ChatService {
     const now = this.#now();
     const agents = new Map(repo.listAgents().map((item) => [item.id, item]));
     // 重试的语境 = 原消息之前的历史：不能让它在回答 A 时看到后来才发的 B、C
-    const history = listChatMessages(db, conversation.id, null, 100)
+    const history = listChatMessages(db, conversation.id, { createdAt: message.createdAt, id: message.id }, 100)
       .messages.slice()
-      .reverse()
-      .filter(
-        (item) =>
-          item.createdAt < message.createdAt || (item.createdAt === message.createdAt && item.id < message.id),
-      );
+      .reverse();
+    // 摘要同理：覆盖到这条消息或之后内容的摘要不带
+    const earlier = (id: string): boolean => {
+      const source = getChatMessage(db, id);
+      return source !== null &&
+        (source.createdAt < message.createdAt || (source.createdAt === message.createdAt && source.id < message.id));
+    };
+    const summaries = this.#windowSummaries(conversation.id, agent.id)
+      .filter((summary) => summary.sourceMessageIds.every(earlier));
+    const promptFiles = this.#promptFiles(message.content);
     const runId = "run_" + ulid();
-    const summaries = this.#summariesFor(conversation.id);
     // C-42a：重试也要按节点能力和这次的模型重新决定「带不带图」（模型可能已经变了）
     const images = this.#imagesOf(message.content);
     const withImages =
@@ -789,9 +777,7 @@ export class ChatService {
       agent: { id: agent.id, displayName: agent.displayName, persona: this.#personaOf(agent) },
       history: history.filter(this.#inWindowOf(conversation.id, agent.id)).filter((item) => isChatMessageCurrent(db, item.id, conversation.id)),
       immersive: this.immersive(conversation.id),
-      ...(this.#windowSummaries(conversation.id, agent.id).length === 0
-        ? {}
-        : { summaries: this.#windowSummaries(conversation.id, agent.id) }),
+      ...(summaries.length === 0 ? {} : { summaries }),
       memorySource: this.#memorySourceOf(agent),
       ...this.#quoteFor(agent.id, message.quoteMessageId === null ? null : getChatMessage(db, message.quoteMessageId)),
       inReplyToOf: this.#inReplyToOf,
@@ -800,6 +786,7 @@ export class ChatService {
       ...(this.#deps.notes === undefined
         ? {}
         : { note: this.#deps.notes.latest({ kind: "conversation", conversationId: conversation.id }, agent.id) }),
+      ...(promptFiles.length === 0 ? {} : { files: promptFiles }),
       ...(withImages ? { attachments: this.#imageManifest(images) } : {}),
       createdAt: now,
     }));
@@ -1577,6 +1564,23 @@ export class ChatService {
       sha256: file.sha256,
       isText: file.isText,
     };
+  }
+
+  /** 随消息带来的文件正文（发送和重试拼同一份） */
+  #promptFiles(content: ChatContent): ChatPromptFile[] {
+    if (content.kind !== "text") return [];
+    return capChatFileTexts(
+      content.attachments
+        .filter((attachment) => attachment.kind === "file")
+        .map((attachment) => {
+          const text = this.#deps.readFileText?.(attachment.ref) ?? null;
+          // 记录说是文本、却读不到正文：文件本体丢了。别把「读了」演成「没读到」（林离 #124）
+          if (attachment.isText && text === null) {
+            throw new ChatError("validation_failed", `文件「${attachment.name}」找不到了，请重新选一次`);
+          }
+          return { name: attachment.name, text };
+        }),
+    );
   }
 
   // ================================================================ 换窗口（D-46b / ADR-005 §4）
