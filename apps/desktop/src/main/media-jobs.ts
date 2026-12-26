@@ -541,6 +541,21 @@ export class MediaJobsService {
         await this.#commitSpeech(job, already, { insert: false });
         return;
       }
+      // 画图→语音方向的显存交接（issue #163）：ComfyUI 画完模型还占着显卡，合成前请它卸掉。
+      // 放在队列里做（这时不会有我们的画图在跑）。释放不成不算语音失败：显存够就照样合成得出来。
+      try {
+        const comfy = this.deps.comfy();
+        if (comfy !== null && !(await comfy.free())) {
+          console.warn("[comfyui] 合成语音前没能让 ComfyUI 释放显存（没开、超时或不支持 /free），照常合成");
+        }
+      } catch (error) {
+        console.warn("[comfyui] 释放显存出错，照常合成：", error instanceof Error ? error.message : String(error));
+      }
+      // 等释放的时候被取消了：别再去起语音引擎
+      if (controller.signal.aborted) {
+        await this.#settleCancelled(job.id);
+        return;
+      }
       let synth;
       try {
         synth = await runner.synthesize({

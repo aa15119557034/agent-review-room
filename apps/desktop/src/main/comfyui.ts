@@ -36,7 +36,7 @@ export interface ComfyUiConfig {
   pollIntervalMs?: number;
   /** 问一次「活着没有」的超时 */
   healthTimeoutMs?: number;
-  /** 收尾请求（看队列 / 删队列 / 打断）每一个最多等多久 */
+  /** 收尾和释放显存的请求（看队列 / 删队列 / 打断 / free）每一个最多等多久 */
   cleanupTimeoutMs?: number;
 }
 
@@ -209,6 +209,26 @@ export class ComfyUiClient {
       if (!res.ok) return false;
       const body = (await res.json()) as { queue_running?: unknown[] };
       return (body.queue_running ?? []).some((entry) => Array.isArray(entry) && entry[1] === promptId);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 让 ComfyUI 卸掉模型、把显存让出来（POST /free，issue #163：画图之后接语音）。
+   * ComfyUI 画完不会自己卸模型。它收到请求先回 200、随后由工作线程卸载，所以 true 只表示「它接下了」。
+   * 没开 / 版本太旧 / 超时返回 false，不抛错：调用方照常往下走。
+   */
+  async free(): Promise<boolean> {
+    try {
+      const res = await this.#fetch(new URL("/free", this.#cfg.baseUrl), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ unload_models: true, free_memory: true }),
+        signal: this.#cleanupSignal(),
+      });
+      await res.body?.cancel();
+      return res.ok;
     } catch {
       return false;
     }
