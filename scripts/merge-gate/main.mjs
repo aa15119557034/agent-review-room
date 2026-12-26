@@ -10,6 +10,7 @@ const readJson = path => JSON.parse(readFileSync(path, "utf8"));
 const { GITHUB_REPOSITORY: repo, GITHUB_TOKEN, GATE_APP_ID, GATE_PRIVATE_KEY, GATE_MODE } = process.env;
 
 const mode = GATE_MODE === "merge" ? "merge" : "observe";
+if (GATE_APP_ID && !/^\d+$/.test(GATE_APP_ID)) throw new Error("GATE_APP_ID 要填数字的 App ID");
 const hasApp = Boolean(GATE_APP_ID && GATE_PRIVATE_KEY);
 if (mode === "merge" && !hasApp) throw new Error("合并模式必须先配好门禁 App");
 

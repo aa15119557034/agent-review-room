@@ -28,6 +28,8 @@ test("结论评论只认恰好四行", () => {
 test("固定落款只对 C酱 放宽，而且只在末尾", () => {
   assert.ok(parseVerdict(verdict("C酱") + FOOTER));
   assert.ok(parseVerdict(secondPass("C酱") + FOOTER));
+  assert.ok(parseVerdict(`${verdict("C酱")}\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`));
+  assert.equal(parseVerdict(`${verdict("C酱")}\n\n---\n随便写的落款`), null);
   assert.equal(parseVerdict(verdict("小G") + FOOTER), null);
   assert.equal(parseVerdict(`${verdict("C酱")}${FOOTER}\n再来一句`), null);
 });
@@ -81,7 +83,7 @@ test("危险改动要两遍，第二遍要晚于第一遍、格式齐全", () =>
   blocked(run({ ...contract, comments: [pass] }), /第二遍/);
   const ok = run({ ...contract, comments: [pass, said(secondPass("小G"), 11)] });
   assert.ok(ok.ok, ok.missing.join());
-  assert.equal(ok.approvals[0].urls.length, 2);
+  assert.equal(ok.approvals[0].passes.length, 2);
   blocked(run({ ...contract, comments: [said(secondPass("小G"), 9), pass] }), /第二遍/);
   blocked(run({ ...contract, comments: [said(secondPass("小G"), 11)] }), /还没有小G/);
   blocked(run({ ...contract, comments: [pass, said(secondPass("C酱"), 11)] }), /第二遍/);
@@ -97,15 +99,19 @@ test("两人都写的危险改动，两人各要看两遍", () => {
   assert.ok(run({ ...both, comments: [...first, said(secondPass("小G"), 11), said(secondPass("C酱"), 11)] }).ok);
 });
 
-test("第二遍四件事都要写查了哪些文件", () => {
-  const items = secondPass("小G").split("\n").slice(4);
+test("第二遍四件事都要写查了哪些文件，而且是这个 PR 改到的", () => {
+  const rest = secondPass("小G").split("\n").slice(5);
+  const withFirst = text => run({ ...contract, comments: [said(verdict("小G"), 10),
+    said(secondPass("小G", { items: [`未说明的删除：${text}`, ...rest] }), 11)] });
   assert.ok(parseVerdict(secondPass("小G")).second);
-  assert.equal(parseVerdict(secondPass("小G", { items: items.slice(1) })), null);
-  for (const empty of ["", "没问题", "N/A", "无/没有"])
-    assert.equal(parseVerdict(secondPass("小G", { items: [`未说明的删除：${empty}`, ...items.slice(1)] })), null, empty);
+  assert.ok(parseVerdict(secondPass("小G").replace("测试被改松：", "测试被改松 :")));
+  assert.equal(parseVerdict(secondPass("小G", { items: rest })), null);
+  assert.equal(parseVerdict(secondPass("小G", { items: ["未说明的删除：", ...rest] })), null);
+  for (const good of ["全部文件，没有", "packages/schemas/src/a.ts 没有", "a.ts 没有", "packages/schemas/ 没有"])
+    assert.ok(withFirst(good).ok, good);
+  for (const bad of ["没问题", "N/A", "e.g. 无", "src/other.ts 没有", "docs/ 没有"]) blocked(withFirst(bad), /没写查了哪些文件/);
   // 合格的第二遍里写到「没有必须改的」不算驳回。
-  const mild = secondPass("小G", { items: ["未说明的删除：src/a.ts 没有必须改的", ...items.slice(1)] });
-  assert.ok(run({ ...contract, comments: [said(verdict("小G"), 10), said(mild, 11)] }).ok);
+  assert.ok(withFirst("全部文件，没有必须改的").ok);
 });
 
 test("危险改动的范围", () => {
@@ -124,6 +130,8 @@ test("危险改动的范围", () => {
   assert.match(hit("packages/db/src/b.ts", { status: "renamed", previous_filename: "packages/db/test/b.test.ts" }), /改已有测试/);
   assert.equal(hit("packages/db/test/new.test.ts", { status: "added" }), "");
   assert.match(hit("a.md", { deletions: 300, additions: 0, patch: undefined }), /大量删除/);
+  assert.match(hit("packages/x/pnpm-lock.yaml", { deletions: 400, additions: 0, patch: undefined }), /大量删除/);
+  assert.match(hit("scripts/merge-gate/decide.mjs"), /门禁本身/);
   assert.equal(hit("pnpm-lock.yaml", { deletions: 400, additions: 0, patch: undefined }).includes("大量删除"), false);
   const removed = Array.from({ length: 5 }, (_, i) => file(`a${i}.png`, { status: "removed", additions: 0, patch: undefined }));
   assert.match(danger(removed).join(), /大量删除/);
@@ -166,6 +174,8 @@ test("检查：没跑、在跑、红、同名顶替、其他检查红", () => {
   blocked(run({ checks: [{ ...check, suiteId: 9 }] }), /没通过/);
   blocked(run({ checks: [{ ...check, appId: 1 }] }), /没通过/);
   blocked(run({ checks: [check, { ...check, id: 2, name: "lint", conclusion: "failure" }] }), /lint/);
+  blocked(run({ checks: [{ ...check, id: 2, appId: 9 , conclusion: "failure" }, { ...check, id: 3 }] }), /windows/);
+  blocked(run({ twins: [6] }), /#6/);
   blocked(run({ statuses: [{ context: "x", state: "pending" }] }), /x/);
   assert.ok(run({ checks: [{ ...check, id: 0, suiteId: 0, conclusion: "cancelled" }, check] }).ok);
 });

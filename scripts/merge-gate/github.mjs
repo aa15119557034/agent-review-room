@@ -89,7 +89,7 @@ async function commitsOf(api, root, branch, head) {
 export async function readPull(api, root, number) {
   const raw = await api("GET", `${root}/pulls/${number}`);
   const head = raw.head.sha;
-  const [files, issueComments, reviews, inline, timeline, checks, statuses, runs, commits] = await Promise.all([
+  const [files, issueComments, reviews, inline, timeline, checks, statuses, runs, siblings, commits] = await Promise.all([
     all(api, `${root}/pulls/${number}/files`),
     all(api, `${root}/issues/${number}/comments`),
     all(api, `${root}/pulls/${number}/reviews`),
@@ -98,6 +98,7 @@ export async function readPull(api, root, number) {
     all(api, `${root}/commits/${head}/check-runs`, page => page.check_runs),
     all(api, `${root}/commits/${head}/status`, page => page.statuses),
     runsFor(api, root, head),
+    all(api, `${root}/pulls?state=all&head=${raw.base.repo.owner.login}:${encodeURIComponent(raw.head.ref)}`),
     commitsOf(api, root, raw.base.ref, head),
   ]);
   return {
@@ -112,6 +113,7 @@ export async function readPull(api, root, number) {
     checks: checks.map(item => ({
       id: item.id, name: item.name, appId: item.app?.id, suiteId: item.check_suite?.id, conclusion: item.conclusion,
     })),
+    twins: siblings.filter(item => item.number !== number && item.head.sha === head).map(item => item.number),
     statuses, runs, ...commits,
   };
 }

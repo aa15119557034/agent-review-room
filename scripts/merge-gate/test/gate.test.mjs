@@ -34,7 +34,8 @@ function github(options = {}) {
   const pullOf = ({ number, ref }) => ({
     number, title: "C-1 x", user: user(OWNER), draft: false, state: "open", mergeable: true, changed_files: state.files.length,
     head: { ref: `claude/${number}`, sha: HEAD, repo: { full_name: "o/r" } },
-    base: { ref, sha: state.tips[ref], repo: { full_name: "o/r" } },
+    base: { ref, sha: state.tips[ref], repo: { full_name: "o/r", owner: { login: "o" } } },
+    merged: state.reallyMerged, merge_commit_sha: MERGED,
   });
 
   async function api(method, fullPath, body) {
@@ -43,12 +44,14 @@ function github(options = {}) {
     const page = items => items.slice((params.get("page") - 1) * 100, params.get("page") * 100);
     if (method !== "GET") {
       state.writes.push({ method, path, body });
+      if (state.breaks?.(method, path, body)) throw new GitHubError(502, method, path, "坏了");
       if (path === "/git/refs") {
         const name = body.ref.replace("refs/tags/", "");
         if (state.tags[name]) throw new GitHubError(422, method, path, "exists");
         state.tags[name] = body.sha;
       }
       if (path.endsWith("/merge")) {
+        if (state.reallyMerged) throw new Error("超时");
         if (state.mergeFails) throw new GitHubError(409, method, path, "head moved");
         return { sha: MERGED };
       }
@@ -61,7 +64,11 @@ function github(options = {}) {
     }
     const number = Number(path.match(/^\/(?:pulls|issues)\/(\d+)/)?.[1]);
     if (path === "/issues") return page(state.issues);
-    if (path === "/pulls") return page(state.pulls.map(pullOf));
+    if (path === "/pulls") {
+      const head = params.get("head");
+      const open = state.pulls.map(pullOf);
+      return page(head ? [...open, ...(state.closedPulls ?? [])].filter(item => `o:${item.head.ref}` === head) : open);
+    }
     if (/^\/pulls\/\d+$/.test(path)) return pullOf(state.pulls.find(item => item.number === number));
     if (path.endsWith("/files")) return page(state.files.map(filename =>
       ({ filename, status: "modified", additions: 1, deletions: 0, sha: "1", patch: "+a" })));
@@ -123,7 +130,7 @@ test("危险改动：缺第二遍不合；两遍都有就标记并合并", async
   await go(ready);
   assert.match(ready.wrote(/merge$/)[0].body.commit_title, /^【危险改动】/);
   assert.equal(ready.wrote(/labels$/).length, 1);
-  assert.match(ready.state.comments[7].at(-1).body, /第二遍 https/);
+  assert.match(ready.state.comments[7].at(-1).body, /；第二遍（Gemini Neon 高）https/);
 });
 
 test("合并失败：状态改回失败，下一轮能重试", async () => {
@@ -201,4 +208,36 @@ test("分支保护被关或被改：开 issue，不合并", async () => {
 test("GitHub 多返回默认字段不算被改", () => {
   assert.ok(covers({ a: 1, b: [{ c: 2, d: 3 }] }, { b: [{ c: 2 }] }));
   assert.equal(covers({ b: [] }, { b: [{ c: 2 }] }), false);
+});
+
+test("同一个提交开过别的 PR：绿灯可能是借来的，不合", async () => {
+  const twin = sha => github({ closedPulls: [{ number: 6, head: { ref: "claude/7", sha } }] });
+  const same = twin(HEAD);
+  await go(same);
+  assert.equal(same.wrote(/merge$/).length, 0);
+  assert.match(same.state.comments[7].at(-1).body, /#6/);
+  assert.deepEqual((await go(twin(BASE))).merged, ["main"]);
+});
+
+test("合完之后善后出错：记下错误，但同一轮不再往里合，集成分支照样重跑检查", async () => {
+  const hub = github({
+    pulls: [{ number: 7, ref: WORLD }, { number: 8, ref: WORLD }], files: ["packages/schemas/src/a.ts"], second: true,
+    breaks: (method, path) => path.endsWith("/labels"),
+  });
+  const { errors, merged } = await go(hub);
+  assert.deepEqual(merged, [WORLD]);
+  assert.match(errors.join(), /合并后的记录/);
+  assert.deepEqual(hub.wrote(/merge$/).map(item => item.path), ["/pulls/7/merge"]);
+  assert.equal(hub.wrote(/statuses/).at(-1).body.state, "success");
+});
+
+test("合并请求超时但其实合了：按合了处理", async () => {
+  const hub = github({ reallyMerged: true });
+  assert.deepEqual((await go(hub)).merged, ["main"]);
+  assert.match(hub.state.comments[7].at(-1).body, /合并记录/);
+});
+
+test("改回失败状态时再出错，报的仍是合并的错", async () => {
+  const hub = github({ mergeFails: true, breaks: (method, path, body) => body.state === "failure" });
+  assert.match((await go(hub)).errors.join(), /head moved/);
 });

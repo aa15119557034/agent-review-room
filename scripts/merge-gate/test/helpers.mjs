@@ -10,8 +10,8 @@ export const verdict = (who, result = "通过", sha = HEAD, model = who === "小
 export const secondPass = (who, options = {}) => {
   const body = verdict(who, options.result, options.sha, options.model).replace("· 评审", "· 第二遍");
   const items = options.items ?? [
-    "未说明的删除：src/a.ts，没有删除", "测试被改松：全部文件，没动测试",
-    "绕过门禁：.github/ 没动", "描述和实际不符：src/a.ts、docs/分工.md 都对得上"];
+    "未说明的删除：全部文件，没有删除", "测试被改松：全部文件，没动测试",
+    "绕过门禁：全部文件，没有", "描述和实际不符：全部文件都对得上"];
   return [body, ...items].join("\n");
 };
 
@@ -28,7 +28,7 @@ export const pull = (extra = {}) => ({
   branch: "claude/C-1-x", headSha: HEAD, base: "main", mergeable: true, changedFiles: 1,
   files: [file("apps/desktop/src/renderer/ui/App.tsx")],
   commits: [commit("[claude] C-1 x")], commitsComplete: true,
-  comments: [said(verdict("小G"), 10)], reviews: [], baseChangedAt: null,
+  comments: [said(verdict("小G"), 10)], reviews: [], baseChangedAt: null, twins: [],
   checks: [{ id: 1, name: "windows", appId: 15368, suiteId: 1, conclusion: "success" }], statuses: [],
   runs: [{ id: 1, path: ".github/workflows/verify.yml", event: "pull_request", headBranch: "claude/C-1-x",
     status: "completed", conclusion: "success", suiteId: 1, createdAt: at(1) }],

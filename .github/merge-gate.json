@@ -35,6 +35,7 @@
       ],
       "门禁本身": [
         "^\\.github/",
+        "^scripts/merge-gate/",
         "^docs/design/ADR-009-",
         "^(AGENTS|CLAUDE)\\.md$",
         "^docs/(分工|协作-GitHub|工作区须知|合并门禁-上线步骤)\\.md$"

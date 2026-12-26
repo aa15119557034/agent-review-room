@@ -22,8 +22,19 @@ export async function runGate({ api, repo, config, mode, login, rulesets = [], l
   const root = `/repos/${repo}`;
   const merging = mode === "merge";
   const issues = await readIssues(api, root);
-  const mine = mark => issues.filter(item =>
+  const mine = (mark, list = issues) => list.filter(item =>
     item.state === "open" && item.author === login && item.body?.includes(mark));
+
+  const errors = [];
+  const attempt = async (name, action) => {
+    try {
+      return await action();
+    } catch (error) {
+      errors.push(`${name}: ${error.message}`);
+      log(`${name} 出错：${error.message}`);
+      return undefined;
+    }
+  };
 
   async function openIssue(mark, title, body) {
     if (mine(mark).length === 0) await api("POST", `${root}/issues`, { title, body: `${mark}\n${body}` });
@@ -51,10 +62,10 @@ export async function runGate({ api, repo, config, mode, login, rulesets = [], l
     return { sha, state };
   }
 
-  const contextFor = (branch, base) => ({
+  const contextFor = (branch, base, list = issues) => ({
     baseVerify: base.state,
-    supervisorIssues: openSupervisorIssues(issues, config),
-    redIssues: mine(redMark(branch)).map(item => item.number),
+    supervisorIssues: openSupervisorIssues(list, config),
+    redIssues: mine(redMark(branch), list).map(item => item.number),
   });
 
   async function comment(number, body) {
@@ -83,7 +94,7 @@ export async function runGate({ api, repo, config, mode, login, rulesets = [], l
     if (pr.state !== "open") return false;
     const base = await baseContext(pr.base);
     const freshIssues = await readIssues(api, root);
-    const result = decide(pr, { ...contextFor(pr.base, base), supervisorIssues: openSupervisorIssues(freshIssues, config) }, config);
+    const result = decide(pr, contextFor(pr.base, base, freshIssues), config);
     if (!result.ok) return false;
 
     const tag = `before-merge/pr-${number}-${base.sha.slice(0, 7)}`;
@@ -96,27 +107,37 @@ export async function runGate({ api, repo, config, mode, login, rulesets = [], l
         commit_title: `${result.danger.length > 0 ? "【危险改动】" : ""}Merge pull request #${number}: ${pr.title}`,
       });
     } catch (error) {
-      await setStatus(pr.headSha, "failure", "合并没成功，下一轮重新核对");
-      throw error;
+      // 请求可能超时但其实已经合了，先问清楚；这里再出错也不能盖住原来的错误。
+      const actual = await api("GET", `${root}/pulls/${number}`).catch(() => null);
+      if (!actual?.merged) {
+        await setStatus(pr.headSha, "failure", "合并没成功，下一轮重新核对").catch(() => {});
+        throw error;
+      }
+      merged = { sha: actual.merge_commit_sha };
     }
+    log(`#${number} 已合并`);
+    // 已经合了：善后出错只记下来，不能让这一轮以为没合过。
+    await attempt(`#${number} 合并后的记录`, () => recordMerge(number, pr, result, base.sha, tag, merged.sha));
+    return true;
+  }
+
+  async function recordMerge(number, pr, result, baseSha, tag, mergedSha) {
 
     const record = [
       "**【门禁 · 合并记录】**",
-      ...result.approvals.map(item => `- 评审：${item.reviewer}（${plain(item.model)}），${item.urls.join(" ，第二遍 ")}`),
+      ...result.approvals.map(item => `- 评审：${item.reviewer}${item.passes.map(({ url, model }, index) => `${index === 0 ? "" : "；第二遍"}（${plain(model)}）${url}`).join(" ")}`),
       `- 审过的提交：\`${pr.headSha}\``,
       `- 合并前的 tag：\`${tag}\``,
       `- 危险改动：${result.danger.length > 0 ? `是（${result.danger.map(plain).join("、")}）` : "否"}`,
     ];
-    const parent = (await api("GET", `${root}/git/commits/${merged.sha}`)).parents[0].sha;
-    if (parent !== base.sha) {
+    const parent = (await api("GET", `${root}/git/commits/${mergedSha}`)).parents[0].sha;
+    if (parent !== baseSha) {
       const actual = `before-merge/pr-${number}-${parent.slice(0, 7)}`;
       await ensureTag(actual, parent);
       record.push(`- 注意：合并的瞬间目标分支动过，以 \`${actual}\` 为准`);
     }
     if (result.danger.length > 0) await api("POST", `${root}/issues/${number}/labels`, { labels: ["危险改动"] });
     await api("POST", `${root}/issues/${number}/comments`, { body: record.join("\n") });
-    log(`#${number} 已合并`);
-    return true;
   }
 
   async function checkRulesets() {
@@ -127,17 +148,6 @@ export async function runGate({ api, repo, config, mode, login, rulesets = [], l
     else await closeIssues(RULES_MARK, "分支保护已和预期一致。");
     return problems;
   }
-
-  const errors = [];
-  const attempt = async (name, action) => {
-    try {
-      return await action();
-    } catch (error) {
-      errors.push(`${name}: ${error.message}`);
-      log(`${name} 出错：${error.message}`);
-      return undefined;
-    }
-  };
 
   // 保护没到位就不合并：否则「只有门禁能合」这个前提不成立。
   const problems = merging ? await attempt("分支保护", checkRulesets) : [];
@@ -198,5 +208,6 @@ export function covers(have, want) {
     return Array.isArray(have) && have.length === want.length && want.every(item => have.some(other => covers(other, item)));
   if (want !== null && typeof want === "object")
     return have !== null && typeof have === "object" && Object.keys(want).every(key => covers(have[key], want[key]));
-  return have === want;
+  // GitHub 可能不返回值为 false 的默认字段。
+  return have === want || (want === false && have === undefined);
 }
