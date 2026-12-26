@@ -2584,3 +2584,107 @@ describe("window draft state transitions (#187)", () => {
     }
   });
 });
+
+// ================================================================ C-67 外层代码围栏
+
+describe("fenced chat output (C-67)", () => {
+  const FENCE = "\u0060\u0060\u0060";
+  const raw = (text: string): Script => [
+    { type: "message_complete", text },
+    { type: "completed" },
+  ];
+  const fenced = (value: unknown, lang = "json", newline = "\n"): string =>
+    [FENCE + lang, JSON.stringify(value, null, 2), FENCE].join(newline);
+  const page = (h: Harness, conversationId = h.conversationId) =>
+    h.chat.listMessages({ type: "chat.messages.list", conversationId, limit: 10 } as never);
+  const answerText = "看图：\n" + FENCE + "room-chart\n{}\n" + FENCE;
+  const answer = { kind: "reply", text: answerText };
+
+  async function ask(output: string) {
+    const h = await makeHarness({ scripts: { deepseek: raw(output) } });
+    try {
+      await h.chat.send(send(h.conversationId, userMessageId(670), "问一下"));
+      await settle(h.chat);
+      const result = page(h);
+      const reply = result.messages.find((message) => message.sender === "agent");
+      return { slot: result.slots[0], text: reply?.sender === "agent" ? reply.text : undefined };
+    } finally {
+      h.db.close();
+    }
+  }
+
+  it("accepts a whole-output json or unlabelled fence and keeps fences inside the text", async () => {
+    for (const output of [
+      fenced(answer),
+      fenced(answer, ""),
+      fenced(answer, "json  ", "\r\n"),
+      "\n  " + fenced(answer) + "\n\n",
+    ]) {
+      const result = await ask(output);
+      assert.equal(result.slot?.outcome, "answered", output);
+      assert.equal(result.text, answerText, output);
+    }
+  });
+
+  it("still fails when anything else surrounds the object", async () => {
+    const body = JSON.stringify(answer);
+    for (const output of [
+      "好的：\n" + fenced(answer),
+      fenced(answer) + "\n希望有帮助",
+      fenced(answer) + "\n" + fenced(answer),
+      fenced(answer, "javascript"),
+      FENCE + "json\n" + body,
+      FENCE + "json " + body + FENCE,
+      FENCE + "json\n" + fenced(answer) + "\n" + FENCE,
+      FENCE + "json\n\n" + FENCE,
+      fenced({ ...answer, extra: 1 }),
+    ]) {
+      const result = await ask(output);
+      assert.equal(result.slot?.failure?.kind, "parse_error", output);
+      assert.equal(result.text, undefined, output);
+    }
+  });
+
+  it("classifies a fenced blank reply as empty_output", async () => {
+    const result = await ask(fenced({ kind: "reply", text: "  " }));
+    assert.equal(result.slot?.failure?.kind, "empty_output");
+  });
+
+  it("applies the same rule in group chats and on retry, with media intent and room-note intact", async () => {
+    const draw = { prompt: "小鲸鱼", size: "1024x1024" };
+    const note = "好的\n\n" + FENCE + "room-note\n# 笔记\n" + FENCE;
+    const scripts: Record<string, Script> = {
+      claude: raw(fenced({ kind: "reply", text: note, speak: true, draw })),
+      codex: raw(fenced({ kind: "skip" })),
+      deepseek: [{ type: "error", reason: "internal", message: "boom" }],
+    };
+    const h = await makeHarness({ scripts });
+    try {
+      const group = await h.chat.createConversation({
+        type: "chat.conversation.create",
+        members: { kind: "group", agents: ["claude", "codex"] },
+        title: null,
+      } as never);
+      await h.chat.send(send(group.id, userMessageId(671), "都在吗"));
+      await settle(h.chat);
+      const inGroup = page(h, group.id);
+      const outcomes = Object.fromEntries(inGroup.slots.map((slot) => [slot.agent, slot.outcome]));
+      assert.deepEqual(outcomes, { claude: "answered", codex: "skipped" });
+      const reply = inGroup.messages.find((message) => message.sender === "agent");
+      assert.ok(reply?.sender === "agent");
+      assert.equal(reply.text, "好的");
+      assert.deepEqual(reply.mediaIntent, { speak: true, draw });
+      assert.equal(listLatestProjectNotes(h.db, { kind: "conversation", conversationId: group.id })[0]?.content, "# 笔记");
+
+      const sent = await h.chat.send(send(h.conversationId, userMessageId(672), "先失败一次"));
+      await settle(h.chat);
+      scripts["deepseek"] = raw(fenced({ kind: "reply", text: "第二次答上了" }));
+      await h.chat.retry({ type: "chat.retry", slotId: sent.slots[0]!.id } as never);
+      await settle(h.chat);
+      assert.equal(page(h).slots[0]?.outcome, "answered");
+      assert.equal(page(h).slots[0]?.attempt, 2);
+    } finally {
+      h.db.close();
+    }
+  });
+});
