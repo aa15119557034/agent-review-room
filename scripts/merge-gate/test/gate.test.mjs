@@ -32,7 +32,7 @@ function github(options = {}) {
   const verifyRun = (extra) => ({ id: 1, path: ".github/workflows/verify.yml", status: "completed",
     conclusion: "success", check_suite_id: 1, created_at: at(1), html_url: "https://run", ...extra });
   const pullOf = ({ number, ref }) => ({
-    number, title: "C-1 x", user: user(OWNER), draft: false, state: "open", mergeable: true, changed_files: state.files.length,
+    number, title: "C-1 x", user: user(OWNER), draft: false, state: state.justClosed?.includes(number) ? "closed" : "open", mergeable: true, changed_files: state.files.length,
     head: { ref: `claude/${number}`, sha: HEAD, repo: { full_name: "o/r" } },
     base: { ref, sha: state.tips[ref], repo: { full_name: "o/r", owner: { login: "o" } } },
     merged: state.reallyMerged, merge_commit_sha: MERGED,
@@ -240,4 +240,12 @@ test("合并请求超时但其实合了：按合了处理", async () => {
 test("改回失败状态时再出错，报的仍是合并的错", async () => {
   const hub = github({ mergeFails: true, breaks: (method, path, body) => body.state === "failure" });
   assert.match((await go(hub)).errors.join(), /head moved/);
+});
+
+test("列出之后刚被合掉的 PR 不再写评论", async () => {
+  const hub = github({ justClosed: [7] });
+  const { results, errors } = await go(hub, "observe");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(results, []);
+  assert.equal(hub.state.writes.length, 0);
 });
