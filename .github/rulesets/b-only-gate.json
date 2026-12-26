@@ -1,0 +1,8 @@
+{
+  "name": "门禁 B：只有门禁能合并",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/main", "refs/heads/claude/project-thread-8hfrj5"], "exclude": [] } },
+  "rules": [{ "type": "update" }],
+  "bypass_actors": [{ "actor_id": "GATE_APP_ID", "actor_type": "Integration", "bypass_mode": "always" }]
+}

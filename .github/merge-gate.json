@@ -1,0 +1,55 @@
+{
+  "targetBranches": ["main", "claude/project-thread-8hfrj5"],
+  "accounts": { "C酱": "aa15119557034", "小G": "aa15119557034" },
+  "models": {
+    "C酱": { "startsWith": "Claude", "notContains": "Gemini" },
+    "小G": { "startsWith": "Gemini", "notContains": "Claude" }
+  },
+  "prefixes": { "claude": "C酱", "gemini": "小G" },
+  "verify": { "workflow": ".github/workflows/verify.yml", "check": "windows", "appId": 15368 },
+  "statusContext": "merge-gate",
+  "danger": {
+    "deletedLines": 300,
+    "deletedFiles": 5,
+    "lockFiles": ["pnpm-lock.yaml"],
+    "testNotDangerous": "^apps/desktop/e2e/fixtures/world-base/",
+    "paths": {
+      "契约": ["^packages/schemas/", "^packages/core/src/adapter/"],
+      "数据库迁移": ["^packages/db/src/(migrations|database|schema[^/]*)\\.ts$"],
+      "密钥和权限": [
+        "^apps/desktop/src/main/(index|app-shell|shell-policy|ipc|settings|nodes|github|cli|packs)\\.ts$",
+        "^apps/desktop/src/preload/",
+        "^packages/remote-client/src/",
+        "^apps/agent-server/(src|bin|scripts)/",
+        "\\.example[^/]*$",
+        "(^|/)\\.gitignore$"
+      ],
+      "构建和依赖": [
+        "(^|/)package\\.json$",
+        "(^|/)pnpm-lock\\.yaml$",
+        "(^|/)pnpm-workspace\\.yaml$",
+        "(^|/)tsconfig[^/]*\\.json$",
+        "^scripts/",
+        "^apps/desktop/scripts/",
+        "^apps/desktop/(electron-builder\\.yml|electron\\.vite\\.config\\.ts)$"
+      ],
+      "门禁本身": [
+        "^\\.github/",
+        "^docs/design/ADR-009-",
+        "^(AGENTS|CLAUDE)\\.md$",
+        "^docs/(分工|协作-GitHub|工作区须知|合并门禁-上线步骤)\\.md$"
+      ]
+    },
+    "keywords": [
+      "safeStorage", "token", "secret", "apiKey", "permission", "Authorization", "Bearer",
+      "webPreferences", "nodeIntegration", "contextIsolation", "sandbox", "envAllowlist",
+      "envFiles", "dangerously", "openExternal", "child_process"
+    ],
+    "binaryExtensions": [
+      "png", "jpg", "jpeg", "gif", "webp", "ico", "ktx2", "hdr", "exr", "glb", "blend", "bin",
+      "wav", "mp3", "ogg", "flac", "mp4", "webm", "ttf", "otf", "woff", "woff2", "zip", "gz", "pdf"
+    ]
+  },
+  "checkChangePaths": ["^\\.github/workflows/", "^scripts/"],
+  "checkChangeOnlyWith": ["^\\.github/", "^scripts/", "^docs/"]
+}
