@@ -60,16 +60,25 @@ function weatherPanel(model, apply, reset, signal) {
   return { controls, report };
 }
 
-export function createWeather({ island, station, scene, worldBase, cascadeMaterials, rooms }) {
-  const model = climate();
-  const { state: s, target } = model;
+// Bind the final island variants before the town starts loading. The same
+// uniform objects are shared by the deferred station and foliage materials.
+export function prepareWeatherMaterials({ island, station, scene, cascadeMaterials }) {
   const uniforms = {};
   for (const name of ['Water', 'Air', 'Wind', 'Season', 'Fx']) {
     uniforms['uClimate' + name] = { value: new THREE.Vector4(0, 0, 0, 0) };
   }
-  const args = { island, station, scene, worldBase, uniforms, cascadeMaterials, rooms };
-  const wind = createWeatherWind(args);
-  const components = [createWeatherGround(args), createWeatherSky(args)];
+  const args = { island, station, scene, uniforms, cascadeMaterials };
+  return { uniforms, wind: createWeatherWind(args), ground: createWeatherGround(args) };
+}
+
+export function createWeather({ island, station, scene, worldBase, materials, rooms }) {
+  const model = climate();
+  const { state: s, target } = model;
+  const { uniforms, wind, ground } = materials;
+  const args = { island, station, scene, worldBase, uniforms, rooms };
+  wind.installPlants();
+  ground.installStreets();
+  const components = [ground, createWeatherSky(args)];
   const roofs = createWeatherRoofs(args);
   const particles = precipitation(scene, uniforms, island.timeOfDay === 'night', rooms);
   const listeners = new AbortController();
@@ -106,6 +115,7 @@ export function createWeather({ island, station, scene, worldBase, cascadeMateri
   update(0, worldBase.walker);
   return {
     state: s, set, reset, update, roofs: roofs.stats,
+    prepareParticles: particles.prepare,
     wind(dt) { wind.update(dt, s); },
     dispose() {
       listeners.abort();

@@ -13,7 +13,35 @@ function run(model, seconds) {
   return model.state;
 }
 
+// setSward replaces both shell pools between starting the water programs
+// and installing the plants. Exercise existing meshes and future batches.
+async function checkPlantBinding() {
+  const { createWeatherWind } = await import('../src/weather-wind.js');
+  const original = () => {};
+  const material = () => ({ onBeforeCompile: original, customProgramCacheKey: () => 'base' });
+  const shells = () => ['grass', 'flower'].map(kind => ({ kind, material, pool: [{ material: material() }] }));
+  const initial = shells();
+  const island = {
+    meadow: { shells: initial }, river: { material: material() },
+    water: { material: { ...material(), uniforms: { uSea: { value: 1 } } } },
+  };
+  const wind = createWeatherWind({
+    island, scene: { traverse() {} }, uniforms: {}, cascadeMaterials: { cascadeWater: material() },
+  });
+  assert.notEqual(island.water.material.onBeforeCompile, original);
+  island.meadow.shells = shells();
+  wind.installPlants();
+  const active = island.meadow.shells.flatMap(s => [s.pool[0].material, s.material()]);
+  for (const m of active) assert.notEqual(m.onBeforeCompile, original);
+  for (const s of initial) assert.equal(s.material, material);
+  wind.dispose();
+  for (const m of active) assert.equal(m.onBeforeCompile, original);
+  for (const s of island.meadow.shells) assert.equal(s.material, material);
+  console.log('PASS weather binding after meadow rebuild, lazy batches and disposal');
+}
+
 async function main() {
+  await checkPlantBinding();
   const { climate, seasons, presets } = await import('../src/climate.js');
   const names = ['spring', 'summer', 'autumn', 'winter'];
   const types = ['clear', 'breeze', 'cloudy', 'mist', 'drizzle', 'rain', 'downpour', 'storm',

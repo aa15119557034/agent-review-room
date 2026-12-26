@@ -125,6 +125,10 @@ export function precipitation(scene, uniforms, night, rooms) {
   const rain = stream('RAIN', 18400), snow = stream('SNOW', 9200);
   const dust = stream('DUST', 2400), debris = stream('DEBRIS', 460);
   return {
+    prepare(renderer, camera, remember) {
+      // compile() visits hidden objects. No need to show a single drop.
+      for (const mesh of all) remember(renderer.compile(mesh, camera, scene));
+    },
     inside(p) { return shelters.some(box => box.containsPoint(p)); },
     update(dt, s, camera) {
       anchor.copy(camera.position);

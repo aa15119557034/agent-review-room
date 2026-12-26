@@ -1,4 +1,4 @@
-import { createWeather } from './weather.js';
+import { createWeather, prepareWeatherMaterials } from './weather.js';
 import { createIslandAudio } from './island-audio.js';
 import { createTrailWalker, createShoreWalker } from './trail-walk.js';
 import * as THREE from 'three';
@@ -83,21 +83,7 @@ worldBase.look = look;
 worldBase.styleState = { toon: true, flightEffects: false };
 let audio, walkArea;
 let island, station, stationWalker, walker, cascadeMist;
-let mistIdle;
-function prepareMist() {
-  mistIdle = undefined;
-  // Three defers uniform and attribute discovery until first use even for
-  // linked programs. Only touch the existing scene program on an idle turn.
-  const p = renderer.properties.get(cascadeMist.material).currentProgram;
-  if (!p) return;
-  if (p.isReady()) p.getUniforms();
-  else mistIdle = requestIdleCallback(prepareMist);
-}
 function leaveWalk() {
-  if (mistIdle !== undefined) {
-    cancelIdleCallback(mistIdle);
-    mistIdle = undefined;
-  }
   if (walker !== stationWalker) walker.dispose();
   else walker.setEnabled(false);
   worldBase.walker = walker = stationWalker;
@@ -129,7 +115,6 @@ function startWalking(area = 'station') {
   leaveWalk();
   if (area === 'trail') {
     walker = createTrailWalker(island, camera, canvas, worldBase.vegetation?.trailObstacles ?? []);
-    if (renderer.extensions.has('KHR_parallel_shader_compile')) mistIdle = requestIdleCallback(prepareMist);
   }
   if (area === 'shore') walker = createShoreWalker(island, camera, canvas);
   worldBase.walker = walker;
@@ -167,6 +152,22 @@ resize();
 
 async function init() {
   stage('正在读取岛屿地形、港镇和云层…');
+  // These effects are independent of the island. Start the driver work
+  // while the terrain, clouds and town assets are still in flight.
+  const p = look.pipeline;
+  const savedTarget = renderer.getRenderTarget(), savedQuad = p.quad.material;
+  try {
+    renderer.setRenderTarget(p.compRT);
+    renderer.compile(p.overlay, camera);
+    for (const [mat, target] of [[p.downMat, p.bloom[0]], [p.upMat, p.bloomUp[0]]]) {
+      p.quad.material = mat;
+      renderer.setRenderTarget(target);
+      renderer.compile(p.quadScene, p.quadCam);
+    }
+  } finally {
+    p.quad.material = savedQuad;
+    renderer.setRenderTarget(savedTarget);
+  }
   // ?time=afternoon keeps Petalwake's original light for before/after comparison.
   const timeOfDay = new URLSearchParams(location.search).get('time') ?? 'evening';
   // 默认每 30 帧刷新站区阴影。整块投影在视野外时延迟到重新入镜。
@@ -236,13 +237,15 @@ async function init() {
   worldBase.station = station;
   const cascadeMaterials = look.prepareCascadeMaterials(island, cascadeRocks);
   if (night) applyNightRidge(island.terrain.material);
+  const materials = prepareWeatherMaterials({ island, station, scene, cascadeMaterials });
   // The first frame uses the final island programs. Their directional
   // shadows are in place, and station lots have yet to load.
   {
     const saved = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(look.pipeline.sceneRT);
-      for (const mesh of [island.terrain.mainView.mesh, island.transition, island.water.mesh, island.sky.mesh]) {
+      for (const mesh of [island.terrain.mainView.mesh, island.transition, island.water.mesh,
+        island.sky.mesh, island.river.mesh, island.river.fallMesh]) {
         renderer.compile(mesh, camera, scene);
       }
     } finally {
@@ -469,12 +472,20 @@ async function init() {
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
   const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
-  // Submit link requests in the actual pass, after the camera, target and
-  // visibility have settled. Leave all diagnostics to Three's normal first use.
   const weather = worldBase.weather = createWeather({
-    island, station, scene, worldBase, cascadeMaterials,
+    island, station, scene, worldBase, materials,
     rooms: shopInteriorBoxes(layoutModule, station, .08),
   });
+  // The final resolve now includes the atmosphere. Queue it against the
+  // display, not the HDR scene target, before submitting the street passes.
+  const pipeline = look.pipeline;
+  const previousQuad = pipeline.quad.material;
+  try {
+    pipeline.quad.material = pipeline.finalMat;
+    renderer.compile(pipeline.quadScene, pipeline.quadCam);
+  } finally {
+    pipeline.quad.material = previousQuad;
+  }
   const beforePass = scene.onBeforeRender;
   let submittedCube = false;
   scene.onBeforeRender = function (r, activeScene, view, target) {
@@ -505,8 +516,6 @@ async function init() {
     const batch = new THREE.Group();
     batch.traverse = visit => selected.forEach(visit);
     r.compile(batch, view, activeScene);
-    // Queue the water, rocks and spray after the street requests, before first use.
-    if (main) prepareCascade(r, view);
   };
   if (refl) {
     stage('正在烘焙湿路分区反射…');
@@ -517,11 +526,33 @@ async function init() {
       ...createReflControl(station.zones.uniforms) };
     console.info(`[world-base] street zone cubes: ${zonesBake.zones.length} zones x 6 faces @ ${zonesBake.res}px baked in ${zonesBake.ms} ms`);
   }
+  // Let the rain, snow, dust and spray link in parallel with grass.
+  // Queue once on the same HDR target used for their first real draw.
+  stage('正在预编译天气与瀑布着色器…');
+  // Link completion alone leaves reflection and driver diagnostics on
+  // Three's first draw. Keep the exact programs from the HDR compile.
+  const pendingPrograms = new Set();
+  const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
+  function remember(batch) {
+    if (!parallel) return;
+    for (const material of batch) {
+      const program = renderer.properties.get(material).currentProgram;
+      if (program) pendingPrograms.add(program);
+    }
+  }
+  const saved = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(pipeline.sceneRT);
+    weather.prepareParticles(renderer, camera, remember);
+    prepareCascade(renderer, camera, remember);
+  } finally {
+    renderer.setRenderTarget(saved);
+  }
   // Neither grass program is visible at spawn. The island shells share a
   // program, while the hillside uses instancing. Even a distance-culled batch
   // can select its program before the renderer checks its instance count.
   if (island.meadow.sward) {
-    stage('正在准备草地材质…');
+    stage('正在预编译草地与植被着色器…');
     const grass = island.meadow.shells.find(shell => shell.kind === 'grass');
     const target = renderer.getRenderTarget();
     try {
@@ -529,6 +560,9 @@ async function init() {
       const batches = [grass.mesh(0)];
       if (worldBase.vegetation.hillsideBatch) batches.push(worldBase.vegetation.hillsideBatch);
       await Promise.all(batches.map(mesh => renderer.compileAsync(mesh, camera, scene)));
+      // Linking finishes here, but the first grass draw would still pay for
+      // the driver's diagnostics and uniform/attribute location queries.
+      remember(batches.map(mesh => mesh.material));
     } finally {
       renderer.setRenderTarget(target);
     }
@@ -586,6 +620,12 @@ async function init() {
       }
       look.render(scene, dt);
       if (!worldBase.ready) {
+        // Prime locations only for finished links. A missing parallel
+        // extension must not cause a synchronous full-scene barrier.
+        for (const program of pendingPrograms) {
+          if (program.isReady()) program.getUniforms();
+        }
+        pendingPrograms.clear();
         stage('场景已就绪');
         document.querySelector('#loading').hidden = true;
         worldBase.ready = true;

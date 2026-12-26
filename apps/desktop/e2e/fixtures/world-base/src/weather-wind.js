@@ -266,41 +266,46 @@ export function createWeatherWind({ island, scene, uniforms, cascadeMaterials })
   hook(island.water.material, 'sea');
   hook(cascadeMaterials.cascadeWater, 'sea');
   hook(island.river.material, 'river');
-  for (const shell of island.meadow.shells) {
-    const make = shell.material;
-    const local = Object.hasOwn(shell, 'material');
-    shell.material = function () {
-      const m = make.call(this);
-      hook(m, this.kind);
-      return m;
-    };
-    undo.push(() => { if (local) shell.material = make; else delete shell.material; });
-    for (const mesh of shell.pool) hook(mesh.material, shell.kind);
-  }
   // Grove fern and one rocky ledge share a material. Split off just
   // the ledge so snow and wind never turn the stone into moving leaves.
   const ledges = new Map();
-  const plants = new Map();
-  scene.traverse(mesh => {
-    if (!mesh.isMesh) return;
-    const m = mesh.material;
-    if (mesh.name.startsWith('vegetation-grove-ledge') && m.name === 'vegetation-grove-fern') {
-      if (!ledges.has(m)) {
-        const copy = m.clone();
-        copy.onBeforeCompile = m.onBeforeCompile;
-        copy.customProgramCacheKey = m.customProgramCacheKey;
-        ledges.set(m, copy);
-      }
-      mesh.material = ledges.get(m);
-      undo.push(() => { mesh.material = m; });
-      return;
+  function installPlants() {
+    // setSward rebuilds every shell during vegetation setup. Bind the new
+    // pools and their material factories only after that replacement.
+    for (const shell of island.meadow.shells) {
+      const make = shell.material;
+      const local = Object.hasOwn(shell, 'material');
+      shell.material = function () {
+        const m = make.call(this);
+        hook(m, this.kind);
+        return m;
+      };
+      undo.push(() => { if (local) shell.material = make; else delete shell.material; });
+      for (const mesh of shell.pool) hook(mesh.material, shell.kind);
     }
-    if (Array.isArray(m)) {
-      for (const part of m) plants.set(part, plantKind(mesh, part));
-    } else plants.set(m, plantKind(mesh, m));
-  });
-  for (const [material, kind] of plants) hook(material, kind);
+    const plants = new Map();
+    scene.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      const m = mesh.material;
+      if (mesh.name.startsWith('vegetation-grove-ledge') && m.name === 'vegetation-grove-fern') {
+        if (!ledges.has(m)) {
+          const copy = m.clone();
+          copy.onBeforeCompile = m.onBeforeCompile;
+          copy.customProgramCacheKey = m.customProgramCacheKey;
+          ledges.set(m, copy);
+        }
+        mesh.material = ledges.get(m);
+        undo.push(() => { mesh.material = m; });
+        return;
+      }
+      if (Array.isArray(m)) {
+        for (const part of m) plants.set(part, plantKind(mesh, part));
+      } else plants.set(m, plantKind(mesh, m));
+    });
+    for (const [material, kind] of plants) hook(material, kind);
+  }
   return {
+    installPlants,
     update(dt, state) {
       // Shared by the GPU surface, the analytic CPU wave sampler,
       // the waterfall toe and the player's water-contact queries.

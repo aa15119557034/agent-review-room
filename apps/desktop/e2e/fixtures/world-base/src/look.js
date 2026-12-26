@@ -1293,16 +1293,16 @@ ${shingleSlope}
       mist.visible = visible;
       if (foliage) foliage.visible = visible;
     };
-    // Submit the cascade programs behind the first street draw list. The active frame
+    // Queue the cascade programs before grass prewarming. The active frame
     // chooses its own visibility and material again on the next render.
-    return (renderer, camera) => {
+    return (renderer, camera, remember) => {
       const previous = renderer.getRenderTarget();
       const sea = waterMesh.material;
       try {
         renderer.setRenderTarget(pipeline.sceneRT);
         waterMesh.material = cascadeWater;
         for (const source of [waterMesh, rocks.group, mist, foliage]) {
-          if (source) renderer.compile(source, camera, scene);
+          if (source) remember(renderer.compile(source, camera, scene));
         }
       } finally {
         waterMesh.material = sea;

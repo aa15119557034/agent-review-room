@@ -312,36 +312,45 @@ export function createWeatherGround({ island, station, scene, uniforms }) {
     uGroundActive: { value: 0 }, uSediment: { value: 0 },
   };
   const track = steps(shared);
-  const targets = new Map([[island.terrain.material,'terrain'], [island.transition.material,'terrain']]);
-  for (const mesh of station.groundBlend.meshes) targets.set(mesh.material, 'terrain');
-  const maps = new Set(pavingKeys.map(key => station.ctx.tex.cache.get(key)).filter(Boolean));
-  scene.traverse(mesh => {
-    if (!mesh.isMesh) return;
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      if (m === station.wetRoad?.material) targets.set(m, 'road');
-      else if ((m.isMeshToonMaterial || m.isMeshStandardMaterial) &&
-        (maps.has(m.map) || /^(env-terrain-(ground|levee)|street-(glyphs|util-top|util-decals))$/.test(mesh.name))) {
-        targets.set(m, 'paving');
-      }
-    }
-  });
   const restore = [];
-  for (const [m, kind] of targets) {
-    const compile = m.onBeforeCompile, key = m.customProgramCacheKey;
-    const cache = key.call(m) + '|weather-ground-' + kind;
-    m.customProgramCacheKey = () => cache;
-    m.onBeforeCompile = function (shader, renderer) {
-      compile.call(this, shader, renderer);
-      patch(shader, kind, shared);
-    };
-    m.needsUpdate = true;
-    restore.push(() => {
-      m.onBeforeCompile = compile;
-      m.customProgramCacheKey = key;
+  function attach(targets) {
+    for (const [m, kind] of targets) {
+      const compile = m.onBeforeCompile, key = m.customProgramCacheKey;
+      const cache = key.call(m) + '|weather-ground-' + kind;
+      m.customProgramCacheKey = () => cache;
+      m.onBeforeCompile = function (shader, renderer) {
+        compile.call(this, shader, renderer);
+        patch(shader, kind, shared);
+      };
       m.needsUpdate = true;
+      restore.push(() => {
+        m.onBeforeCompile = compile;
+        m.customProgramCacheKey = key;
+        m.needsUpdate = true;
+      });
+    }
+  }
+  const terrain = new Map([[island.terrain.material,'terrain'], [island.transition.material,'terrain']]);
+  for (const mesh of station.groundBlend.meshes) terrain.set(mesh.material, 'terrain');
+  attach(terrain);
+  // Street materials receive their final lighting and weathering hooks later.
+  function installStreets() {
+    const targets = new Map();
+    const maps = new Set(pavingKeys.map(key => station.ctx.tex.cache.get(key)).filter(Boolean));
+    scene.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (m === station.wetRoad?.material) targets.set(m, 'road');
+        else if ((m.isMeshToonMaterial || m.isMeshStandardMaterial) &&
+          (maps.has(m.map) || /^(env-terrain-(ground|levee)|street-(glyphs|util-top|util-decals))$/.test(mesh.name))) {
+          targets.set(m, 'paving');
+        }
+      }
     });
+    attach(targets);
   }
   return {
+    installStreets,
     update(dt, state, walker) {
       const w = shared.uClimateWater.value;
       shared.uSediment.value = state.sediment;
