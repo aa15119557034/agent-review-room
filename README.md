@@ -49,9 +49,9 @@ pnpm install
 node scripts/verify.mjs
 ```
 
-## ⚠️ 不要把仓库放在 VMware 共享文件夹里
+## ⚠️ 不要把仓库放在共享文件夹里
 
-请 clone 到 VM 本地盘，例如 `C:\dev\agent-review-room`。原因：
+请 clone 到本地盘，例如 `C:\dev\agent-review-room`。原因：
 
 1. SQLite 的 WAL 模式不支持网络文件系统，数据库可能损坏。运行时的 `.db` 放在 Electron userData（`%APPDATA%`）里
 2. pnpm 依赖硬链接和符号链接，在共享文件夹上经常失败或很慢
