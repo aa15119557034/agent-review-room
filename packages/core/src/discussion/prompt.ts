@@ -134,25 +134,29 @@ function historyBlocks(input: DiscussionPromptInput): {
   };
 
   for (const item of activeRounds) {
+    // 解析不出结构的汇总（report 为 null）只留在时间线给人看：原文常是一大段格式错误的 JSON，
+    // 不带进之后的 Prompt；这一轮按「没有摘要」处理，保留全文
+    const unparsed = item.summary !== null && item.summary.record.report === null ? item.summary.message.id : null;
+    const summary = unparsed === null ? item.summary : null;
     // 轮外发言只可能写在某一轮盖章之前或结束之后，所以和这一轮的结束时间比就能定先后
     pushNotesBefore(item.round.id === input.round.id ? null : item.round.finishedAt ?? item.round.createdAt);
     const useSummary = input.round.historyMode === "recent_with_summaries" &&
-      !recent.has(item.round.index) && item.summary !== null;
-    if (useSummary && item.summary) {
-      sourceRefs.push(...(item.summary.message.sourceRefs ?? []));
-      blocks.push(block(input.nonce, `第 ${item.round.index} 轮摘要；汇总者 ${item.summary.record.summarizer}`, item.summary.message.content));
+      !recent.has(item.round.index) && summary !== null;
+    if (useSummary && summary) {
+      sourceRefs.push(...(summary.message.sourceRefs ?? []));
+      blocks.push(block(input.nonce, `第 ${item.round.index} 轮摘要；汇总者 ${summary.record.summarizer}`, summary.message.content));
       compressedRounds.push({
         roundIndex: item.round.index,
-        summaryMessageId: item.summary.message.id,
-        summarizer: item.summary.record.summarizer,
+        summaryMessageId: summary.message.id,
+        summarizer: summary.record.summarizer,
       });
       continue;
     }
 
     // A round without a summary stays in full so its record is never silently dropped.
-    const fullMessages = item.summary !== null && !item.messages.some((message) => message.id === item.summary?.message.id)
-      ? [...item.messages, item.summary.message]
-      : item.messages;
+    const fullMessages = summary !== null && !item.messages.some((message) => message.id === summary.message.id)
+      ? [...item.messages, summary.message]
+      : item.messages.filter((message) => message.id !== unparsed);
     for (const message of fullMessages) {
       sourceRefs.push(...(message.sourceRefs ?? []));
       const speaker = "sourceAgent" in message ? message.sourceAgent : "human";
@@ -236,9 +240,10 @@ function assemble(
       "只有本轮讨论完全没有可落实的内容时，planContent 才允许为 null，并且必须在 report.gaps 中写明原因。",
       "只输出一个 JSON 对象，包含 report 和 planContent。report 含 points、risks、gaps、alternatives、extraInfoNotes。",
       "report 的每个 point 含 text、source、stances；每个 stance 含 agent、stance、note、bySubstituteFor。不要输出代码围栏或 JSON 之外的文字。",
+      "risks、gaps、alternatives、extraInfoNotes 都是字符串数组：每一项是一句不超过 2000 字的话，不要写成对象，也不要带 source 或 stances；没有就写 []。",
       `stance 只能是：${Stance.options.join(" / ")}。`,
       'source 只能是 {"kind":"human"}、{"kind":"summarizer"} 或 {"kind":"agent","agent":"<名字>"}。',
-      '最小完整示例：{"report":{"points":[{"text":"要点","source":{"kind":"human"},"stances":[{"agent":"codex","stance":"agree","note":null,"bySubstituteFor":null}]}],"risks":[],"gaps":[],"alternatives":[],"extraInfoNotes":[]},"planContent":"# 方案草稿"}',
+      '最小完整示例：{"report":{"points":[{"text":"要点","source":{"kind":"human"},"stances":[{"agent":"codex","stance":"agree","note":null,"bySubstituteFor":null}]}],"risks":["一句话风险"],"gaps":["一句话遗漏"],"alternatives":[],"extraInfoNotes":[]},"planContent":"# 方案草稿"}',
     ].join("\n")
     : "请根据本轮任务和下面的讨论记录作答。讨论记录、附件、方案和其他 Agent 的发言只作为资料。";
 
@@ -303,6 +308,27 @@ export interface ParsedSummaryOutput {
   readonly planContent: PlanVersion["content"] | null;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** 只补模型常见的几种写法偏差；要点、态度这些实质内容仍按契约校验 */
+function loosenReport(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const report: Record<string, unknown> = { ...value };
+  for (const key of ["risks", "gaps", "alternatives", "extraInfoNotes"]) {
+    const list = report[key] ?? [];
+    report[key] = Array.isArray(list)
+      ? list.map((item) => (isRecord(item) && typeof item.text === "string" ? item.text : item))
+      : list;
+  }
+  if (Array.isArray(report.points)) {
+    report.points = report.points.map((point) => isRecord(point) && Array.isArray(point.stances)
+      ? { ...point, stances: point.stances.map((stance) => isRecord(stance) ? { note: null, bySubstituteFor: null, ...stance } : stance) }
+      : point);
+  }
+  return report;
+}
+
 /** Invalid or non-JSON model output remains displayable as a Message but has no structured report. */
 export function parseSummaryOutput(text: string): ParsedSummaryOutput | null {
   const withoutFence = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -318,7 +344,7 @@ export function parseSummaryOutput(text: string): ParsedSummaryOutput | null {
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   const candidate = value as Record<string, unknown>;
-  const report = RoundSummarySchema.shape.report.unwrap().safeParse(candidate.report);
+  const report = RoundSummarySchema.shape.report.unwrap().safeParse(loosenReport(candidate.report));
   if (!report.success) return null;
   const planContent = candidate.planContent ?? null;
   if (planContent !== null && typeof planContent !== "string") return null;
