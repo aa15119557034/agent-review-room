@@ -211,6 +211,7 @@ export class DiscussionService {
       {
         round: roundForPrompt,
         history: repo.discussionHistory(project.id, roundIndex),
+        notes: repo.listBetweenRoundNotes(project.id),
         materials: materials.materials,
         plan,
         nonce: createNonce(),
@@ -348,7 +349,7 @@ export class DiscussionService {
 
     const materials = this.#materialsFor(round.projectId);
     const prompt = assembleSummaryPrompt(
-      { round, history, materials: materials.materials, plan, nonce: createNonce() },
+      { round, history, notes: repo.listBetweenRoundNotes(round.projectId), materials: materials.materials, plan, nonce: createNonce() },
       { profile: summarizer, onBehalfOf: null, extraMaterials: [] },
     );
     assertPromptFits([prompt]);
@@ -499,6 +500,7 @@ export class DiscussionService {
       {
         round,
         history: this.#historyWithCurrent(round),
+        notes: repo.listBetweenRoundNotes(round.projectId),
         materials: materials.materials,
         plan,
         userSupplement: command.content,
@@ -599,7 +601,7 @@ export class DiscussionService {
     const plan = round.planVersionId === null ? null : this.#loadPlan(round.projectId, round.planVersionId);
     const materials = this.#materialsFor(round.projectId);
     const prompts = assembleDiscussionBatch(
-      { round, history: this.#historyWithCurrent(round), materials: materials.materials, plan, nonce: createNonce() },
+      { round, history: this.#historyWithCurrent(round), notes: repo.listBetweenRoundNotes(round.projectId), materials: materials.materials, plan, nonce: createNonce() },
       [{ profile: runner, onBehalfOf: command.substitute === undefined ? null : agent.id, extraMaterials: [], note: this.#noteFor(round.projectId, runner.id) }],
     );
     assertPromptFits(prompts);
@@ -706,6 +708,7 @@ export class DiscussionService {
       {
         round: forPrompt,
         history: repo.discussionHistory(round.projectId, round.index),
+        notes: repo.listBetweenRoundNotes(round.projectId),
         materials: materials.materials,
         plan,
         nonce: createNonce(),

@@ -11,7 +11,10 @@ import { PlanVersion as PlanVersionSchema, RoundSummary as RoundSummarySchema, S
 import { estimateTokens, sha256Hex } from "../prompt";
 import { wrapChatUntrusted } from "./chat";
 
-export const DISCUSSION_PROMPT_VERSION = "discussion-v4";
+export const DISCUSSION_PROMPT_VERSION = "discussion-v5";
+
+/** 轮外发言合计最多带这么多字：发言不可修改，不设上限会让议题超过节点上限后再也发不出去 */
+const BETWEEN_ROUND_NOTES_BUDGET = 400_000;
 
 type SummaryMessage = Extract<Message, { kind: "summary" }>;
 type CompressedRound = ApprovalBatch["compressedRounds"][number];
@@ -48,6 +51,11 @@ export interface DiscussionPromptInput {
   readonly round: Round;
   readonly history: readonly DiscussionHistoryRound[];
   readonly materials: readonly DiscussionMaterial[];
+  /**
+   * 用户在两轮之间说的话（roundId 为 null 的 human_note，含新议题里写的「想讨论什么」），按时间顺序。
+   * 按说话时间排进历史；旧轮即使换成摘要，这些原话也照带（以前的摘要没看到过它们）。
+   */
+  readonly notes?: readonly Message[];
   readonly plan: (PlanVersion & { sourceRefs?: Message["sourceRefs"] }) | null;
   /** Only text written by the user belongs here; agent proposals stay in untrusted history. */
   readonly userSupplement?: string;
@@ -112,7 +120,22 @@ function historyBlocks(input: DiscussionPromptInput): {
   const compressedRounds: CompressedRound[] = [];
   const sourceRefs: NonNullable<Message["sourceRefs"]> = [];
 
+  const notes = betweenRoundNotes(input);
+  let nextNote = 0;
+  const pushNotesBefore = (boundary: string | null): void => {
+    for (; nextNote < notes.length; nextNote += 1) {
+      const note = notes[nextNote]!;
+      if (boundary !== null && !(note.message.createdAt < boundary)) return;
+      if (note.omittedBefore > 0) {
+        blocks.push(block(input.nonce, "长度说明", `因长度上限，这里有 ${note.omittedBefore} 条较早的用户发言没有带上`));
+      }
+      blocks.push(block(input.nonce, `human 的消息 ${note.message.id}；类型 human_note（轮外发言）`, note.message.content));
+    }
+  };
+
   for (const item of activeRounds) {
+    // 轮外发言只可能写在某一轮盖章之前或结束之后，所以和这一轮的结束时间比就能定先后
+    pushNotesBefore(item.round.id === input.round.id ? null : item.round.finishedAt ?? item.round.createdAt);
     const useSummary = input.round.historyMode === "recent_with_summaries" &&
       !recent.has(item.round.index) && item.summary !== null;
     if (useSummary && item.summary) {
@@ -142,7 +165,29 @@ function historyBlocks(input: DiscussionPromptInput): {
       }
     }
   }
+  pushNotesBefore(null);
   return { blocks, compressedRounds, sourceRefs };
+}
+
+/** 超过上限时保留第一条（通常是议题说明）和最新的若干条，并记下中间省略了几条 */
+function betweenRoundNotes(input: DiscussionPromptInput): { message: Message; omittedBefore: number }[] {
+  const notes = input.notes ?? [];
+  if (notes.some((message) => message.kind !== "human_note" || message.roundId !== null ||
+    message.projectId !== input.round.projectId)) {
+    throw new Error("between-round notes must be this project's human notes without a round");
+  }
+  const [first, ...rest] = notes;
+  if (first === undefined) return [];
+  let used = first.content.length;
+  let start = rest.length;
+  while (start > 0 && used + rest[start - 1]!.content.length <= BETWEEN_ROUND_NOTES_BUDGET) {
+    start -= 1;
+    used += rest[start]!.content.length;
+  }
+  return [
+    { message: first, omittedBefore: 0 },
+    ...rest.slice(start).map((message, index) => ({ message, omittedBefore: index === 0 ? start : 0 })),
+  ];
 }
 
 function assemble(

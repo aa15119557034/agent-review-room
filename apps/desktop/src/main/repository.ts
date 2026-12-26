@@ -910,6 +910,15 @@ export class Repository {
     });
   }
 
+  /** 用户在两轮之间说的话（「只发言」/ 下一轮补充），不属于任何轮，按时间顺序 */
+  listBetweenRoundNotes(projectId: string): Message[] {
+    return (
+      this.#db
+        .prepare("SELECT * FROM messages WHERE project_id = ? AND kind = 'human_note' AND round_id IS NULL ORDER BY created_at, rowid")
+        .all(projectId) as Record<string, unknown>[]
+    ).map(toMessage);
+  }
+
   /** 这一轮有没有「正式回答」——没有的话不允许汇总（0-B 补充规则） */
   countAnsweredTurns(roundId: string): number {
     return (
