@@ -554,18 +554,20 @@ async function init() {
   if (island.meadow.sward) {
     stage('正在预编译草地与植被着色器…');
     const grass = island.meadow.shells.find(shell => shell.kind === 'grass');
+    const batches = [grass.mesh(0)];
+    if (worldBase.vegetation?.hillsideBatch) batches.push(worldBase.vegetation.hillsideBatch);
     const target = renderer.getRenderTarget();
+    let compiled;
     try {
       renderer.setRenderTarget(look.pipeline.sceneRT);
-      const batches = [grass.mesh(0)];
-      if (worldBase.vegetation.hillsideBatch) batches.push(worldBase.vegetation.hillsideBatch);
-      await Promise.all(batches.map(mesh => renderer.compileAsync(mesh, camera, scene)));
-      // Linking finishes here, but the first grass draw would still pay for
-      // the driver's diagnostics and uniform/attribute location queries.
-      remember(batches.map(mesh => mesh.material));
+      compiled = batches.map(mesh => renderer.compileAsync(mesh, camera, scene));
     } finally {
       renderer.setRenderTarget(target);
     }
+    await Promise.all(compiled);
+    // Linking finishes here, but the first grass draw would still pay for
+    // the driver's diagnostics and uniform/attribute location queries.
+    remember(batches.map(mesh => mesh.material));
   }
   loadMessage.textContent = '正在绘制港湾岛…';
   let last = performance.now(), sampleStart, samples = 0;
@@ -584,9 +586,26 @@ async function init() {
   }
   let shadowFrames = 0, shadowDue = false;
   let pendingFrame;
+  let programDrainFrames = 0;
+  const MAX_PROGRAM_DRAIN_FRAMES = 120;
+  const MAX_PROGRAMS_PER_FRAME = 2;
+  // Prime locations gradually for finished links across frames so slow drivers
+  // do not lose unfinished programs on frame 1 or stall a single frame.
+  function drainPendingPrograms() {
+    if (!pendingPrograms.size) return;
+    let drained = 0;
+    for (const program of pendingPrograms) {
+      if (!program.isReady()) continue;
+      program.getUniforms();
+      pendingPrograms.delete(program);
+      if (++drained >= MAX_PROGRAMS_PER_FRAME) break;
+    }
+    if (++programDrainFrames >= MAX_PROGRAM_DRAIN_FRAMES) pendingPrograms.clear();
+  }
   // The offscreen review ends while the world is still drawing. Stop the
   // page-owned frame loop before releasing materials and render targets.
   worldBase.dispose = () => {
+    pendingPrograms.clear();
     if (!worldBase.ready) return;
     worldBase.ready = false;
     cancelAnimationFrame(pendingFrame);
@@ -619,13 +638,8 @@ async function init() {
         shadowDue = false;
       }
       look.render(scene, dt);
+      drainPendingPrograms();
       if (!worldBase.ready) {
-        // Prime locations only for finished links. A missing parallel
-        // extension must not cause a synchronous full-scene barrier.
-        for (const program of pendingPrograms) {
-          if (program.isReady()) program.getUniforms();
-        }
-        pendingPrograms.clear();
         stage('场景已就绪');
         document.querySelector('#loading').hidden = true;
         worldBase.ready = true;
