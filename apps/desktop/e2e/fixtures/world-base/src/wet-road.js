@@ -26,7 +26,9 @@ const STREET_BEAM = /* glsl */`
     float strength = smoothstep(-6.1, -3.0, along)
                    * (1.0 - smoothstep(4.9, 6.3, along))
                    * mix(0.40, 1.0, smoothstep(-5.15, 4.7, along));
-    float beam = gap * strength;
+    // The shopfronts occlude the centre of the street. Keep the low sun
+    // on the east paving and let it die away just inside the parking lane.
+    float beam = gap * strength * smoothstep(1.45, 3.85, along);
     if (beam < 0.001) return 0.0;
 
     // Project the east curb pole and the shop's A-board along the same light ray.
@@ -42,8 +44,8 @@ const STREET_BEAM = /* glsl */`
   }
 `;
 const GROUPS = [
-  // Lane-wide damp bands (refs 10/11 in #252): at street-level grazing angles a
-  // 1 m patch collapses to a few pixel rows, so patches span most of a lane.
+  // Longitudinal low spots in both lanes. The two wheel tracks inside each
+  // patch fill independently, while the crown of the lane drains to the curb.
   { z: 8.5, offset: 1.6, rx: 1.42, rz: 3.9, water: 0.9 },
   { z: 13.8, offset: -1.6, rx: 1.34, rz: 3.3, water: 0.65 },
   { z: 21.7, offset: 1.5, rx: 1.48, rz: 3.9, water: 0.85 },
@@ -187,6 +189,7 @@ function makeMask(root, layout) {
       z: group.z - group.offset * slope / scale, nx: 1 / scale, nz: -slope / scale };
   });
   const data = new Uint8Array(SIZE * SIZE * 2);
+  const centre = Array.from({ length: SIZE }, (_, i) => layout.streetCenterX(BOUNDS.z0 + (i + 0.5) * cellZ));
   let wetPixels = 0, puddlePixels = 0, wetSum = 0, puddleSum = 0;
   for (let row = 0; row < SIZE; row++) for (let col = 0; col < SIZE; col++) {
     const i = row * SIZE + col;
@@ -201,9 +204,26 @@ function makeMask(root, layout) {
       const edge = 1 + 0.11 * Math.sin(z * 5.7 + x * 4.1) + 0.08 * Math.sin(z * 2.9 - x * 11.3);
       const drift = 0.18 * Math.sin(b * 4.5 + group.z) + 0.10 * Math.sin(b * 8.1);
       const q = ((a + drift) * (a + drift) + b * b) / edge;
-      wet = Math.max(wet, 1 - smooth(0.12, 1, q));
-      puddle = Math.max(puddle, (1 - smooth(0.20, 0.60, q)) * group.water);
+      if (q >= 1) continue;
+      const cross = dx * group.nx + dz * group.nz;
+      const rut = Math.abs(Math.abs(cross + 0.075 * drift) - 0.69);
+      const wear = Math.sin(8.1 * x + 1.1 * z) * Math.sin(3.5 * z - 2.3 * x)
+                 + 0.51 * Math.sin(21.2 * x + 7.1 * z) + 0.23 * Math.sin(34.0 * x - 12.5 * z);
+      // Darkened damp shoulders are wider than the low point where a
+      // coherent reflection can form. Do not let grain bridge the two ruts.
+      const depression = 1 - smooth(0.06, 0.43, rut + 0.085 * wear);
+      const channel = 1 - smooth(0.035, 0.215, rut + 0.043 * wear);
+      const film = 1 - smooth(0.14, 1, q);
+      wet = Math.max(wet, film * (0.13 + 0.87 * depression));
+      puddle = Math.max(puddle, channel * smooth(0.23, 0.77, film - 0.17 * wear) * group.water);
     }
+    // Thin pools in the gutter have a broken edge. The dry decal mask above
+    // also covers white lines, tactile paving and metal drain covers.
+    const edge = Math.abs(x - centre[row]);
+    const curb = 1 - smooth(0.055, 0.25, Math.abs(edge - 2.91 + 0.049 * Math.sin(6.4 * z + x)));
+    const runoff = curb * smooth(0.13, 0.81, Math.sin(z * 1.12 + x) + 0.28 * Math.cos(4.1 * z));
+    wet = Math.max(wet, runoff);
+    puddle = Math.max(puddle, 0.43 * runoff);
     data[i * 2] = Math.round(wet * 255);
     data[i * 2 + 1] = Math.round(puddle * 255);
     wetPixels += data[i * 2] > 0 ? 1 : 0;
@@ -281,8 +301,15 @@ export function applyWetRoad({ root, ctx, reflections, zones = null, streetSunli
       vec2 wetUV = (vWetLocal - uWetBounds.xy) / uWetBounds.zw;
       float wetInside = step(0.0, wetUV.x) * step(wetUV.x, 1.0) * step(0.0, wetUV.y) * step(wetUV.y, 1.0);
       vec2 wetMask = texture2D(uWetMask, wetUV).rg * wetInside * uWetEnabled;
-      // Wet asphalt reads darker and slightly cooler/more saturated.
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.46, 0.52), wetMask.r);`);
+      // Aggregate peaks stay above a shallow film. Use the *same* asphalt
+      // sample as the paint so the dry specks track it at all viewing angles.
+      #ifdef USE_MAP
+        float grain = dot(sampledDiffuseColor.rgb, vec3(0.25, 0.60, 0.15));
+        float relief = smoothstep(0.19, 0.30, grain) - 0.5;
+        wetMask.g *= smoothstep(0.05, 0.56, wetMask.g - 0.48*relief);
+        diffuseColor.rgb *= 1.0 + 0.24*relief*(1.0 - wetMask.g);
+      #endif
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.54, 0.57, 0.61), wetMask.r);`);
     shader.fragmentShader = insert(shader.fragmentShader, '#include <opaque_fragment>', `
       if (wetMask.r > 0.002) {
         vec3 N = inverseTransformDirection(normal, viewMatrix);
@@ -305,7 +332,7 @@ export function applyWetRoad({ root, ctx, reflections, zones = null, streetSunli
         ${zones ? '}' : ''}
       }
       ${streetSunlight ? `
-        outgoingLight += vec3(0.39, 0.146, 0.036) * streetBeam(vWetLocal) * (1.0 - 0.42 * wetMask.g);
+        outgoingLight += diffuseColor.rgb * vec3(0.54, 0.255, 0.10) * streetBeam(vWetLocal) * (1.0 - 0.42 * wetMask.g);
       ` : ''}
       #include <opaque_fragment>`);
   };

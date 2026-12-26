@@ -466,9 +466,10 @@ export function makeGoods(ctx, C) {
       _c.set(color);
       L2.items.push({ m: _m.clone(), r: _c.r, g: _c.g, b: _c.b, v: variant });
     },
-    build() {
+    build(shopId) {
       const out = [];
       for (const [, L2] of lists) {
+        if (shopId !== undefined && L2.shop !== shopId) continue;
         if (!L2.items.length) continue;
         const K = KINDS[L2.kind];
         const geo = ensure(K.geo());

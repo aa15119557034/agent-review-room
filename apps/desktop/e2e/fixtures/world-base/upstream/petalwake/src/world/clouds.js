@@ -1,6 +1,5 @@
-// Volumetric cumulus + cirrus, ray-marched once into a lat-long texture (premultiplied RGB + opacity).
-// The bake is sliced into strips over several frames so loading never stalls, and accumulated over
-// a few jittered passes to hide the march's banding.
+// Shade the precomputed cumulus field once into the sky and reflection map.
+// The original sky option retains its three jittered ray-marched passes.
 import * as THREE from 'three';
 import { U, shared } from '../core/ctx.js';
 import { ATMOSPHERE } from '../shaders/common.js';
@@ -16,7 +15,8 @@ export class CloudBaker {
   constructor(renderer, W = 4096, H = 1024) {
     this.renderer = renderer;
     this.W = W; this.H = H;
-    this.passes = 3;
+    this.useField = U.uFog.value.z > 0.5;
+    this.passes = this.useField ? 1 : 3;
     this.strips = 16;
     const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.acc = new THREE.WebGLRenderTarget(W, H, opt);
@@ -31,6 +31,7 @@ export class CloudBaker {
         uWeight: { value: 1 },
         uSeed: { value: new THREE.Vector3(13.7, 4.1, 91.3) },
         uCoverage: { value: 0.44 },
+        uCloudLight: { value: null },
       },
       vertexShader: /* glsl */`varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: CLOUD_FRAG,
@@ -52,6 +53,17 @@ export class CloudBaker {
     this.cursor = 0;
     this.total = this.passes * this.strips;
     this.done = false;
+    if (this.useField) {
+      const url = new URL('./cumulus-light.png', import.meta.url);
+      new THREE.TextureLoader().load(url.href, field => {
+        // Raw lighting channels, not sRGB. Row zero is the horizon.
+        field.flipY = false;
+        field.generateMipmaps = false;
+        field.minFilter = THREE.LinearFilter;
+        field.wrapS = THREE.RepeatWrapping;
+        this.mat.uniforms.uCloudLight.value = field;
+      }, undefined, () => { this.fieldError = new Error('Could not load ' + url.href); });
+    }
   }
 
   get texture() { return this.final.texture; }
@@ -70,6 +82,8 @@ export class CloudBaker {
   /** Render a few strips; returns progress 0..1. */
   step(n = 2) {
     if (this.done) return 1;
+    if (this.fieldError) throw this.fieldError;
+    if (this.useField && !this.mat.uniforms.uCloudLight.value) return 0;
     const r = this.renderer;
     const prevAuto = r.autoClear;
     r.autoClear = false;
@@ -91,6 +105,9 @@ export class CloudBaker {
       r.setRenderTarget(this.final);
       r.render(this.scene, this.cam);
       this.done = true;
+      // Release only the GL allocation. Retain the decoded source for repeat
+      // bakes on this instance; Three uploads it on the next use.
+      this.mat.uniforms.uCloudLight.value?.dispose();
       this.acc.dispose();          // the accumulation buffer has done its job
     }
     r.setRenderTarget(null);
@@ -98,8 +115,16 @@ export class CloudBaker {
     return this.cursor / this.total;
   }
 
-  /** Bake everything now (blocking). */
-  bakeAll() { this.begin(); while (!this.done) this.step(4); }
+  /** Bake synchronously when the source has been decoded. The normal island
+   *  loader yields between step() calls, so it can start before that point. */
+  bakeAll() {
+    if (this.fieldError) throw this.fieldError;
+    if (this.useField && !this.mat.uniforms.uCloudLight.value) {
+      throw new Error('Cumulus light field is still loading. Use begin() and step() across frames.');
+    }
+    this.begin();
+    while (!this.done) this.step(4);
+  }
 }
 
 const CLOUD_FRAG = /* glsl */`
@@ -109,6 +134,7 @@ uniform float uJitter;
 uniform float uWeight;
 uniform vec3 uSeed;
 uniform float uCoverage;
+uniform sampler2D uCloudLight;
 ${ATMOSPHERE}
 
 const float RP = 520000.0;                 // a small planet pulls the cloud deck down to the horizon
@@ -155,16 +181,23 @@ float density(vec3 p, float alt, int lod){
   // every cell towers to its own height
   float topN = vn2(p.xz / 3400.0 + uSeed.yz);
   float top = mix(0.24, 1.0, pow(topN, 1.4) * (0.35 + 0.65 * cov));
-  float prof = smoothstep(0.0, 0.055, hf) * (1.0 - smoothstep(top * 0.42, top, hf));
+  // In a dense patch, let neighbouring lobes share a rising column. Keep
+  // detached, low wisps between the columns and a thin, level cloud base.
+  if (NEWSKY) top = mix(0.23, 1.0, smoothstep(0.31, 0.84, topN * 0.64 + cov * 0.36));
+  float prof = smoothstep(0.0, 0.055, hf) * (1.0 - smoothstep(top * (NEWSKY ? 0.63 : 0.42), top, hf));
   // bases are flat, tops are cauliflower
   vec3 q = p / 2300.0 + vec3(0.0, uSeed.z, 0.0);
-  q.y *= 1.25;
+  q.y *= NEWSKY ? 0.88 : 1.25;
   float shape = worley(q) * 0.62 + worley(q * 2.1 + 5.0) * 0.26 + vn3(q * 4.3) * 0.12;
   float base = rm(shape, 1.0 - cov * prof * 0.92, 1.0);
   if (base <= 0.0) return 0.0;
   if (lod == 0){
     float det = worley(q * 5.3 + 2.0) * 0.6 + vn3(q * 11.0) * 0.4;
-    base = rm(base, det * (NEWSKY ? 0.62 : 0.46), 1.0);
+    base = rm(base, det * (NEWSKY ? 0.56 : 0.46), 1.0);
+  } else if (NEWSKY) {
+    // The light march omits detail noise. Approximate mean edge erosion
+    // here too or the invisible outer shell shadows the bright billows.
+    base = rm(base, 0.19, 1.0);
   }
   // denser toward the top where the updraft condenses
   return base * mix(0.75, 1.25, hf) * (NEWSKY ? uCloudP3.z : 1.0);
@@ -196,7 +229,79 @@ void main(){
   // ---- cumulus
   float t0 = shell(ro - C, rd, RP + H0).y;
   float t1 = shell(ro - C, rd, RP + H1).y;
-  if (t0 > 0.0 && t1 > t0){
+  if (NEWSKY) {
+    // R/G encode low and high sun visibility, B is the diffuse sky integral.
+    // Restore angular elevation from the map's quadratic horizon projection.
+    vec2 fieldUV = vec2(vUv.x, vUv.y * vUv.y * (4.0 / 3.0));
+    vec4 f = texture(uCloudLight, fieldUV);
+    float day = smoothstep(0.26, 0.51, uSunDir.y);
+    float dusk = (1.0 - day) * smoothstep(0.25, 1.2, uSunColor.r);
+    float light = mix(f.r, f.g, day);
+    float air = 1.0 - smoothstep(0.015, 0.28, rd.y);
+    // Shape the sunward shoulders and the shadow between towers separately.
+    // Angular brush marks live on the sphere, so they meet across the
+    // panorama seam and stay attached to the cloud in motion and reflection.
+    float split = 0.0;
+    float silver = 0.0;
+    if (day + dusk > 0.0 && f.a > 0.0) {
+      float lobe = vn3(rd * vec3(58.0, 79.0, 58.0)) - 0.5;
+      float bristle = vn3(rd * vec3(216.0, 301.0, 216.0) + 0.73 * lobe) - 0.5;
+      // Read across the lit folds in angular units. Azimuth wraps at the
+      // seam, elevation is linear in this field, and +Y is toward the apex.
+      vec2 texel = 1.0 / vec2(textureSize(uCloudLight, 0));
+      vec3 east = vec3(-sin(az), 0., cos(az));
+      vec2 sun = vec2(dot(east, uSunDir), dot(cross(east, rd), uSunDir));
+      vec2 stepUV = texel * sun * vec2(1. / max(.44, cos(el)), 1.);
+      vec4 up = texture(uCloudLight, fieldUV + (4.6 + 3.2 * lobe + 1.9 * bristle) * stepUV);
+      vec4 down = texture(uCloudLight, fieldUV - (7. - 2.8 * bristle) * stepUV);
+      vec2 lit = mix(vec2(up.r, down.r), vec2(up.g, down.g), day);
+      float ridge = light - .5 * (lit.x + lit.y);
+      float shoulder = f.a - .5 * (up.a + down.a);
+      float stroke = .16 * lobe + .096 * bristle;
+      // Backlit edges brighten where the sun can reach a thin wisp.
+      // Keep a broad half-tone under the rim.
+      float veil = (1. - air) * smoothstep(.26, .84, f.b + .27 * light + stroke);
+      silver = veil * smoothstep(.06, .70, down.a - up.a + .29 * bristle)
+             * smoothstep(.1, .61, light + .28 * f.b);
+      f.a = clamp(f.a + .34 * (1. - air) * shoulder, 0., 1.);
+      light = clamp(light + .44 * ridge * (1. - air), 0., 1.);
+      float side = light + stroke;
+      float middle = smoothstep(0.15, 0.23, side);
+      float top = smoothstep(0.47, 0.56, side);
+      float facing = 0.74 * light + 0.26 * f.b + stroke;
+      split = 1.0 - smoothstep(0.18, 0.42, facing);
+      light = mix(light, 0.29 * middle + 0.53 * top + 0.18 * light, 0.54);
+      float bounce = smoothstep(0.31, 0.39, f.b + stroke)
+                   + smoothstep(0.61, 0.70, f.b + stroke);
+      f.b = mix(f.b, 0.44 * bounce, 0.35);
+      // Preserve the translucent foot at the horizon and the wispy fringe.
+      f.a = mix(f.a, smoothstep(0.20, 0.81, f.a + stroke), 0.52 * (1.0 - air));
+    }
+
+    float coverage = clamp(f.a * (0.93 + 0.045 * uCloudP3.z + 0.5 * (uCoverage - 0.50)), 0.0, 1.0);
+    vec3 shade = mix(uCloudP1.rgb, uCloudP2.rgb, f.b) * uCloudP1.w;
+    shade *= mix(vec3(1.0), vec3(0.49, 0.66, 0.83), split);
+    // Keep the cool recesses between lobes. The thinner edges scatter more
+    // warm light, especially in the forward direction around the evening sun.
+    float rim = pow(light, uCloudP3.y) * uCloudP3.x;
+    float lining = 0.14 + 0.32 * pow(max(0.0, mu), 4.0);
+    vec3 beam = uSunColor * uCloudP0.rgb * (light * uCloudP0.w + rim * lining);
+    // Warm light in the thinner folds, peach-white on the exposed crowns.
+    float crest = smoothstep(0.54, 0.94, 0.73 * light + 0.27 * f.b);
+    vec3 amber = mix(vec3(0.90, 0.48, 0.23), vec3(0.99, 1.23, 1.07), crest);
+    amber *= mix(0.67, 1.04, smoothstep(0.19, 0.89, f.b));
+    amber *= mix(vec3(1.02, 0.89, 0.69), vec3(1.0, 1.03, 0.95), crest);
+    beam *= mix(vec3(1.0), amber, dusk);
+    // Red skylight fills deep recesses at sunset. The clearest shoulders
+    // stay cooler under the blue afternoon sky.
+    shade += dusk * vec3(.083, .022, .013) * (1. - air) * (.36 + .64 * split);
+    beam += silver * uSunColor * mix(vec3(.074,.064,.056), vec3(.142,.103,.062), dusk);
+    vec3 S = shade + beam;
+    S += dusk * vec3(0.125, 0.041, 0.032) * air * (0.38 + f.b);
+    S = mix(S, skyBase(rd), 0.46 * air);
+    col = S * coverage;
+    T = 1.0 - coverage;
+  } else if (t0 > 0.0 && t1 > t0){
     t1 = min(t1, t0 + 46000.0);
     const int STEPS = 84;
     float dt = (t1 - t0) / float(STEPS);
@@ -229,7 +334,7 @@ void main(){
           vec3 sun = uSunColor * uCloudP0.rgb * uCloudP0.w * beer * mix(1.0, powder, 0.35) * phase;
           float rim = pow(clamp(lit, 0.0, 1.0), uCloudP3.y) * (1.0 - clamp(d * 1.6, 0.0, 1.0));
           sun += uSunColor * uCloudP0.rgb * uCloudP3.x * rim * phase;
-          vec3 amb = mix(uCloudP1.rgb, uCloudP2.rgb, hf) * (0.70 + 0.30 * hf);
+          vec3 amb = mix(uCloudP1.rgb, uCloudP2.rgb, smoothstep(0.05, 0.76, hf)) * (0.68 + 0.32 * hf);
           S = sun * 0.92 + amb * uCloudP1.w;
         } else {
         vec3 sun = uSunColor * beer * mix(1.0, powder, 0.35) * phase;

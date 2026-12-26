@@ -40,7 +40,9 @@ export function buildFlora(ctx, tx, env) {
   function addFlower(c, x, z, cell, s = 1, y = null) {
     const [w0, h0] = FLW_SIZE[cell];
     const k = s * (0.75 + r() * 0.5);
-    c.flower.push({ x, z, y: y ?? ground(x, z), w: w0 * k, h: h0 * k * (0.85 + r() * 0.3), rot: r() * Math.PI, cell, sway: cell === FLW.nano ? 1.0 : cell === FLW.fleabane ? 0.9 : 0.6, col: tint(0.1) });
+    const flower = { x, z, y: y ?? ground(x, z), w: w0 * k, h: h0 * k * (0.85 + r() * 0.3), rot: r() * Math.PI, cell, sway: cell === FLW.nano ? 1.0 : cell === FLW.fleabane ? 0.9 : 0.6, col: tint(0.1) };
+    c.flower.push(flower);
+    return flower;
   }
   function addMat(c, x, z, cell, s = 1, y = null) {
     c.mat.push({ x, z, y: (y ?? ground(x, z)) + 0.012 + r() * 0.006, w: (0.35 + r() * 0.35) * s, rot: r() * Math.PI * 2, cell, col: tint(0.1) });
@@ -151,10 +153,27 @@ export function buildFlora(ctx, tx, env) {
     else addMat(c, x, z, pickW([[MAT.clover, 3], [MAT.speedwell, 2], [MAT.rosette, 2], [MAT.moss, 2]]));
   }
   // --------------------------------------------------------------- I: small 菜の花 field (east strip)
+  const midZ = (NANO_E.z0 + NANO_E.z1) / 2;
   for (let x = NANO_E.x0 + 0.4; x < NANO_E.x1 - 0.3; x += 0.6) for (let z = NANO_E.z0 + 0.4; z < NANO_E.z1 - 0.3; z += 0.62) {
     const jx = x + (r() - 0.5) * 0.35, jz = z + (r() - 0.5) * 0.35;
-    if (Math.abs(jz - (NANO_E.z0 + NANO_E.z1) / 2) < 0.5) continue; // a trodden line through the middle
-    addFlower(chunk('nanoField'), jx, jz, FLW.nano, 0.9 + fbm(jx / 5, jz / 5, 2, 531) * 0.35);
+    if (Math.abs(jz - midZ) < 0.5) continue; // a trodden line through the middle
+    // Preserve the planting rows and the centre path. Let neighbouring
+    // stalks mature together, with narrower, lower stands at the margins.
+    const edge = Math.min(jx - NANO_E.x0, NANO_E.x1 - jx, jz - NANO_E.z0, NANO_E.z1 - jz);
+    const fringe = 1 - smoothstep(0, 2.2, edge);
+    const bloom = smoothstep(.23, .77, fbm(jx / 3.7, jz / 2.4, 2, 531));
+    const lean = vnoise(jx / 1.6, jz / 1.8, 533) - .5;
+    const spread = smoothstep(.15, .78, edge);
+    const px = jx + spread * ((jx - x) * .4 + .26 * lean);
+    const pz = Math.abs(jz - midZ) < 1 ? jz
+      : jz + spread * ((jz - z) * .36 + .25 * (vnoise(jx / 2.2, jz / 1.2, 535) - .5));
+    const sprig = addFlower(chunk('nanoField'), px, pz, FLW.nano, .89 + .36 * bloom);
+    sprig.h *= 1 - fringe * (.35 - .46 * lean);
+    sprig.w *= 1.18 + .31 * lean;
+    sprig.sway *= .73 + .33 * bloom;
+    sprig.col[0] *= .68 + .34 * bloom;
+    sprig.col[1] *= .86 + .22 * bloom;
+    sprig.col[2] *= 1.23 - .28 * bloom;
   }
 
   // --------------------------------------------------------------- park extras (provided by park module)
@@ -244,15 +263,17 @@ export function buildFlora(ctx, tx, env) {
   ctx.addStatic(shrubs);
 
   // --------------------------------------------------------------- build instanced meshes
-  const cardGeo = (n) => {
+  const cardGeo = (n, levels = [0, 1]) => {
     const pos = [], uv = [], nrm = [], idx = [];
     for (let q = 0; q < n; q++) {
-      const a = q / n * Math.PI; const c = Math.cos(a) * 0.5, s = Math.sin(a) * 0.5;
-      const b = pos.length / 3;
-      pos.push(-c, 0, -s, c, 0, s, c, 1, s, -c, 1, -s);
-      uv.push(0, 0, 1, 0, 1, 1, 0, 1);
-      for (let v = 0; v < 4; v++) nrm.push(0, 1, 0);
-      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      const a = q / n * Math.PI, c = Math.cos(a) * .5, s = Math.sin(a) * .5;
+      for (const h of levels) {
+        const b = pos.length / 3;
+        pos.push(-c, h, -s, c, h, s);
+        uv.push(0, h, 1, h);
+        nrm.push(0, 1, 0, 0, 1, 0);
+        if (h > 0) idx.push(b - 2, b - 1, b + 1, b - 2, b + 1, b);
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -265,9 +286,25 @@ export function buildFlora(ctx, tx, env) {
     const nr = g.attributes.normal; for (let i = 0; i < nr.count; i++) nr.setXYZ(i, 0, 1, 0);
     return g;
   };
+  // Fold the top half of each flowering stem away from its opposite
+  // neighbour. Keep the original root positions and the same instance batch.
+  const flowering = cardGeo(2, [0, .49, 1]);
+  const blossom = swayFoliage(ctx, tx.flowers, [.25, .5], 'flowers');
+  const sway = blossom.onBeforeCompile;
+  blossom.onBeforeCompile = function (shader, renderer) {
+    sway.call(this, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      if (aCell.y == 0.0 && (aCell.x == 0.0 || aCell.x == 0.5)) {
+        float lift = max(0.0, position.y - 0.49);
+        transformed.xz += position.zx * lift * vec2(-0.72, 0.61);
+        transformed.y -= lift * (0.25 + 0.24 * position.x - 0.16 * position.z);
+        transformed.xz *= 0.92;
+      }`);
+  };
+  blossom.customProgramCacheKey = () => 'paint|envsway2|cupped';
   const kinds = {
     tuft: { geo: cardGeo(3), mat: swayFoliage(ctx, tx.tufts, [0.25, 1], 'tufts'), cells: (c) => [c * 0.25, 0] },
-    flower: { geo: cardGeo(2), mat: swayFoliage(ctx, tx.flowers, [0.25, 0.5], 'flowers'), cells: (c) => [(c % 4) * 0.25, c < 4 ? 0.5 : 0] },
+    flower: { geo: flowering, mat: blossom, cells: (c) => [(c % 4) * 0.25, c < 4 ? 0.5 : 0] },
     mat: { geo: flatGeo(), mat: swayFoliage(ctx, tx.mats, [0.5, 0.5], 'mats', { alphaTest: 0.45 }), cells: (c) => [(c % 2) * 0.5, c < 2 ? 0.5 : 0], flat: true },
     reed: { geo: cardGeo(3), mat: swayFoliage(ctx, tx.reeds, [0.5, 1], 'reeds'), cells: (c) => [c * 0.5, 0] },
   };

@@ -1,3 +1,4 @@
+import { GeoBuilder } from '../upstream/sakuragaoka/src/world/sakura/util.js';
 import * as THREE from 'three';
 import { createContext } from '../upstream/sakuragaoka/src/core/ctx.js';
 import { batchStatic } from '../upstream/sakuragaoka/src/core/batch2.js';
@@ -14,6 +15,8 @@ import { addArtR1Station } from './art-r1.js';
 import { loadMatureSakura } from './mature-sakura.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
+import { refineStationTrees } from './station-trees.js';
+import { addLaneDetails } from './city-lanes.js';
 
 // Keep the upstream dependency order. Characters and camera-centred petal shaders
 // are deliberately omitted; the shared island supplies its own petal field.
@@ -175,6 +178,37 @@ function paintResidentialDrive(root, { concrete, gravel, plaster }, stationFromW
   });
 }
 
+// Keep the original panel UVs and posts. One repeatable diamond cell gives
+// the fence its own mip chain without resampling the shared facade decals.
+function finishStationSurfaces(ctx) {
+  const { M, tex } = ctx.services.houses.buildContext;
+  const [u0, v0, u1, v1] = tex.decal.rects.mesh;
+  const anisotropy = THREE.MathUtils.clamp(ctx.renderer.capabilities.getMaxAnisotropy(), 1, 8);
+  const repeat = [11 / (u1 - u0), 11 / (v1 - v0)];
+  const wire = ctx.tex.draw(32, 32, (g, width) => {
+    // Filter the two diagonal strands separately before compositing their
+    // crossing. The symmetric shoulders preserve the original covered area.
+    const image = g.createImageData(width, width);
+    const strand = t => .55 * (1 - THREE.MathUtils.smoothstep(Math.abs(t - Math.round(t)), .020, .185));
+    for (let y = 0; y < width; y++) for (let x = 0; x < width; x++) {
+      const a = strand((x - y) / width);
+      const b = strand((x + y + 1) / width);
+      const i = 4 * (y * width + x);
+      image.data.set([70, 80, 78, 255 * (a + b - a * b)], i);
+    }
+    g.putImageData(image, 0, 0);
+  }, { key: 'station-yard-wire', repeat, anisotropy });
+  wire.offset.set(-u0 * repeat[0], -v0 * repeat[1]);
+  M.meshFence.map = wire;
+
+  // Only repeating residential, shop and street surfaces. Keep the higher
+  // settings already used by the asphalt and street markings.
+  for (const [key, map] of ctx.tex.cache) {
+    if (map.wrapS !== THREE.RepeatWrapping || !/^(houses_|sb-|st-)/.test(key)) continue;
+    map.anisotropy = Math.max(map.anisotropy, anisotropy);
+  }
+}
+
 export async function createStation({ scene, renderer, camera, offset = [280, 8, 900], rotationY = 0,
   sunDir = new THREE.Vector3(...layout.SUN_DIR).normalize(), evening = false, groundMaterial, refl = null, replaceStreetProps = false,
   vendingGlow = null, streetSunlight = false, onProgress = () => {} }) {
@@ -199,10 +233,17 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
       const { variants, resources } = await loadMatureSakura(ctx);
       matureResources = resources;
       await module.build(ctx, variants);
+      stationBlossoms(ctx.staticRoot);
+      stationCherryTips(ctx);
     } else if (name === 'shopsA') {
       const fixtures = await loadKonbiniFixtures(ctx);
       await module.build(ctx, { konbiniFixtures: fixtures });
       shadeKonbiniFloor(ctx.staticRoot.getObjectByName('shopsA-goods-tile-W1'), fixtures);
+    } else if (name === 'houses') {
+      ctx.services.homeAtlas = await new THREE.ImageLoader().loadAsync(new URL('./home-atlas.png', import.meta.url).href);
+      // All upstream horizon lots start outside WORLD.play. Clipping them
+      // left a sliver of roof at the SE corner. The island has its own skyline.
+      await module.build(ctx, { farLots: [] });
     } else await module.build(ctx);
     moduleStats[name] = Math.round(performance.now() - start);
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -213,8 +254,10 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   if (!gravel) throw new Error('Station gravel texture missing');
   gravel.wrapS = gravel.wrapT = THREE.RepeatWrapping;
   gravel.repeat.set(1.9, 1.9);
+  finishStationSurfaces(ctx);
   const streetscape = addStreetscape({ ctx, root });
   await addRailLeafSprays(ctx);
+  refineStationTrees(ctx);
   const artR1 = addArtR1Station({ ctx });
   onProgress('textured-props');
   const texturedProps = await addStationTexturedProps({ ctx, root });
@@ -240,7 +283,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   // Tint the already-packed emissive atlas per display, then let static batching
   // bake the tint into vertex colours. The original artwork stays shared.
   const displayMaterials = new Map();
-  const displayTint = vendingGlow ? new THREE.Color('#fffaf1').multiplyScalar(vendingGlow === 'night' ? 1.14 : 1.10) : null;
+  const displayTint = vendingGlow ? new THREE.Color('#fffaf1').multiplyScalar(vendingGlow === 'night' ? 0.51 : 0.58) : null;
   for (const display of ctx.services.stationVending ?? []) {
     if (displayTint) for (const mesh of display.meshes) {
       const source = mesh.material;
@@ -255,6 +298,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     delete display.meshes;
   }
   const batch = batchStatic(ctx.staticRoot, { mat: ctx.mat });
+  streetscape.lanes = addLaneDetails(ctx, root);
   for (const material of displayMaterials.values()) material.dispose();
   const batchMs = Math.round(performance.now() - batchStart);
   root.position.fromArray(offset);
@@ -364,3 +408,107 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   return station;
 }
 
+
+function stationBlossoms(root) {
+  const crown = root.getObjectByName('sakura').children.find(o => o.material?.name === 'sakura:blob');
+  const m = crown.material, compile = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => key + '|station-blossom-relief';
+  m.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer);
+    const end = 'diffuseColor.rgb = mix( cherryBody, cherryLeafFace, leaf );';
+    if (!shader.fragmentShader.includes(end)) throw new Error('Station cherry material changed');
+    shader.fragmentShader = shader.fragmentShader.replace(end, `
+          // A second scale reads across the plaza. Its projection faces the street
+          // and the underside of the canopy. Never scale world UVs with distance.
+          float blossomD = distance( cameraPosition, vPWorld );
+          vec2 bunch = (vPWorld.xy + vPWorld.z * vec2(.21, .74)) * .31
+            + .095 * sin( vPWorld.yz * 1.46 + vPWorld.zx * .83 );
+          vec2 sx = dFdx( bunch ), sy = dFdy( bunch );
+          float foot = max( dot(sx, sx), dot(sy, sy) );
+          float cover = (1. - smoothstep(49., 76., blossomD)) * (1. - smoothstep(.00032, .0017, foot));
+          if (cover > 0.) {
+            vec4 bud = textureGrad( uCherryBlossom, fract(bunch), sx, sy );
+            float open = smoothstep(.25, .82, bud.a);
+            // The atlas paints dark twigs under the umbels. Keep these in
+            // shadow and let the smaller sprays break up the lobe margins.
+            float twig = open * (1. - smoothstep(.18, .54, bud.r));
+            float cluster = mix(open * bud.g, sprays.y, .21 + .32 * nearPink);
+            float gap = (1. - open) * (1. - sprays.x);
+            float hollow = 1. - smoothstep(.14, .66, tone + .14 * top);
+            float fold = smoothstep(.06, .34, bud.a) * (1. - open);
+            vec3 tips = mix(middle, sunlit, .22 + .78 * side) * vec3(1.06, 1.26, 1.16);
+            vec3 base = cherryBody * (1. - vec3(.24, .32, .20) * fold);
+            base *= 1. - vec3(.40, .48, .30) * gap * (.24 + .76 * hollow);
+            base = mix(base, shaded * .34, .65 * twig);
+            cherryBody = mix(cherryBody, mix(base, tips, .66 * cluster * (1. - twig)), cover);
+          }
+          ${end}`);
+  };
+}
+
+function stationCherryTips(ctx) {
+  const root = ctx.staticRoot.getObjectByName('sakura');
+  const trees = ctx.services.sakura.trees.filter(t => t.id === 'plaza' || t.id === 'w3');
+  const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(1, 0, 0), p = up.clone(), n = up.clone();
+  for (const mesh of root.children) {
+    if (mesh.material?.name !== 'sakura:blob') continue;
+    const g = mesh.geometry;
+    const candidates = trees.filter(t => g.boundingBox.distanceToPoint(p.set(t.x, t.y, t.z)) < t.r);
+    if (!candidates.length) continue;
+    const { position, color, uv, normal } = g.attributes;
+    const random = ctx.rng('cherry-tips-' + mesh.name);
+    const tips = new GeoBuilder(), anchors = [];
+    for (let i = 0; i < position.count; i++) {
+      if (color.getY(i) > 1.5 || random() > .017) continue;
+      p.fromBufferAttribute(position, i);
+      const tree = candidates.find(t => p.y > t.bottom + .56 && p.y < t.ground + t.h + .2 &&
+        (p.x - t.x) ** 2 + (p.z - t.z) ** 2 < t.r * t.r);
+      if (!tree) continue;
+      // Keep the station eaves and W3 garden's neighbouring houses clear.
+      if (tree.id === 'plaza' ? p.z < layout.STATION.z1 + 1.4 :
+        p.x < -9.8 || (p.x < -4.8 && (p.z < 22.85 || p.z > 31.15))) continue;
+      n.set(uv.getX(i), color.getZ(i), uv.getY(i)).normalize();
+      const envelope = new THREE.Vector3().fromBufferAttribute(normal, i);
+      if (n.dot(envelope) < .56 || anchors.some(a => a.distanceToSquared(p) < .46)) continue;
+      anchors.push(p.clone());
+      const tangent = new THREE.Vector3().crossVectors(n, Math.abs(n.y) > .9 ? right : up);
+      tangent.normalize().applyAxisAngle(n, random() * Math.PI * 2);
+      const start = p.clone().addScaledVector(n, -.095);
+      const length = .30 + .17 * random();
+      for (const turn of [0, 2.35, -1.84]) {
+        const side = tangent.clone().applyAxisAngle(n, turn);
+        const axis = n.clone().addScaledVector(side, turn ? .88 : .42).addScaledVector(up, -.24).normalize();
+        const width = turn ? .26 : .32;
+        const span = turn ? length * (.66 + .23 * random()) : length;
+        const base = tips.count;
+        const vertex = (v, dir, tone) => tips.v(v.x, v.y, v.z, envelope.x, envelope.y, envelope.z,
+          dir.x, dir.z, tone, color.getY(i), dir.y);
+        vertex(start, n, .25);
+        const across = new THREE.Vector3().crossVectors(axis, side).normalize();
+        for (const ring of [0, 1]) {
+          for (let k = 0; k < 5; k++) {
+            const radial = across.clone().applyAxisAngle(axis, 1.256637 * k + ring * .29);
+            const r = width * span * (ring ? .96 : .76) * (.87 + .22 * random());
+            const v = start.clone().addScaledVector(axis, span * ((ring ? .73 : .33) + .07 * random()))
+              .addScaledVector(radial, r);
+            const dir = n.clone().addScaledVector(radial, .61).addScaledVector(up, .15).normalize();
+            vertex(v, dir, .36 + .27 * ring + .07 * radial.y);
+          }
+        }
+        vertex(start.clone().addScaledVector(axis, span), axis, .81);
+        for (let k = 0; k < 5; k++) {
+          const a = base + k + 1, b = base + (k + 1) % 5 + 1;
+          tips.t(base, b, a); tips.t(a, b, a + 5);
+          tips.t(b, b + 5, a + 5); tips.t(base + 11, a + 5, b + 5);
+        }
+      }
+    }
+    if (!tips.count) continue;
+    const extra = tips.build();
+    mesh.geometry = ctx.geo.mergeGeometries([g, extra], false);
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+    g.dispose();
+    extra.dispose();
+  }
+}

@@ -79,6 +79,9 @@ export class GB {
     const hs = [w / 2, h / 2, d / 2], dims = [w, h, d];
     // fl.skip: faces to omit (hidden against a wall / floor): r=+X l=-X t=+Y d=-Y f=+Z b=-Z
     const skip = fl && fl.skip;
+    // Optional contact shading in box-local axes. The two end factors
+    // interpolate along the existing faces, including on rotated brackets.
+    const contact = fl?.contact, C = contact ? [] : null;
     for (let f = 0; f < 6; f++) {
       if (skip && skip.includes('rltdfb'[f])) continue;
       const F = BOX_FACES[f];
@@ -90,6 +93,10 @@ export class GB {
         const q = [0, 0, 0];
         q[na] = ns * hs[na]; q[ua] = su * us * hs[ua]; q[va] = sv * vs * hs[va];
         P.push(q[0], q[1], q[2]); N.push(F.n[0], F.n[1], F.n[2]);
+        if (contact) {
+          const light = contact[q[contact[0]] < 0 ? 1 : 2];
+          C.push(light, light, light + 0.07 * (1 - light));
+        }
         let u0 = (su + 1) / 2, v0 = (sv + 1) / 2;
         if (uv && uv.world) { u0 = (su * dims[ua] / 2 + (uv.ou || 0)) / uv.world; v0 = (sv * dims[va] / 2 + (uv.ov || 0)) / (uv.worldV || uv.world); }
         else if (uv && uv.rect) {
@@ -107,7 +114,7 @@ export class GB {
       else I.push(base, base + 2, base + 1, base, base + 3, base + 2);
     }
     if (uv && uv.skipBottom && !skip) { I.splice(18, 6); }
-    this.raw(mat, color, P, N, U, I, m4, null, fl);
+    this.raw(mat, color, P, N, U, I, m4, null, fl, C);
   }
   /** Generic triangle list given explicit arrays (local), e.g. roof slabs. */
   mesh(mat, color, P, N, U, I, m4, fl) { this.raw(mat, color, P, N, U, I, m4, null, fl); }

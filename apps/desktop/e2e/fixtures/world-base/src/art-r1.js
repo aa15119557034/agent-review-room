@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeKeiVan } from '../upstream/sakuragaoka/src/world/vehicles/cars.js';
-import { createStock } from './art-stock.js';
+import { createFrozenDisplay, createPackDisplay, createStock } from './art-stock.js';
 
 /** Art round 1 (#252 fixed shots A and B): ground-floor density on the main street and the
  *  W1 entrance display. Station-local metres, built before the district is trimmed and batched.
@@ -91,41 +91,62 @@ export function addArtR1Station({ ctx }) {
   // ---------------------------------------------------------------- B: W1 ひだまりマート entrance
   {
     const S = C.space('W1'), k = S.k, FY = 0.30;
-    const stock = createStock(ctx, 'w1-display');
-    // Cold-grey chest freezer on the landing, left of the door (lid is glass over ice-cream packs).
-    const fx = -1.48, fz = -2.22, body = M.t('#cfd5da', { paint: 0.03 }), teal = M.t('#12a899', { paint: 0.03 });
-    k.box(1.1, 0.56, 0.62, body, [fx, FY + 0.28, fz]);
-    k.box(1.12, 0.1, 0.02, teal, [fx, FY + 0.36, fz + 0.318]);
-    k.box(1.14, 0.05, 0.66, M.t('#8f989f'), [fx, FY + 0.585, fz]);
+    const stock = createFrozenDisplay(ctx);
+    // The street side of the rail leaves the full ramp and landing open.
+    const fx = -2.08, fz = -1.01, base = S.gy(fx, fz) + 0.018;
+    const body = M.t('#cfd5da', { paint: 0.03 }), teal = M.t('#12a899', { paint: 0.03 });
+    k.box(1.1, 0.68, 0.62, body, [fx, base + 0.33, fz]);
+    k.box(1.12, 0.07, 0.02, teal, [fx, base + 0.58, fz + 0.318]);
+    k.box(1.14, 0.11, 0.065, M.t('#8f989f'), [fx, base + 0.72, fz - 0.287]);
     for (const dx of [-0.27, 0.27]) {
-      const lid = k.box(0.5, 0.02, 0.5, ctx.mat.glass({ opacity: 0.12, tint: '#b8d8ea', streaks: false }), [fx + dx, FY + 0.602, fz], [0, 0, 0]);
+      const lid = k.box(0.5, 0.02, 0.5, ctx.mat.glass({ opacity: 0.12, tint: '#b8d8ea', streaks: false }), [fx + dx, base + 0.758, fz], [0, 0, 0]);
       lid.castShadow = false; lid.receiveShadow = false; ctx.noOutline(lid);
     }
-    k.box(1.08, 0.02, 0.58, M.t('#e6eef2'), [fx, FY + 0.52, fz]);
+    k.box(1.08, 0.02, 0.58, M.t('#e6eef2'), [fx, base + 0.679, fz]);
     const packs = ['#ffd24a', '#ff6f91', '#52c7e8', '#8bd24f', '#ffffff', '#ff9a3c', '#b58cf0'];
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) stock.box(fx - 0.48 + i * 0.12, FY + 0.53, fz - 0.21 + j * 0.14, 0.1, 0.04, 0.12, packs[(i * 3 + j * 5) % packs.length], (rng() - 0.5) * 0.2);
-    note('freezer', 6 * 12 + 24);
-    // Beverage crates stacked beside the door.
-    crateTower(S, stock, -0.56, FY, -2.26, 0.08, ['#2f78c4', '#e7c14f', '#2f78c4'], ['#ffffff', '#ffb347', '#7bd389', '#ff8fb1', '#7ec8ff']);
-    crateTower(S, stock, -0.12, FY, -2.40, -0.05, ['#e7c14f', '#2f78c4'], ['#f4f1e8', '#ff8fb1', '#ffb347']);
+    // Leave the middle rail and side grips free. Each pane covers 18 tubs.
+    for (const side of [-1, 1]) for (let j = 0; j < 4; j++) {
+      const count = j === 0 || j === 3 ? 5 : 4;
+      for (let i = 0; i < count; i++) {
+        const x = side * .269 + (i - (count - 1) / 2) * (count === 5 ? .097 : .101);
+        const flavour = new THREE.Color(packs[(i * 3 + j * 5 + side + 1) % packs.length]);
+        stock.box(fx + x, base + .689, fz - .18 + j * .108, .091, .04, .091,
+          flavour.lerp(new THREE.Color('#fff8ee'), .25), (rng() - .5) * .36);
+      }
+    }
+    note('freezer', 6 * 12);
+    S.box(fx, fz, 1.14, 0.66, base, base + 0.78);
+    S.box(-0.89, -1.08, 1.09, 0.56, base, base + 1.14);
+    crateTower(S, stock, -1.16, S.gy(-1.16, -1.06) + 0.016, -1.06, 0.045, ['#307c92', '#e7b14f', '#52959c'], ['#ffffff', '#ffb347', '#a8d385']);
+    crateTower(S, stock, -0.62, S.gy(-0.62, -1.13) + 0.016, -1.13, -0.05, ['#c77646', '#52959c'], ['#f4f1e8', '#ff8fb1', '#ffb347']);
     // Open metal display rack on the pavement to the right of the entrance.
     {
       const rx = 3.2, rz = -2.32, ry = gh(S, rx, rz) + 0.02, grey = M.t('#9aa2a8', { paint: 0.03 });
+      ctx.services.outsideDisplay = { frame: S.f, fx, fz, base, rx, ry, rz };
       for (const sx of [-0.46, 0.46]) for (const sz of [-0.17, 0.17]) k.box(0.035, 1.3, 0.035, grey, [rx + sx, ry + 0.65, rz + sz]);
-      const colours = ['#ff7a59', '#ffd24a', '#47b8e0', '#ee5f93', '#8bd24f', '#ffffff', '#7a6df2', '#ff9a3c', '#3fcfb4'];
+      S.box(rx, rz, 1.02, 0.44, ry, ry + 1.45);
+      C.G.setShop('W1-outside', 0.18);
+      const rows = [['pbox', 7, 0.104, 0.195, 0.145], ['pet', 9, 0.078, 0.242, 0.078],
+        ['bag', 6, 0.12, 0.198, 0.077], ['pet', 8, 0.084, 0.271, 0.084]];
       for (let t = 0; t < 4; t++) {
         const sy = ry + 0.12 + t * 0.34;
         k.box(1.0, 0.02, 0.42, grey, [rx, sy, rz]);
-        for (let i = 0; i < 9; i++) {
-          const c = colours[(i * 2 + t * 3) % colours.length];
-          if (t % 2) stock.bottle(rx - 0.42 + i * 0.105, sy + 0.01, rz - 0.1 + (i % 2) * 0.16, 0.075, 0.27, c);
-          else stock.box(rx - 0.44 + i * 0.11, sy + 0.01, rz + 0.02, 0.095, 0.2 + (i % 3) * 0.03, 0.3, c, (rng() - 0.5) * 0.1);
+        const [kind, count, w, h, d] = rows[t];
+        for (let i = 0; i < count; i++) for (let j = 0; j < 2; j++) {
+          if (!j && (t + i * 3) % 11 === 1) continue;
+          const x = rx + 0.86 * ((i + 0.5) / count - 0.5), z = rz + 0.1 - j * (d + 0.018);
+          C.G.add(kind, S, [x, sy + 0.01, z], [w, h * (1 - (i % 3) * 0.025), d],
+            '#fff6ea', [0, 0.12 * (rng() - 0.5), 0], t * 3 + Math.floor(i / 3));
         }
       }
+      const goods = C.G.build('W1-outside');
+      stats.instancedMeshes += goods.length;
+      for (const b of goods) note(b.name, (b.geometry.index?.count ?? b.geometry.attributes.position.count) / 3 * b.count);
       k.box(1.04, 0.14, 0.03, M.t('#12a899'), [rx, ry + 1.38, rz + 0.2]);
       note('rack', 4 * 14 + 12 + 8 * 12);
     }
     // Chalk board and a sale flag on the landing edge.
+    S.box(2.42, -1.78, 0.46, 0.39, FY, FY + 0.8, 0.3);
     board(S, 2.42, FY, -1.78, 0.3, 0.46, 0.8, (g, w, h) => {
       g.fillStyle = '#1e3f43'; g.fillRect(0, 0, w, h);
       g.fillStyle = '#ffd24a'; g.fillRect(0, 0, w, h * 0.2);
@@ -154,7 +175,7 @@ export function addArtR1Station({ ctx }) {
         text(g, 'HIDAMARI MART', px(-4.0), h * 0.4, h * 0.2, '#e8fffb', px(-1.9) - px(-5.9), 900);
         text(g, '24時間営業', px(4.2), h * 0.36, h * 0.34, '#ffffff', px(5.9) - px(2.9), 900);
         text(g, 'OPEN 24H', px(4.2), h * 0.66, h * 0.17, '#ffd23f', px(5.5) - px(3.2), 900);
-      }, 'art-r1-w1-band-v1', 0.62);
+      }, 'art-r1-w1-band-v1', 0.36);
       const m = k.plane(W, H, band, [0, 3.62, -2.4]);
       m.castShadow = false; m.receiveShadow = false; m.userData.noBatch = true; ctx.noOutline(m);
       note('w1-sign-overlay', 2);
@@ -191,44 +212,77 @@ export function addArtR1Station({ ctx }) {
   // colour zones at three depths (island, end cap, gondola rows) that read through the glass.
   {
     const S = C.space('W1'), k = S.k, FY = 0.30, GH = 1.42, Z1 = -4.6;
-    const stock = createStock(ctx, 'w1-zones');
+    const stock = createPackDisplay(ctx);
     const zones = [
-      { cx: -2.65, label: 'お菓子', sub: 'SNACK', bg: '#f08a24', fg: '#ffffff', goods: ['#f2b53b', '#e36b5d', '#ffd24a', '#f08a4b', '#ffffff'] },
-      { cx: -0.2, label: 'パン・カップ麺', sub: 'BAKERY', bg: '#f2c230', fg: '#5a3a12', goods: ['#f4e2b8', '#d98a2b', '#e36b5d', '#f2c230', '#ffffff'] },
-      { cx: 2.3, label: 'ドリンク', sub: 'DRINK', bg: '#2f78c4', fg: '#ffffff', goods: ['#7ec8ff', '#2f78c4', '#ffffff', '#7bd389', '#9fd6f2'] },
+      { cx: -2.65, label: 'お菓子', sub: 'SNACK', heading: 'SNACKS', bg: '#f08a24', fg: '#ffffff', goods: ['#f2b53b', '#e36b5d', '#ffd24a', '#f08a4b', '#ffffff'] },
+      { cx: -0.2, label: '麺・軽食', sub: 'BAKERY', heading: 'QUICK MEALS', bg: '#f2c230', fg: '#5a3a12', goods: ['#f4e2b8', '#d98a2b', '#e36b5d', '#f2c230', '#ffffff'] },
+      { cx: 2.3, label: '飲料・日用品', sub: 'DRINK', heading: 'DRINKS & DAILY GOODS', bg: '#2f78c4', fg: '#ffffff', goods: ['#94d8f6', '#ffcf83', '#fffdf3', '#91d7a5', '#b8e6e4'] },
     ];
     for (const z of zones) {
       const panel = M.t(z.bg, { paint: 0.02 });
-      // back panel just in front of the pink one (pink sits at z1 + 0.012..0.022)
-      k.box(0.84, GH - 0.13, 0.008, panel, [z.cx, FY + 0.13 + (GH - 0.13) / 2, Z1 + 0.027]);
-      // shelf lips in the category colour
-      for (const y of [0.52, 0.9]) k.box(0.87, 0.046, 0.016, panel, [z.cx, FY + y - 0.014, Z1 + 0.34 + 0.002]);
-      // lit header over the pink POP
+      // Back the sign on the gondola cap. The model's end board faces +Z
+      // at -4.459 m. Embed both rails 3 mm in it, below the printed card.
+      k.box(.928, .348, .022, panel, [z.cx, FY + GH + .20, Z1 + .033]);
+      for (const y of [.806, 1.137]) k.box(.746, .036, .014, panel, [z.cx, y, -4.455]);
+      // Lit header above the end card.
       k.box(0.94, 0.34, 0.012, flat(256, 92, (g, w, h) => {
         g.fillStyle = z.bg; g.fillRect(0, 0, w, h);
         g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(0, h - 10, w, 4);
         text(g, z.label, w / 2, h * 0.4, 46, z.fg, w - 20);
-        text(g, z.sub, w / 2, h * 0.8, 18, z.fg, w - 40, 700);
+        text(g, z.heading, w / 2, h * 0.8, 18, z.fg, w - 26, 700);
       }, 'art-r3-w1-zone-' + z.sub, 0.95), [z.cx, FY + GH + 0.2, Z1 + 0.05]);
       // low island of goods in the aisle, three tiers stepping back toward the end cap
       const iz = Z1 + 0.62;
-      k.box(0.78, 0.12, 0.42, M.t('#e9ecef', { paint: 0.02 }), [z.cx, FY + 0.06, iz]);
       k.box(0.8, 0.1, 0.012, panel, [z.cx, FY + 0.06, iz + 0.216]);
-      // Round 3b (#254 林离): goods stand on two solid steps (0.78 wide, 0.13 high, 0.28 / 0.14 deep) and sit 10 cm further back.
-      k.box(0.78, 0.13, 0.28, M.t('#e9ecef', { paint: 0.02 }), [z.cx, FY + 0.12 + 0.065, iz - 0.07]);
-      k.box(0.78, 0.13, 0.14, M.t('#e9ecef', { paint: 0.02 }), [z.cx, FY + 0.25 + 0.065, iz - 0.14]);
+      // Bake the goods' footing in display space. Each visible tread is 14 cm
+      // deep, even where the support continues underneath the next step.
+      const tall = z.sub === 'DRINK';
+      const slots = Array.from({ length: tall ? 9 : 6 }, (_, i) => (i - (tall ? 4 : 2.5)) * (tall ? .0825 : .13));
+      // All steps share a 420 mm sheet. Clipping the UVs to the visible
+      // tread before interpolation would shift the contacts on deep steps.
+      const surface = ctx.tex.draw(780, 420, (g, width, height) => {
+        g.fillStyle = '#a9b2c6'; g.fillRect(0, 0, width, height);
+        g.translate(0, height - 140);
+        const wash = g.createLinearGradient(0, 0, 0, 140);
+        wash.addColorStop(0, '#a9b2c6'); wash.addColorStop(.29, '#d6dfeb');
+        wash.addColorStop(.91, '#f8f7ee'); wash.addColorStop(1, '#d5dedf');
+        g.fillStyle = wash; g.fillRect(0, 0, 780, 140);
+        for (const slot of slots) {
+          g.save(); g.translate(390 + slot * 1000, 70);
+          if (!tall) g.scale(1.52, 1.3);
+          const contact = g.createRadialGradient(0, 0, 23, 0, 0, 53);
+          contact.addColorStop(0, '#424761'); contact.addColorStop(.32, '#737e93');
+          contact.addColorStop(1, 'rgba(93,100,122,0)');
+          g.fillStyle = contact; g.fillRect(-54, -54, 108, 108);
+          g.restore();
+        }
+      }, { key: tall ? 'drink-treads' : 'pack-treads', anisotropy: 4 });
+      const enamel = ctx.mat.toon('#ffffff', { map: surface, paint: 0, name: 'tier-enamel' });
       const r = ctx.rng('art-r3-island-' + z.sub);
-      const tiers = [[0.12, 0.13, 0.36], [0.25, 0.04, 0.24], [0.38, -0.05, 0.12]];
-      for (const [y, dz, depth] of tiers) {
-        const tall = z.sub === 'DRINK';
-        for (let x = -0.33; x <= 0.331; x += tall ? 0.085 : 0.13) {
+      let triangles = 12;
+      for (let level = 0; level < 3; level++) {
+        const h = level ? .13 : .12, depth = .42 - level * .14, y = .12 + level * .13;
+        const step = k.rbox(.78, h, depth, .008, enamel, [z.cx, FY + y - h / 2, iz - level * .07]);
+        const { position, uv } = step.geometry.attributes;
+        for (let i = 0; i < position.count; i++) {
+          const back = depth / 2 - position.getZ(i);
+          uv.setXY(i, .5 + position.getX(i) / .78, THREE.MathUtils.clamp(back / .42, 0, 1));
+        }
+        triangles += (step.geometry.index?.count ?? position.count) / 3;
+        const center = iz + .14 - level * .14;
+        for (const x of slots) {
           const c = z.goods[Math.floor(r() * z.goods.length)];
-          if (tall) stock.bottle(z.cx + x, FY + y, iz + dz + depth / 2 - 0.15, 0.07, 0.2, c);
-          else stock.box(z.cx + x, FY + y, iz + dz + depth / 2 - 0.16, 0.11, 0.12, 0.09, c, (r() - 0.5) * 0.12);
+          if (tall) stock.bottle(z.cx + x, FY + y, center, .07, .2, c, (c === z.goods[0] || c === z.goods[3] ? Math.PI : 0) + (r() - .5) * .42);
+          else {
+            // Leave some unprinted paper under the flavour tint.
+            const paper = new THREE.Color(c).lerp(new THREE.Color('#fff5e7'), .39);
+            const face = z.sub === 'SNACK' ? Math.PI : 0;
+            stock.box(z.cx + x, FY + y, center, .11, .12, .09, paper, face + (r() - .5) * .12);
+          }
         }
       }
       S.box(z.cx, iz, 0.8, 0.44, -0.05, FY + 0.6);
-      note('w1-zone', 7 * 12 + 12);
+      note('w1-zone', 5 * 12 + triangles);
     }
     stock.finish(S.g); stats.instancedMeshes += 2; note('w1-zone-stock', stock.triangles);
   }

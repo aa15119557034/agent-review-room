@@ -87,3 +87,15 @@ PR #254 评论 6978845149 曾列出九个候选插件：Sapling Tree Gen、Modul
 - 以 GPL 发布的插件（如 Sapling Tree Gen、Building Tools，须先确认其实际许可再写入）：按通行理解，用它生成的模型不受 GPL 约束。
 - 商品页授权的插件（如 Easy Tree、Buildify）：授权条款未核实，**其产物仅本机试做，不入库**。
 - 若今后要用任何插件产物入库，先在本文登记插件名、版本、许可和核实链接。
+
+## X-51 · 潮汐来信 / Harbor Letter
+
+The local island study includes an original instrumental score and effects made
+with OpenAI Sound for this scene. The nine files under `src/sound/` are MP3
+edits of seven generated recordings. The wind and plunge-pool beds have
+crossfaded loops. The two pairs of hard-ground and wading cues were trimmed
+from separate footfalls. No external recordings or reference music were used.
+
+The two-channel calcite and moss mask `src/karst.png` is procedurally authored
+by `scripts/bake-karst.py`. Its deterministic CPU bake uses NumPy, OpenCV and
+Pillow. Run with `--check` to compare the palette and texels without writing.

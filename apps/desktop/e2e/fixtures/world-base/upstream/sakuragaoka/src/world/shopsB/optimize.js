@@ -47,7 +47,7 @@ export function consolidate(ctx, K, opts = {}) {
       const avg = new THREE.Color(g.sum.r / g.n, g.sum.g / g.n, g.sum.b / g.n).multiply(warm);
       nm = toon({ ...base, vertexColors: true, emissive: '#' + avg.getHexString(), emissiveIntensity: glow });
     } else nm = toon({ ...base, vertexColors: true });
-    const geo = o.geometry.clone();
+    const geo = new THREE.BufferGeometry().copy(o.geometry);
     const n = geo.attributes.position.count;
     const col = new Float32Array(n * 3); const c = m.color;
     for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }

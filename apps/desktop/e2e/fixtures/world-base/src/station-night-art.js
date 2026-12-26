@@ -30,14 +30,14 @@ function patchOutput(material, grade, shared = '') {
   material.needsUpdate = true;
 }
 
-export function applyStationNightArt(scene, island) {
-  if (island.timeOfDay !== 'night') return null;
-  const terrain = island.terrain.material;
+export function applyNightRidge(terrain) {
   if (!terrain.fragmentShader.includes(TERRAIN_ATMOSPHERE)) throw new Error('Night ridge grade: missing terrain atmosphere');
   terrain.fragmentShader = RIDGE_NIGHT + terrain.fragmentShader.replace(TERRAIN_ATMOSPHERE,
     `col = stationNightRidge(col, P);\n  ${TERRAIN_ATMOSPHERE}`);
   terrain.needsUpdate = true;
+}
 
+export function applyStationNightArt(scene) {
   const sakura = new Set(), conifers = new Set();
   scene.traverse(object => {
     if (!object.isMesh) return;

@@ -65,15 +65,15 @@ export function addPart(bucket, F, part, colorOf, uvShift, mapPos) {
   }
 }
 
-/** Four side faces of a box in module-local axes (the plinth under a module). */
+/** Plinth footprint is module-local. Both vertical limits are already world elevations. */
 export function addPlinth(bucket, F, cx, cz, w, d, y0, y1, color) {
   const hx = w / 2, hz = d / 2;
   const faces = [[0, 1, [[-hx, hz], [hx, hz]]], [1, 0, [[hx, hz], [hx, -hz]]], [0, -1, [[hx, -hz], [-hx, -hz]]], [-1, 0, [[-hx, -hz], [-hx, hz]]]];
   for (const [nx, nz, [a, b]] of faces) {
     const base = bucket.vertices;
     for (const [x, y, z] of [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]]) {
-      const p = F.p(cx + x, y, cz + z), n = F.n(nx, 0, nz);
-      bucket.pos.push(...p); bucket.nrm.push(...n); bucket.col.push(color.r, color.g, color.b);
+      const [px, , pz] = F.p(cx + x, 0, cz + z), n = F.n(nx, 0, nz);
+      bucket.pos.push(px, y, pz); bucket.nrm.push(...n); bucket.col.push(color.r, color.g, color.b);
     }
     if (F.mir < 0) bucket.idx.push(base, base + 2, base + 1, base, base + 3, base + 2); else bucket.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }

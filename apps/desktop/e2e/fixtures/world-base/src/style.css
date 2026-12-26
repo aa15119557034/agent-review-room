@@ -1,9 +1,167 @@
-:root{font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:#f9f5ed;background:#182333;font-synthesis:none}
-nav + nav{margin-top:7px}
-*{box-sizing:border-box}body{margin:0;overflow:hidden}#world{display:block;width:100vw;height:100vh;outline:none}
-.credits{margin-top:9px;max-width:500px;font-size:10px;line-height:1.6;color:#d4d9e0}.credits summary{cursor:pointer}.credits p{margin:6px 0 0}.credits a{color:inherit}
-#panel{position:absolute;left:24px;top:22px;max-width:calc(100vw - 48px);padding:18px 22px;background:#18283bd9;border:1px solid #ffffff23;border-radius:12px;backdrop-filter:blur(14px);box-shadow:0 8px 36px #17263b33}
-.eyebrow{font-size:10px;letter-spacing:3px;color:#ddbdd0}h1{font-size:21px;font-weight:500;letter-spacing:2px;margin:6px 0 15px}nav,.options{display:flex;flex-wrap:wrap;gap:7px}.options{margin-top:10px;align-items:center}button{font:inherit;font-size:12px;border:1px solid #ffffff25;border-radius:5px;color:inherit;background:#ffffff10;padding:7px 11px;cursor:pointer}button:hover,button.active{background:#e9a6be;color:#202a3b;border-color:#e9a6be}button:focus-visible{outline:2px solid #fff;outline-offset:3px}label{font-size:11px;display:flex;align-items:center;gap:4px;margin-left:6px}input{accent-color:#e9a6be}
-#help{position:absolute;bottom:16px;left:24px;right:24px;display:flex;gap:20px;align-items:center;font-size:11px;letter-spacing:.2px;color:#fff;text-shadow:0 1px 4px #000}#help #mode{color:#ffd5de;font-weight:600}#performance{margin-left:auto;font-variant-numeric:tabular-nums}
-#loading{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:20px;background:linear-gradient(160deg,#26384a,#816b83)}#loading strong{font-size:30px;font-weight:400;letter-spacing:5px}#loading span{font-size:13px;color:#ead8e3}#loading[hidden],body.hide-ui #panel,body.hide-ui #help{display:none}
-@media(max-width:850px){#panel{left:12px;top:12px;padding:12px}.options{max-width:500px}#help{left:14px;right:14px;font-size:10px}#help span:nth-child(2){max-width:50vw}h1{font-size:18px;margin-bottom:10px}}
+:root {
+  font: 14px "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #183e54;
+  background: #82cee9;
+  --edge: clamp(12px, 2vw, 26px);
+  --paper: #fffef5f7;
+  --ink: #164359;
+  --teal: #116c71;
+  --shadow: 0 4px 18px #092e4936, 0 1px 3px #122e4629;
+}
+* { box-sizing: border-box }
+body { margin: 0; overflow: hidden }
+#world { display: block; width: 100vw; height: 100dvh; outline: none; touch-action: none }
+[hidden], body.hide-ui :is(#panel, #help), #loading:not([hidden]) ~ :is(#panel, #help) { display: none !important }
+#loading, .coast { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none }
+#loading { background: #98d9f9; z-index: 5; pointer-events: auto }
+.title {
+  position: absolute; left: 35%; top: 31%; transform: translate(-50%, -50%);
+  text-align: center; color: white; text-shadow: 0 2px 12px #18649273;
+  font-size: clamp(56px, min(8vw, 14vh), 160px);
+}
+.title small, .title span { display: block; letter-spacing: .55em; padding-left: .55em; font-size: max(12px, .15em); font-weight: 600 }
+.title strong { display: block; font-family: "STZhongsong", "SimSun", serif; line-height: 1.3; letter-spacing: .13em; padding-left: .13em; white-space: nowrap }
+.title span { font-size: max(16px, .22em); display: flex; align-items: center; justify-content: center; gap: .8em }
+.title span::before, .title span::after { content: ""; width: 2em; height: 1px; background: currentColor }
+.status {
+  position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); width: max-content;
+  display: flex; align-items: center; gap: 12px; border-radius: 22px; padding: 11px 20px;
+  max-width: 88%; max-height: 38%; overflow: auto; overflow-wrap: anywhere;
+  background: #133f59db; color: #fff; border: 1px solid #ffffff70; font-size: 13px; letter-spacing: .08em;
+}
+.status::before {
+  content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%;
+  border: 2px solid #ffffff55; border-top-color: #ffe7a8; animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn) } }
+@media (prefers-reduced-motion: reduce) { .status::before { animation: none } }
+#panel { position: fixed; left: var(--edge); top: var(--edge); z-index: 2; pointer-events: none }
+#panel > * { pointer-events: auto }
+button, input, summary, label { cursor: pointer }
+button {
+  font: inherit; font-weight: 600; font-size: 13px; color: var(--ink); padding: 8px 10px;
+  border: 1px solid #254b5419; border-radius: 10px; background: #eaf2ed; min-height: 36px;
+}
+button:hover, button.active, button[aria-expanded=true], #sound-toggle[aria-pressed=true] { background: var(--teal); color: white }
+:focus-visible { outline: 3px solid #ee9252; outline-offset: 1px }
+.bar { display: flex; gap: 8px; width: max-content }
+.bar button {
+  display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px;
+  background: var(--paper); border-radius: 24px; box-shadow: var(--shadow); border-color: #ffffffa8;
+}
+.bar button:last-child { padding: 0; justify-content: center; width: 42px }
+.bar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
+#walk { color: #3d3934; background: #ffdc95 }
+#walk:hover { background: #ffbc70 }
+.bar button[aria-expanded=true], .bar button:hover { color: white; background: #245871 }
+section {
+  width: min(390px, 100vw - 2 * var(--edge)); margin-top: 10px; border-radius: 20px;
+  max-height: calc(100dvh - 2 * var(--edge) - 52px); overflow: auto; overscroll-behavior: contain;
+  background: var(--paper); box-shadow: var(--shadow); border: 1px solid #fff; padding: 14px 18px 18px;
+  scrollbar-width: thin; scrollbar-color: #679495 transparent;
+}
+.heading, .options > * { display: flex; justify-content: space-between; align-items: center; gap: 10px }
+.heading { margin-bottom: 10px }
+.heading :is(h1, h2) { font-size: 18px; margin: 0; color: var(--ink); letter-spacing: .08em }
+.close { border-radius: 50%; width: 36px; font: 22px/1 Arial; padding: 0 }
+h2, summary { margin: 16px 0 8px; color: #356978; font-weight: 600; font-size: 13px; letter-spacing: .05em }
+h2 small { color: #567a83; margin-left: 6px }
+nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px }
+nav button { padding: 7px 3px }
+nav[aria-label="自然步行"], nav[aria-label="美术对照机位"] { grid-template-columns: 1fr 1fr }
+[data-walk] { background: #d3efe5; color: #145759 }
+.options > * { min-height: 38px; font-size: 13px }
+input { accent-color: var(--teal); width: 60%; margin: 0 }
+input[type=checkbox] { width: 18px; height: 18px }
+#sound-status { flex: 1; font-size: 12px; overflow-wrap: anywhere }
+p { margin: 0; font-size: 13px; line-height: 1.85 }
+.credits p { margin: 10px 0 5px; font-size: 12px }
+.sources { display: flex; flex-wrap: wrap; gap: 5px }
+.sources button { max-width: 100%; overflow-wrap: anywhere; text-align: left; font-size: 12px }
+#source-view { margin-top: 12px; scroll-margin-block: 12px }
+#source-view label { font-weight: 600; overflow-wrap: anywhere }
+#source-close { flex: none }
+#source-text {
+  display: block; width: 100%; max-height: 40dvh; padding: 10px; resize: none;
+  color: var(--ink); background: white; font: 13px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
+  border: 1px solid #19696c66; border-radius: 9px; overflow-wrap: anywhere; user-select: text;
+}
+.map { position: relative; border-radius: 14px; overflow: hidden; isolation: isolate }
+#relief { width: 100%; display: block }
+.map::before {
+  position: absolute; inset: 0; content: ""; pointer-events: none;
+  background: linear-gradient(#ffffff21 1px, transparent 1px), linear-gradient(90deg,#ffffff21 1px, transparent 1px);
+  background-size: 11.111% 16.667%;
+}
+.map::after { content: "▲\A N"; white-space: pre; position: absolute; right: 14px; top: 12px; text-align: center; color: white; font: bold 12px Arial; text-shadow: 0 1px 4px #15405a }
+[data-pin] {
+  position: absolute; transform: translate(-50%, -50%); font-size: 12px; min-height: 30px;
+  border: 1px solid white; border-radius: 20px; padding: 4px 9px; white-space: nowrap;
+  background: var(--ink); color: white; box-shadow: 0 1px 5px #16435966;
+}
+[data-pin]:hover { background: #ffda95; color: var(--ink) }
+[data-pin="sample-e-harbour"] { transform: translate(-100%, -50%) }
+[data-pin="station-street"] { transform: translate(0, -50%) }
+[data-pin="sample-f-hillside"] { transform: translate(0, -110%) }
+#panel:has(section:not([hidden])) + #help { visibility: hidden }
+#help {
+  position: fixed; left: var(--edge); right: var(--edge); bottom: var(--edge);
+  display: flex; align-items: center; gap: 8px; pointer-events: none;
+  color: white; font-size: 12px; text-shadow: 0 1px 4px #122936;
+}
+#help > * { background: #12364acc; padding: 7px 13px; border-radius: 18px }
+#mode { font-weight: 600 }
+#mode::before { content: "◆"; font-size: 11px; color: #ffdc95; margin-right: 7px }
+kbd { font: 600 11px "Segoe UI"; border: 1px solid #ffffff8a; padding: 0 4px; border-radius: 4px }
+#performance { margin-left: auto; font-variant-numeric: tabular-nums }
+#performance:empty { display: none }
+@media (max-aspect-ratio: 5/4) {
+  .title { left: 50%; top: 24% }
+  .coast { left: -19%; width: 119% }
+}
+@media (max-width: 600px) {
+  #performance { display: none }
+  section { padding: 12px }
+  nav button { font-size: 12px }
+  #help { justify-content: space-between }
+}
+@media (max-width: 360px) {
+  .hint { display: none }
+  [data-pin] { min-height: 26px; padding: 3px 6px }
+}
+@media (max-height: 450px) {
+  .title { font-size: 44px }
+  .status { bottom: 3% }
+  #help { font-size: 11px }
+}
+#weather h2 { margin: 0 }
+.forecast {
+  border-radius: 13px; color: white; padding: 12px 15px; margin-bottom: 10px;
+  background: linear-gradient(118deg, #165571, #2a807b);
+}
+.forecast div, .weather-bottom { display: flex; align-items: center; justify-content: space-between }
+.forecast b { font-size: 17px; letter-spacing: .06em }
+#temperature { font-size: 22px; font-variant-numeric: tabular-nums }
+#surface-report { display: block; font-size: 12px; padding-top: 6px; color: #d2f4eb }
+.weather-buttons { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; margin-bottom: 10px }
+.weather-buttons button { padding: 4px 0; min-height: 31px }
+#seasons button { background: #f4eada }
+#seasons button:is([aria-pressed=true],:hover) { background: #ffdc95; color: #493d2c }
+#fronts [aria-pressed=true] { background: var(--teal); color: white }
+#weather-sliders label { display: grid; grid-template-columns: 4em 1fr 3.5em; gap: 10px; align-items: center; min-height: 29px; font-size: 13px }
+#weather-sliders output { font-variant-numeric: tabular-nums; text-align: right }
+#weather-sliders input { width: 100%; margin: 0; accent-color: var(--teal) }
+.weather-bottom { margin-top: 9px; border-top: 1px solid #163e5425; padding-top: 10px }
+.weather-bottom input { accent-color: var(--teal); vertical-align: middle }
+@media(max-width: 444px) {
+  .bar { gap: 5px }
+  .bar button { padding: 0 10px }
+  #weather-toggle { width: 40px }
+  #weather-toggle span { display: none }
+}
+@media(max-width: 313px) {
+  .bar button { padding: 0 6px }
+  .bar button:first-child svg { display: none }
+}
+
+#fronts button:nth-last-child(-n+2) { grid-column: span 2 }

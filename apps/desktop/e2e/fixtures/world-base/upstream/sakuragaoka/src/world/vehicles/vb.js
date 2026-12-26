@@ -45,7 +45,7 @@ export class VB {
   /** Append geometry `geo` with colour `color` (hex or Color) under local matrix `local`.
    *  tint(p, c, n): optional per-vertex colour modifier (p, n in builder space). uvMap(uvAttr): optional. */
   add(geo, color, local, tint, uvMap) {
-    const g = withIndex(geo.clone());
+    const g = withIndex(new THREE.BufferGeometry().copy(geo));
     const m = local ? this.M.clone().multiply(local) : this.M.clone();
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
     g.morphAttributes = {}; g.clearGroups();

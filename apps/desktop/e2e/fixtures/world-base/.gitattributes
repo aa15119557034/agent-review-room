@@ -2,6 +2,7 @@
 *.png -text
 *.jpg -text
 *.webm -text
+*.mp3 -text
 assets/station-art/*.zip -text
 assets/art-preview/downloads/** -text
 assets/art-preview/supplemental/** -text

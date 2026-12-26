@@ -132,7 +132,7 @@ function atlasPass(ctx, meshes, inv) {
     const gk = u.o.geometry.uuid + '|' + e.key;
     let g = geos.get(gk);
     if (!g) {
-      g = u.o.geometry.clone();
+      g = new THREE.BufferGeometry().copy(u.o.geometry);
       const uv = g.attributes.uv = g.attributes.uv.clone();
       for (let i = 0; i < uv.count; i++) {
         const uu = Math.min(1, Math.max(0, uv.getX(i))), vv = Math.min(1, Math.max(0, uv.getY(i)));
@@ -170,7 +170,7 @@ function colorPass(ctx, meshes, inv) {
     const gk = o.geometry.uuid + '|' + m.color.getHexString();
     let g = geos.get(gk);
     if (!g) {
-      g = o.geometry.clone();
+      g = new THREE.BufferGeometry().copy(o.geometry);
       const cnt = g.attributes.position.count, arr = new Float32Array(cnt * 3);
       for (let i = 0; i < cnt; i++) { arr[i * 3] = m.color.r; arr[i * 3 + 1] = m.color.g; arr[i * 3 + 2] = m.color.b; }
       g.setAttribute('color', new THREE.BufferAttribute(arr, 3));

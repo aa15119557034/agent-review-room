@@ -1,3 +1,6 @@
+import { createWeather, prepareWeatherMaterials } from './weather.js';
+import { createIslandAudio } from './island-audio.js';
+import { createTrailWalker, createShoreWalker } from './trail-walk.js';
 import * as THREE from 'three';
 import { createIsland, clearVegetationAreas } from './island.js';
 import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandShadowTint, shadowTintUniforms, shopInteriorBoxes } from './shadow-tint.js';
@@ -5,7 +8,7 @@ import { loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, install
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
-import { applyStationNightArt } from './station-night-art.js';
+import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
 import * as layoutModule from '../upstream/sakuragaoka/src/world/layout.js';
 import { createStation } from './station.js';
 import { installStationGroundShadows } from './transition.js';
@@ -21,7 +24,6 @@ import { midbandEnabled, layoutMidband } from './midband-blocks.js';
 import { applyWeathering, loadWeatheringParams } from './weathering.js';
 import { addWeatheringDecals, loadBakedDecals } from './weathering-decals.js';
 import { groundEnabled, loadGround, applyFlowerDrifts, patchGroundShader, patchPetals, applyHarbourEvening } from './island-ground.js';
-import { applyHarbourCart } from './harbour-cart.js';
 import { getMats as getVehicleMats } from '../upstream/sakuragaoka/src/world/vehicles/atlas.js';
 
 const canvas = document.querySelector('#world');
@@ -36,15 +38,32 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// r187 replaces the old soft mode on the first shadow pass. Use the final
+// mode from the start so precompiled programs have the same cache key.
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.info.autoReset = false;
 
 const worldBase = window.worldBase = {
   ready: false, renderer, camera, scene, errors: [], stages: [], views: [],
   revision: THREE.REVISION, cameraMode: 'third', currentView: 'station-street',
 };
-function stage(message) {
-  loadMessage.textContent = message;
+// Keep the original stage names in the timing log, including station module IDs.
+const progressText = {
+  environment: '正在铺设车站周边地形…', street: '正在铺设街道…',
+  poles: '正在架设电线杆…', railway: '正在铺设轨道…',
+  station: '正在搭建车站…', plaza: '正在布置站前广场…',
+  shopsA: '正在布置便利店和花店…', shopsB: '正在布置商店街的老铺…',
+  houses: '正在搭建住宅…', sakura: '正在栽种樱花树…',
+  trains: '正在准备列车…', crossing: '正在布置铁路道口…',
+  props: '正在布置街边小物…', vehicles: '正在安放车辆…',
+  'textured-props': '正在补充店铺细节…',
+  '正在安放车站、店铺与碰撞体…': '正在准备车站街区…',
+  '正在装立面与高楼模块…': '正在装饰楼房外墙…',
+  '正在铺放街道道具与植被…': '正在布置街景与绿植…',
+  '正在烘焙湿路分区反射…': '正在绘制路面倒影…',
+};
+function stage(message, label = progressText[message] ?? message) {
+  loadMessage.textContent = label;
   worldBase.stages.push({ message, ms: performance.now() });
   console.info('[world-base]', message);
 }
@@ -62,7 +81,14 @@ if (toonEnabled()) installToonHook(); // round 28: before any material exists
 const look = createLook(renderer, camera);
 worldBase.look = look;
 worldBase.styleState = { toon: true, flightEffects: false };
-let island, station, walker;
+let audio, walkArea;
+let island, station, stationWalker, walker, cascadeMist;
+function leaveWalk() {
+  if (walker !== stationWalker) walker.dispose();
+  else walker.setEnabled(false);
+  worldBase.walker = walker = stationWalker;
+  worldBase.cameraMode = stationWalker.view;
+}
 let skyFill;
 let originalFillColor, toonFillColor;
 const toWorld = (values) => station.toWorld(new THREE.Vector3(...values)).toArray();
@@ -70,7 +96,7 @@ const labels = { 'station-street': '车站区街道', 'station-port': '车站望
 function setView(name) {
   const view = worldBase.views.find(item => item.name === name);
   if (!view) throw new Error(`Unknown fixed camera: ${name}`);
-  walker.setEnabled(false);
+  leaveWalk();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   camera.fov = view.fov;
   camera.updateProjectionMatrix();
@@ -84,14 +110,22 @@ function setView(name) {
   document.querySelector('#walk').textContent = '进入步行';
 }
 worldBase.setView = setView;
-function startWalking() {
+function startWalking(area = 'station') {
+  walkArea = area;
+  leaveWalk();
+  if (area === 'trail') {
+    walker = createTrailWalker(island, camera, canvas, worldBase.vegetation?.trailObstacles ?? []);
+  }
+  if (area === 'shore') walker = createShoreWalker(island, camera, canvas);
+  worldBase.walker = walker;
+  look.pipeline.hasPrev = false;
   camera.fov = 58;
   camera.updateProjectionMatrix();
-  walker.setPose(station.spawn, 4, -8);
+  if (walker === stationWalker) walker.setPose(station.spawn, 4, -8);
   walker.setEnabled(true);
-  walker.setView(worldBase.cameraMode);
+  if (walker === stationWalker) walker.setView(worldBase.cameraMode);
   worldBase.currentView = 'walking';
-  document.querySelector('#mode').textContent = '步行 · 车站区';
+  document.querySelector('#mode').textContent = '步行 · ' + ({ station: '车站区', trail: '林缘望瀑', shore: '浅滩踏水' })[area];
   document.querySelector('#walk').textContent = '回到街道';
   document.querySelectorAll('[data-view]').forEach(button => button.classList.remove('active'));
   canvas.focus();
@@ -109,23 +143,41 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  look.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
+  // The renderer floors CSS pixels times DPR, while the pipeline rounds.
+  // Use the actual drawing buffer so the final pass stays pixel-aligned.
+  look.setSize(canvas.width, canvas.height, 1);
 }
 addEventListener('resize', resize);
 resize();
 
 async function init() {
   stage('正在读取岛屿地形、港镇和云层…');
+  // These effects are independent of the island. Start the driver work
+  // while the terrain, clouds and town assets are still in flight.
+  const p = look.pipeline;
+  const savedTarget = renderer.getRenderTarget(), savedQuad = p.quad.material;
+  try {
+    renderer.setRenderTarget(p.compRT);
+    renderer.compile(p.overlay, camera);
+    for (const [mat, target] of [[p.downMat, p.bloom[0]], [p.upMat, p.bloomUp[0]]]) {
+      p.quad.material = mat;
+      renderer.setRenderTarget(target);
+      renderer.compile(p.quadScene, p.quadCam);
+    }
+  } finally {
+    p.quad.material = savedQuad;
+    renderer.setRenderTarget(savedTarget);
+  }
   // ?time=afternoon keeps Petalwake's original light for before/after comparison.
   const timeOfDay = new URLSearchParams(location.search).get('time') ?? 'evening';
-  // 阴影更新策略。默认 every30（每 30 帧重烘一次，实测与静态同速，但会动物体阴影跟得上）。
+  // 默认每 30 帧刷新站区阴影。整块投影在视野外时延迟到重新入镜。
   //   ?shadow=dynamic  回到旧行为（每帧重渲）
-  //   ?shadow=static   只渲一次
-  //   ?shadowEvery=N   每 N 帧重渲一次（配合 static 或单独用）
+  //   ?shadow=static   只在前三帧绘制
+  //   ?shadowEvery=N   显式指定固定间隔，不与 static 或 dynamic 同用
   const shadowQuery = new URLSearchParams(location.search);
   const shadowMode = shadowQuery.get('shadow') ?? 'every30';
   const shadowStatic = shadowMode === 'static';
-  // static 是真·只渲一次；dynamic 每帧；其余按 shadowEvery（默认 30）
+  const deferOffscreen = !shadowQuery.has('shadow') && !shadowQuery.has('shadowEvery');
   const shadowEvery = (shadowStatic || shadowMode === 'dynamic')
     ? 0
     : Math.max(1, Number(shadowQuery.get('shadowEvery') ?? 30) | 0);
@@ -139,15 +191,14 @@ async function init() {
   const propsOn = scatterQuery.get('props') !== 'off', vegOn = scatterQuery.get('veg') !== 'off';
   const vendingGlow = propsOn && evening && scatterQuery.get('vendlight') !== 'off' ? timeOfDay : null;
   // Art round 2: island-wide ground (flower drifts, pastel petals, painted sward and rock). ?ground=off skips it.
-  const groundParams = groundEnabled() ? await loadGround() : null;
+  const groundParams = groundEnabled() ? await loadGround(island.terrain.tintTex) : null;
   const islandSward = vegOn ? groundParams?.swardPaint : null;
   if (groundParams) {
     worldBase.ground = { drifts: applyFlowerDrifts(island.terrain, island.terrain.meta.world ?? 6144, groundParams.drift), islandSward };
     island.meadow.wbPetals = (vertexShader) => patchPetals(vertexShader, groundParams, Boolean(islandSward));
-    if (islandSward) island.meadow.hide = { ...island.meadow.hide, grass: true };
   }
   const cascadeRocks = await (await import('./cascade-rocks.js')).addCascadeRocks(island);
-  const cascadeMist = (await import('./cascade-mist.js')).addCascadeMist(island);
+  cascadeMist = (await import('./cascade-mist.js')).addCascadeMist(island);
   worldBase.cascadeRocks = cascadeRocks;
   look.applyIsland(island);
   if (groundParams) for (const [material, label] of [[island.terrain.material, 'terrain'], [island.transition.material, 'transition']]) {
@@ -155,7 +206,6 @@ async function init() {
   }
   if (shadowTint) worldBase.shadowTint = { island: patchIslandShadowTint(island, shadowTint) };
   if (timeOfDay === 'evening') applyHarbourEvening(island, look.pipeline.finalMat, camera);
-  applyHarbourCart(island);
   const sun = night ? new THREE.DirectionalLight(0x9abaff, 0.38)
     : new THREE.DirectionalLight(evening ? 0xffb569 : 0xffe4c4, evening ? 4.0 : 2.1);
   sun.position.copy(island.U.uSunDir.value).multiplyScalar(160).add(new THREE.Vector3(...island.stationPlacement.position));
@@ -185,6 +235,23 @@ async function init() {
   });
   installStationGroundShadows([island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes]);
   worldBase.station = station;
+  const cascadeMaterials = look.prepareCascadeMaterials(island, cascadeRocks);
+  if (night) applyNightRidge(island.terrain.material);
+  const materials = prepareWeatherMaterials({ island, station, scene, cascadeMaterials });
+  // The first frame uses the final island programs. Their directional
+  // shadows are in place, and station lots have yet to load.
+  {
+    const saved = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(look.pipeline.sceneRT);
+      for (const mesh of [island.terrain.mainView.mesh, island.transition, island.water.mesh,
+        island.sky.mesh, island.river.mesh, island.river.fallMesh]) {
+        renderer.compile(mesh, camera, scene);
+      }
+    } finally {
+      renderer.setRenderTarget(saved);
+    }
+  }
   // Interpolate the existing ramp values for softer boundaries between tones.
   const ramp = station.ctx.mat.gradientMap;
   ramp.magFilter = ramp.minFilter = THREE.LinearFilter;
@@ -258,7 +325,7 @@ async function init() {
   if (shadowTint) {
     // No program using the lit chunk has compiled yet (first render is after init), so the box can be known here.
     const indoorLamp = shadowTintParams.indoorLamp;
-    const lamps = night ? { ...indoorLamp, rooms: { ...indoorLamp.rooms, W1: { strength: 0.25, upper: 0.29 } } } : indoorLamp;
+    const lamps = night ? { ...indoorLamp, rooms: { ...indoorLamp.rooms, W1: { strength: 0.18, upper: 0.085 } } } : indoorLamp;
     const boxes = shopInteriorBoxes(layoutModule, station, shadowTintParams.indoorPad, lamps);
     installLitShadowTint(shadowTint, boxes);
     look.setShadowTint(shadowTintUniforms(shadowTint), boxes, shadowTintParams.indoorFade);
@@ -295,7 +362,7 @@ async function init() {
     worldBase.townGreenRect = [rect[0] + o.x, rect[1] + o.z, rect[2] + o.x, rect[3] + o.z];
     look.setTownGreenery(worldBase.townGreenRect);
   }
-  walker = station.createWalker(canvas);
+  stationWalker = walker = station.createWalker(canvas);
   worldBase.walker = walker;
   worldBase.views = [
     { name: 'station-street', fov: 58, position: toWorld([-1.2, 2.4, 36]), target: toWorld([0, 2.0, -25]) },
@@ -330,24 +397,35 @@ async function init() {
     { name: 'cascade-overview', label: '峡谷瀑布', fov: 56, position: [-262.654, 151.125, -587.576], target: [-216.281, 51.125, -494.488] },
     { name: 'cascade-bank', label: '瀑布岩岸', fov: 59, position: [-226.416, 23.125, -527.081], target: [-220.060, 0.125, -497.762] },
   ];
+  audio = createIslandAudio(camera, island.river.fall.impact);
   setView('station-street');
   document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
+  document.querySelectorAll('[data-walk]').forEach(button => button.addEventListener('click', () => startWalking(button.dataset.walk)));
   document.querySelector('#walk').addEventListener('click', () => walker.enabled ? setView('station-street') : startWalking());
   document.querySelector('#camera').addEventListener('click', () => {
     worldBase.cameraMode = walker.view === 'third' ? 'first' : 'third';
     walker.setView(worldBase.cameraMode);
   });
+  // Use the existing high-DPI path on standard-density displays, too.
+  // HTML controls keep their CSS size and stay out of the scene buffers.
+  const fine = document.querySelector('#fine-sampling');
+  const normalRatio = renderer.getPixelRatio();
+  fine.checked = fine.disabled = normalRatio >= 1.5;
+  fine.addEventListener('change', () => {
+    renderer.setPixelRatio(fine.checked ? 1.5 : normalRatio);
+    resize();
+  });
   document.querySelector('#toon').addEventListener('change', event => worldBase.setToon(event.target.checked));
   document.querySelector('#effects').addEventListener('change', event => worldBase.setFlightEffects(event.target.checked));
   addEventListener('keydown', event => {
-    if (event.code === 'KeyH') document.body.classList.toggle('hide-ui');
+    if (event.code === 'KeyH' && !event.repeat) document.body.classList.toggle('hide-ui');
     if (!/^[1-6]$/.test(event.key)) return;
     const view = worldBase.views[Number(event.key) - 1];
     if (view) setView(view.name);
   });
   if (evening) {
     worldBase.eveningGlow = applyEveningGlow(scene, look);
-    if (night) worldBase.stationNightArt = applyStationNightArt(scene, island);
+    if (night) worldBase.stationNightArt = applyStationNightArt(scene);
     else worldBase.eveningSakura = applyEveningSakura(scene);
     worldBase.crossingHalos = fadeDistantCrossingHalos(scene);
   }
@@ -393,60 +471,204 @@ async function init() {
   if (toonEnabled() && signLinesEnabled(worldBase.toon27?.params)) worldBase.toonSigns = markSignMaterials(scene);
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
-  look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group);
+  const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
+  const weather = worldBase.weather = createWeather({
+    island, station, scene, worldBase, materials,
+    rooms: shopInteriorBoxes(layoutModule, station, .08),
+  });
+  // The final resolve now includes the atmosphere. Queue it against the
+  // display, not the HDR scene target, before submitting the street passes.
+  const pipeline = look.pipeline;
+  const previousQuad = pipeline.quad.material;
+  try {
+    pipeline.quad.material = pipeline.finalMat;
+    renderer.compile(pipeline.quadScene, pipeline.quadCam);
+  } finally {
+    pipeline.quad.material = previousQuad;
+  }
+  const beforePass = scene.onBeforeRender;
+  let submittedCube = false;
+  scene.onBeforeRender = function (r, activeScene, view, target) {
+    beforePass.call(this, r, activeScene, view, target);
+    const main = target === look.pipeline.sceneRT;
+    const cube = refl && target?.isWebGLCubeRenderTarget;
+    if (!main && (!cube || submittedCube)) return;
+    if (main) scene.onBeforeRender = beforePass;
+    else submittedCube = true;
+
+    // All six directions are drawn for the street cubes. The main camera
+    // needs only its first frustum, including objects exempt from culling.
+    const frustum = main && new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse),
+      r.coordinateSystem, view.reversedDepth);
+    const selected = [];
+    activeScene.traverseVisible(object => {
+      if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite)) return;
+      if (!object.layers.test(view.layers)) return;
+      const m = object.material;
+      if (Array.isArray(m) ? !m.some(part => part.visible) : !m.visible) return;
+      if (frustum && object.frustumCulled &&
+          !(object.isSprite ? frustum.intersectsSprite(object) : frustum.intersectsObject(object))) return;
+      selected.push(object);
+    });
+    // The source group supplies only renderables, without reparenting them.
+    // Lights come once from the target scene, including its current shadows.
+    const batch = new THREE.Group();
+    batch.traverse = visit => selected.forEach(visit);
+    r.compile(batch, view, activeScene);
+  };
   if (refl) {
     stage('正在烘焙湿路分区反射…');
     const zonesBake = await bakeStreetZones({ world: worldBase, layout: layoutModule, params: refl, uniforms: station.zones.uniforms,
-      onProgress: (done, total) => stage(`正在烘焙湿路分区反射 ${done}/${total}…`) });
+      onProgress: (done, total) => stage(`正在烘焙湿路分区反射 ${done}/${total}…`, `正在绘制路面倒影 ${done}/${total}…`) });
     station.streetZones = zonesBake;
     worldBase.refl = { params: refl, uniforms: station.zones.uniforms, bakeMs: zonesBake.ms, zones: zonesBake.zones, res: zonesBake.res,
       ...createReflControl(station.zones.uniforms) };
     console.info(`[world-base] street zone cubes: ${zonesBake.zones.length} zones x 6 faces @ ${zonesBake.res}px baked in ${zonesBake.ms} ms`);
   }
-  stage('场景已就绪');
-  document.querySelector('#loading').hidden = true;
-  let last = performance.now(), sampleStart = last, samples = 0;
-  let shadowFrames = 0;
+  // Let the rain, snow, dust and spray link in parallel with grass.
+  // Queue once on the same HDR target used for their first real draw.
+  stage('正在预编译天气与瀑布着色器…');
+  // Link completion alone leaves reflection and driver diagnostics on
+  // Three's first draw. Keep the exact programs from the HDR compile.
+  const pendingPrograms = new Set();
+  const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
+  function remember(batch) {
+    if (!parallel) return;
+    for (const material of batch) {
+      const program = renderer.properties.get(material).currentProgram;
+      if (program) pendingPrograms.add(program);
+    }
+  }
+  const saved = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(pipeline.sceneRT);
+    weather.prepareParticles(renderer, camera, remember);
+    prepareCascade(renderer, camera, remember);
+  } finally {
+    renderer.setRenderTarget(saved);
+  }
+  // Neither grass program is visible at spawn. The island shells share a
+  // program, while the hillside uses instancing. Even a distance-culled batch
+  // can select its program before the renderer checks its instance count.
+  if (island.meadow.sward) {
+    stage('正在预编译草地与植被着色器…');
+    const grass = island.meadow.shells.find(shell => shell.kind === 'grass');
+    const batches = [grass.mesh(0)];
+    if (worldBase.vegetation?.hillsideBatch) batches.push(worldBase.vegetation.hillsideBatch);
+    const target = renderer.getRenderTarget();
+    let compiled;
+    try {
+      renderer.setRenderTarget(look.pipeline.sceneRT);
+      compiled = batches.map(mesh => renderer.compileAsync(mesh, camera, scene));
+    } finally {
+      renderer.setRenderTarget(target);
+    }
+    await Promise.all(compiled);
+    // Linking finishes here, but the first grass draw would still pay for
+    // the driver's diagnostics and uniform/attribute location queries.
+    remember(batches.map(mesh => mesh.material));
+  }
+  loadMessage.textContent = '正在绘制港湾岛…';
+  let last = performance.now(), sampleStart, samples = 0;
+  // The sun and its orthographic projection are fixed. Test the entire
+  // receiver volume in light space, including the normal and depth biases.
+  const light = sun.shadow.camera;
+  const receivers = new THREE.Box3(
+    new THREE.Vector3(light.left, light.bottom, -light.far),
+    new THREE.Vector3(light.right, light.top, -light.near),
+  ).expandByScalar(sun.shadow.normalBias + Math.abs(sun.shadow.bias) * (light.far - light.near));
+  const clipFromLight = new THREE.Matrix4(), view = new THREE.Frustum();
+  function canSeeSunShadow() {
+    camera.updateMatrixWorld();
+    clipFromLight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(light.matrixWorld);
+    return view.setFromProjectionMatrix(clipFromLight).intersectsBox(receivers);
+  }
+  let shadowFrames = 0, shadowDue = false;
+  let pendingFrame;
+  let programDrainFrames = 0;
+  const MAX_PROGRAM_DRAIN_FRAMES = 120;
+  const MAX_PROGRAMS_PER_FRAME = 2;
+  // Prime locations gradually for finished links across frames so slow drivers
+  // do not lose unfinished programs on frame 1 or stall a single frame.
+  function drainPendingPrograms() {
+    if (!pendingPrograms.size) return;
+    let drained = 0;
+    for (const program of pendingPrograms) {
+      if (!program.isReady()) continue;
+      program.getUniforms();
+      pendingPrograms.delete(program);
+      if (++drained >= MAX_PROGRAMS_PER_FRAME) break;
+    }
+    if (++programDrainFrames >= MAX_PROGRAM_DRAIN_FRAMES) pendingPrograms.clear();
+  }
+  // The offscreen review ends while the world is still drawing. Stop the
+  // page-owned frame loop before releasing materials and render targets.
+  worldBase.dispose = () => {
+    pendingPrograms.clear();
+    if (!worldBase.ready) return;
+    worldBase.ready = false;
+    cancelAnimationFrame(pendingFrame);
+    removeEventListener('resize', resize);
+    worldBase.weatheringDecals.dispose();
+    worldBase.weathering.dispose();
+    leaveWalk();
+    weather.dispose();
+    audio.dispose();
+    station.dispose();
+    look.pipeline.dispose();
+    renderer.dispose();
+  };
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     try {
       renderer.info.reset();
       station.update(dt, now / 1000, walker.worldPosition);
-      walker.update(dt);
+      weather.wind(dt);
+      walker.update(dt, now / 1000);
       island.update(dt, now / 1000);
+      weather.update(dt, walker);
+      audio.update(walker, walkArea, weather.state);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
+      // Use the new pose, including jumps and turns. Retain a missed update
+      // until the first frame that can sample it, even between regular ticks.
+      if (shadowDue && canSeeSunShadow()) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDue = false;
+      }
       look.render(scene, dt);
-      worldBase.ready = true;
+      drainPendingPrograms();
+      if (!worldBase.ready) {
+        stage('场景已就绪');
+        document.querySelector('#loading').hidden = true;
+        worldBase.ready = true;
+      } else if (sampleStart === undefined) {
+        // Start at the first timestamp after the loading screen goes away.
+        sampleStart = now;
+      } else {
+        samples++;
+      }
       worldBase.cameraMode = walker.view;
       document.querySelector('#camera').textContent = `${walker.view === 'first' ? '第一' : '第三'}人称 · V`;
-      samples++;
-      if (now - sampleStart >= 700) {
+      if (samples && now - sampleStart >= 700) {
         const fps = 1000 * samples / (now - sampleStart);
         worldBase.frameStats = { fps, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
         document.querySelector('#performance').textContent = `${fps.toFixed(0)} FPS · ${(renderer.info.render.triangles / 1e6).toFixed(2)} M tris`;
         sampleStart = now; samples = 0;
       }
-      // 静态阴影：前 3 帧照常渲染，之后关掉 autoUpdate；shadowEvery=N 则每 N 帧重渲一次
+      // Keep the original warmup and periodic schedule.
       if (shadowStatic || shadowEvery > 0) {
         shadowFrames++;
         if (shadowFrames === 3) renderer.shadowMap.autoUpdate = false;
-        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
+        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) {
+          if (deferOffscreen) shadowDue = true;
+          else renderer.shadowMap.needsUpdate = true;
+        }
       }
-      requestAnimationFrame(frame);
+      pendingFrame = requestAnimationFrame(frame);
     } catch (error) { fail(error); }
   }
-  requestAnimationFrame(frame);
+  pendingFrame = requestAnimationFrame(frame);
 }
 init().catch(fail);
-
-
-
-
-
-
-
-
-
-
-

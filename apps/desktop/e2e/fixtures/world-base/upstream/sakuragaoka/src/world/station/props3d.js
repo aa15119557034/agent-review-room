@@ -68,7 +68,7 @@ export function createProps(A) {
   /** merge many small (geometry, matrix) pieces into one static mesh */
   function merged(parts, mat) {
     if (!parts.length) return null;
-    const gs = parts.map(([gg, m]) => { const c = gg.clone(); c.applyMatrix4(m); if (c.index) return c.toNonIndexed(); return c; });
+    const gs = parts.map(([gg, m]) => { const c = new THREE.BufferGeometry().copy(gg); c.applyMatrix4(m); if (c.index) return c.toNonIndexed(); return c; });
     for (const c of gs) { for (const k of Object.keys(c.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') c.deleteAttribute(k); }
     const mg = mergeGeometries(gs, false);
     const mesh = new THREE.Mesh(mg, mat); mesh.castShadow = false; mesh.receiveShadow = true;
