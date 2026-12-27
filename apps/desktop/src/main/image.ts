@@ -140,7 +140,7 @@ function heifBrands(bytes: Buffer): string[] {
 
 /**
  * 处理一张图。成功返回处理后的字节、尺寸和 sha256；不合格抛 ImageRejectedError。
- * limits 只给测试用（默认就是契约里的 ATTACHMENT_LIMITS），业务代码不要传。
+ * limits 默认就是契约里的 ATTACHMENT_LIMITS；业务代码只由 MediaStore.addImage 按用途传 imageMaxBytes / maxEdgePx。
  */
 export async function processImage(input: Buffer, limits: Partial<ProcessImageLimits> = {}): Promise<ProcessedImage> {
   const l: ProcessImageLimits = { ...DEFAULT_LIMITS, ...limits };

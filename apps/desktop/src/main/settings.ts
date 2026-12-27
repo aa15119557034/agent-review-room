@@ -1,6 +1,12 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LOCAL_NODE_ID, LocalNodeId, type ReviewerNodeSettings } from "@room/schemas";
+import {
+  AppearanceSettings,
+  DEFAULT_APPEARANCE,
+  LOCAL_NODE_ID,
+  LocalNodeId,
+  type ReviewerNodeSettings,
+} from "@room/schemas";
 
 /**
  * Reviewer 节点设置（D-07）。
@@ -67,6 +73,8 @@ interface StoredSettings {
   localAgentServerTokenFile: string | null;
   /** ADR-005 §5 / D-46c：笔记和议题同步到 GitHub 的仓库与 Token（Token 只写不读） */
   github: StoredGithub | null;
+  /** C-32：你的显示名、头像、聊天背景。逐字段校验，坏字段只回默认 */
+  appearance: AppearanceSettings;
 }
 
 /** 旧设置里的 Reviewer 节点自动迁移成这个节点 */
@@ -92,7 +100,7 @@ export class SettingsStore {
   }
 
   #load(): StoredSettings {
-    if (!existsSync(this.#file)) return { reviewerNode: null, nodes: {}, agentRoom: null, localAgentServerTokenFiles: {}, localAgentServerTokenFile: null, github: null };
+    if (!existsSync(this.#file)) return { reviewerNode: null, nodes: {}, agentRoom: null, localAgentServerTokenFiles: {}, localAgentServerTokenFile: null, github: null, appearance: parseAppearance(undefined) };
     try {
       const parsed = JSON.parse(readFileSync(this.#file, "utf8")) as {
         reviewerNode?: unknown;
@@ -101,6 +109,7 @@ export class SettingsStore {
         localAgentServerTokenFiles?: unknown;
         localAgentServerTokenFile?: unknown;
         github?: unknown;
+        appearance?: unknown;
       };
       const reviewerNode = parseReviewerNode(parsed.reviewerNode);
       const nodes = parseNodes(parsed.nodes);
@@ -111,6 +120,7 @@ export class SettingsStore {
         localAgentServerTokenFiles: parseLocalTokenFiles(parsed.localAgentServerTokenFiles),
         localAgentServerTokenFile: parseAgentRoom(parsed.localAgentServerTokenFile),
         github: parseGithub(parsed.github),
+        appearance: parseAppearance(parsed.appearance),
       };
 
       // 旧设置文件（没有 nodes 字段）：把原来的 Reviewer 节点迁移成 user-pc。
@@ -141,7 +151,7 @@ export class SettingsStore {
       } catch {
         // 连副本都写不了（只读目录）：不影响启动
       }
-      return { reviewerNode: null, nodes: {}, agentRoom: null, localAgentServerTokenFiles: {}, localAgentServerTokenFile: null, github: null };
+      return { reviewerNode: null, nodes: {}, agentRoom: null, localAgentServerTokenFiles: {}, localAgentServerTokenFile: null, github: null, appearance: parseAppearance(undefined) };
     }
   }
 
@@ -216,6 +226,26 @@ export class SettingsStore {
     this.#data = { ...this.#data, github: { repo: input.repo, tokenCipher } };
     this.#save();
     return this.getGithub();
+  }
+
+  // ---------------------------------------------------------------- 外观（C-32 / D-30a）
+
+  getAppearance(): AppearanceSettings {
+    return structuredClone(this.#data.appearance);
+  }
+
+  /** 整份替换。写不进磁盘时内存回到原值（不让界面以为保存了），错误里不带路径 */
+  setAppearance(next: AppearanceSettings): AppearanceSettings {
+    const appearance = AppearanceSettings.parse(next);
+    const previous = this.#data;
+    this.#data = { ...previous, appearance };
+    try {
+      this.#save();
+    } catch {
+      this.#data = previous;
+      throw new SettingsError("invalid_settings", "外观设置保存失败，请检查磁盘空间和权限后再试");
+    }
+    return this.getAppearance();
   }
 
   updateReviewerNode(input: UpdateReviewerNodeInput): ReviewerNodeSettings {
@@ -433,6 +463,19 @@ function parseNodes(value: unknown): Record<string, StoredNode> {
     };
   }
   return nodes;
+}
+
+/** 逐字段校验：一个字段坏了只把它回到默认，不牵连别的字段，更不牵连节点和 Token */
+function parseAppearance(value: unknown): AppearanceSettings {
+  const record = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const name = AppearanceSettings.shape.userDisplayName.safeParse(record.userDisplayName);
+  const avatar = AppearanceSettings.shape.userAvatarRef.safeParse(record.userAvatarRef);
+  const background = AppearanceSettings.shape.chatBackground.safeParse(record.chatBackground);
+  return {
+    userDisplayName: name.success ? name.data : DEFAULT_APPEARANCE.userDisplayName,
+    userAvatarRef: avatar.success ? avatar.data : DEFAULT_APPEARANCE.userAvatarRef,
+    chatBackground: background.success ? background.data : { ...DEFAULT_APPEARANCE.chatBackground },
+  };
 }
 
 /** `agentRoom` / 旧键 `localAgentServerTokenFile`：去掉空白，空串等于没配 */

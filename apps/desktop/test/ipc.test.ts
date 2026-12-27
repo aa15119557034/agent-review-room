@@ -116,8 +116,8 @@ describe("not-yet-launched commands and queries", () => {
   it("rejects commands that are not wired yet with a clear message", async () => {
     const { dispatcher } = makeDispatcher();
     const commands = [
-      { type: "image.pick", purpose: "avatar" },
-      { type: "appearance.update", userDisplayName: "江浩" },
+      { type: "image.pick", purpose: "chat" },
+      { type: "image.pick", purpose: "material" },
     ];
     for (const command of commands) {
       const result = await dispatcher.handleCommand(command);

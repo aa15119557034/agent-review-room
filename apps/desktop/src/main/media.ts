@@ -17,6 +17,7 @@ import {
   Sticker as StickerSchema,
   StickerId as StickerIdSchema,
   type ChatAttachment,
+  type ImageRef,
   type Sticker,
 } from "@room/schemas";
 import { ChatError } from "./chat";
@@ -29,6 +30,7 @@ import { FileRejectedError, ImageRejectedError, MediaStore } from "./media-store
  * - 图片先过 D-36a 的管道、再按 sha256 存（MediaStore）；文件按文件头判类型、按内容去重
  * - 表情是一个「label + 一张 sticker 用途的图」；图片和表情的引用关系都在数据库里
  * - 失败一律翻成 ChatError(validation_failed)，message 直接给用户看
+ * - D-30a：头像 / 背景的选图也在这里（pickImage）；引用关系和清理归 appearance.ts
  */
 
 export interface FileDialogOptions {
@@ -84,6 +86,36 @@ export class MediaService {
     };
   }
 
+  /**
+   * 选一张头像 / 背景图（image.pick）。用户取消返回 null；renderer 拿不到路径。
+   * `store` 包住真正落库的那一步，让调用方把它放进写队列（对话框开着时不能占队列）。
+   * 抛出的错误一律不带路径。
+   */
+  async pickImage(
+    purpose: "avatar" | "background",
+    store: (save: () => Promise<ImageRef>) => Promise<ImageRef> = (save) => save(),
+  ): Promise<{ ref: ImageRef } | null> {
+    try {
+      const path = await this.deps.openFileDialog({
+        title: purpose === "avatar" ? "选一张头像图片" : "选一张背景图片",
+        filters: [IMAGE_FILTER],
+      });
+      if (path === null) return null;
+      statSize(path, ATTACHMENT_LIMITS.inputMaxBytes);
+      let bytes: Buffer;
+      try {
+        bytes = readFileSync(path);
+      } catch {
+        throw new ChatError("validation_failed", "这个文件读不了（可能被移走了）");
+      }
+      return { ref: await store(async () => (await this.#storeImage(bytes, purpose)).ref) };
+    } catch (error) {
+      if (error instanceof ChatError) throw error;
+      // fs / sqlite 的原文里可能有完整路径，不往外带
+      throw new ChatError("internal", "图片没有保存成功，请检查磁盘空间和权限后再试");
+    }
+  }
+
   /** 加一个表情：选图 → 处理成 sticker 用途的图 → 记一行。用户取消返回 null */
   async addSticker(label: string): Promise<Sticker | null> {
     const trimmed = label.trim();
@@ -134,7 +166,7 @@ export class MediaService {
     return listStickers(this.deps.db);
   }
 
-  async #storeImage(bytes: Buffer, purpose: "chat" | "sticker") {
+  async #storeImage(bytes: Buffer, purpose: "chat" | "sticker" | "avatar" | "background") {
     try {
       return await this.deps.store.addImage(bytes, purpose, this.deps.now());
     } catch (error) {

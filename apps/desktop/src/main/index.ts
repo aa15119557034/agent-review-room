@@ -1,4 +1,5 @@
 import { WorkspaceService } from "./workspace";
+import { AppearanceService } from "./appearance";
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync, mkdirSync } from "node:fs";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, safeStorage } from "electron";
 import {
@@ -268,6 +269,14 @@ async function bootstrap(): Promise<void> {
   });
 
   const settings = new SettingsStore(join(userData, "settings.json"), safeStorage);
+  const appearance = new AppearanceService({
+    db,
+    queue,
+    store: mediaStore,
+    settings,
+    media,
+    now: () => new Date().toISOString(),
+  });
   // 旧设置里的 Reviewer 节点 -> user-pc（幂等）：多节点有了 Token 存储，单次评审照旧
   await repairOrWarn("nodes", "把旧的评审节点迁进节点列表", () => migrateLegacyReviewerNode(db, settings));
 
@@ -381,6 +390,8 @@ async function bootstrap(): Promise<void> {
   });
   // §32 第 3 步：收拾上次崩溃留下的半截数据；任何一项失败都不挡启动（见 startup-repair.ts）
   const recoveredRuns = cliRequested ? 0 : (await runStartupRepairs({ db, queue, voice, jobs, chat })).recoveredRuns;
+  // C-32：启动时清掉超过 24 小时、没人用的头像和背景
+  if (!cliRequested) await repairOrWarn("appearance", "启动时清理没人用的头像和背景", () => appearance.sweep());
   // 后台同步等启动修复收尾完再拉起
   if (!cliRequested) github.start();
 
@@ -506,6 +517,7 @@ async function bootstrap(): Promise<void> {
     chat,
     notes,
     media,
+    appearance,
     jobs,
     voices: () => (ttsConfig === null ? [] : voiceOptionsOf(ttsConfig)),
     voice,
