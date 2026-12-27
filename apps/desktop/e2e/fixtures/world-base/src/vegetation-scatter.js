@@ -61,7 +61,7 @@ function canPlantMeadow(ctx, x, z, clearance) {
 }
 
 function growFlowerCluster(ctx, cluster, r, size, neighbours = []) {
-  const [cx, cz, radius, count, primary, accent] = cluster;
+  const [cx, cz, radius, count, primary, accent, scale = 1] = cluster;
   const start = r() * Math.PI * 2;
   const roots = [];
   for (let i = 0; i < count * 8 && roots.length < count; i++) {
@@ -71,7 +71,7 @@ function growFlowerCluster(ctx, cluster, r, size, neighbours = []) {
     if (roots.some(p => Math.hypot(p.x - x, p.z - z) < 0.105) || !canPlantMeadow(ctx, x, z, 0.16)) continue;
     if (neighbours.some(p => Math.hypot(p.x - x, p.z - z) < 0.125)) continue;
     const species = r() < 0.14 ? accent : primary;
-    const headScale = (1.24 + 0.49 * r()) * size;
+    const headScale = (1.24 + 0.49 * r()) * size * scale;
     roots.push({ x, y: ctx.groundY(x, z), z, species, headScale });
   }
   return { roots, start };
@@ -103,7 +103,8 @@ function plantFlowerBeds(ctx, habitats, grassModels, seed) {
     for (const [index, cluster] of extraClusters.entries()) {
       const r = rngFrom(hash32(seed, 95 + habitatIndex, index));
       const { roots } = growFlowerCluster(ctx, cluster, r, flowerHeadScale, flowers);
-      if (roots.length < 15) continue;
+      // Small verge groups need all their blooms. Keep the usual minimum for larger drifts.
+      if (roots.length < Math.min(15, cluster[3])) continue;
       flowers.push(...roots);
       counts.push(roots.length);
     }
