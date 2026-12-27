@@ -1038,10 +1038,9 @@ export class DiscussionService {
 
   /**
    * D-32：一位参与者「本来要答的人」的状态（availability + 给用户看的理由 + 读到的额度）。
-   * 额度口径按 C-36：
+   * 额度口径按 C-36 / C-69：
    * - 读到 exhausted（任一窗口 ≥100% 或余额 ≤0）→ absent_quota
-   * - 最近一次 Run 以 quota_exhausted 结束、之后还没读到 **ok** 的额度 → absent_quota（粘滞；读 unknown 不清）
-   * - 读不到（unknown）、也没有那样的 Run → 不算缺席
+   * - 读到 ok 或读不到（unknown）→ 不算缺席，不管上一次 Run 是不是撞过用尽
    */
   #availabilityOf(
     agent: AgentProfile,
@@ -1055,13 +1054,6 @@ export class DiscussionService {
     }
     if (agent.pausedByUser) return { availability: "paused_by_user", reason: name + " 被手动暂停了", quota };
     if (quota?.state === "exhausted") return { availability: "absent_quota", reason: name + " 额度用尽", quota };
-
-    const latest = this.#deps.repo.latestTurnOutcomeGlobal(agent.id);
-    if (latest !== null && latest.outcome === "absent_quota" && this.#stickyQuotaAbsence(agent, latest.finishedAt)) {
-      // C酱 #158 建议 2：节点上那个 profile 没配额度来源（404）时，读不到额度就会一直算缺席，提示一下
-      const hint = quota?.notConfigured === true ? "（这个节点没配额度来源，读不到额度就会一直算缺席）" : "";
-      return { availability: "absent_quota", reason: name + " 额度用尽（缺席）" + hint, quota };
-    }
 
     const node = this.#deps.repo.getNodeRow(agent.nodeId);
     if (node === undefined || node.base_url === null) {
@@ -1084,16 +1076,6 @@ export class DiscussionService {
       return { availability: "offline", reason: name + " 的 profile " + agent.profileId + " 不在节点上", quota };
     }
     return { availability: "available", reason: "", quota };
-  }
-
-  /** C-36 的粘滞缺席：上次 Run 之后没有读到 ok 就还缺席。时间戳缺失时放行（不挡人） */
-  #stickyQuotaAbsence(agent: AgentProfile, finishedAt: string | null): boolean {
-    if (finishedAt === null) return false;
-    const at = Date.parse(finishedAt);
-    if (!Number.isFinite(at)) return false;
-    const target = this.#quotaTargetOf(agent);
-    if (target === null) return true;
-    return this.#quotaService().lastOkAt(quotaKeyOf(target)) <= at;
   }
 
   #quotaService(): QuotaService {
@@ -1142,7 +1124,13 @@ export class DiscussionService {
     if (settlement.messageId !== null) {
       emit({ type: "message.created", message: repo.getMessage(settlement.messageId) });
     }
-    emit({ type: "turn.updated", turn: repo.getTurn(settlement.turnId) });
+    const turn = repo.getTurn(settlement.turnId);
+    // C-69：撞上用尽之后，缓存里那份是这次 Run 之前读的，丢掉，下一次按节点现在报的算
+    if (turn.outcome === "absent_quota") {
+      const target = this.#quotaTargetOf(repo.getAgent(turn.agent));
+      if (target !== null) this.#quotaService().forget(quotaKeyOf(target));
+    }
+    emit({ type: "turn.updated", turn });
 
     if (settlement.planVersionId !== null) {
       const plan = repo.getPlan(settlement.planVersionId);
@@ -1316,8 +1304,7 @@ export class DiscussionService {
    * 先做本地判断（配置 / 暂停 / 额度 / 节点地址），再把要探的节点**按节点去重、并发**探一次：
    * 三个人在同一个节点上只打一次 /v1/health，而不是每人一次。
    *
-   * - 额度缺席：本议题里这个人最新一次发言是 absent_quota，且结束时间在 5 小时内
-   *   （更早的可能是额度重置了，放行；1A 还没有真正的额度接口）
+   * - 额度缺席：节点现在报的额度是用尽（C-69；读不到不挡）
    * - 节点离线 / 没有这个 profile：不发
    * - 节点的 Token 没有配置：不发（多节点各自的 Token 存在设置文件里，D-22c）
    */
@@ -1351,7 +1338,7 @@ export class DiscussionService {
     const { probes, quotas } = await this.#probeAndQuota(agents);
 
     const absentList: AgentProfile[] = [];
-    /** 缺席的理由（带「节点没配额度来源」这类提示），后面报错直接用 */
+    /** 缺席的理由，后面报错直接用 */
     const absentReasons = new Map<string, string>();
     for (const agent of agents) {
       const state = this.#availabilityOf(agent, probes, quotas);

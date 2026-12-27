@@ -431,12 +431,15 @@ describe("0-B 一轮的状态与记录（X-21）", () => {
     await h.close();
   });
 
-  it("0-B #10d 粘滞缺席：quota_exhausted 之后读不到额度仍算缺席，读到 ok 才恢复", async () => {
+  it("0-B #10d 缺席不粘住（C-69）：之后读不到额度就恢复；再撞上照常缺席、可让替补重试；读到用尽仍挡", async () => {
     const h = await makeE2E({
       userPc: { "claude-review": { kind: "answer", text: "C 答" } },
-      controller: { "codex-discuss": [{ kind: "error", reason: "quota_exhausted" }, { kind: "answer", text: "恢复后答" }] },
+      controller: {
+        "codex-discuss": [{ kind: "error", reason: "quota_exhausted" }, { kind: "error", reason: "quota_exhausted" }],
+        "deepseek-discuss": { kind: "answer", text: "D 代答" },
+      },
       userPcQuota: { "claude-review": OK_QUOTA },
-      controllerQuota: { "codex-discuss": OK_QUOTA },
+      controllerQuota: { "codex-discuss": OK_QUOTA, "deepseek-discuss": OK_QUOTA },
     });
     const first = await openRound(h, ["codex", "claude"]);
     await approveOf(h, { data: { batch: first.batch } });
@@ -444,17 +447,27 @@ describe("0-B 一轮的状态与记录（X-21）", () => {
     assert.equal(turnRows(h, first.roundId).find((t) => t.agent === "codex")!.outcome, "absent_quota");
 
     await closeRound(h, first.roundId);
-    // 节点读不到额度（404 = 未知）：未知不清粘滞缺席，Codex 没设替补 → 发不出去
+    // 节点读不到额度（404 = 未知）：Codex 恢复参加
     h.nodes.controller.setQuota("codex-discuss", null);
-    const blocked = await draft(h, ["codex", "claude"], { task: "第二轮" });
-    assert.equal(failure(blocked).error, "agent_unavailable");
-    assert.match(failure(blocked).message, /Codex 额度用尽（缺席）/);
-    assert.match(failure(blocked).message, /没配额度来源/, "404 时理由里提示节点没配额度来源");
+    const second = await openRound(h, ["codex", "claude"], { task: "第二轮" });
+    assert.equal(second.batch.items.find((item) => item.recipient === "codex")!.onBehalfOf, null);
+    await approveOf(h, { data: { batch: second.batch } });
+    await waitRoundDone(h, second.roundId, "AWAITING_SUMMARY");
+    assert.equal(turnRows(h, second.roundId).find((t) => t.agent === "codex")!.outcome, "absent_quota");
 
-    // 读到 ok 才恢复
-    h.nodes.controller.setQuota("codex-discuss", { ...OK_QUOTA, readAt: new Date().toISOString() });
-    const reopened = await draft(h, ["codex", "claude"], { task: "第二轮" });
-    assert.equal((reopened as { ok: boolean }).ok, true, JSON.stringify(reopened));
+    const retried = (await h.dispatcher.handleCommand({ type: "round.retry", roundId: second.roundId, agent: "codex", substitute: "deepseek" })) as {
+      ok: boolean;
+      data: BatchLike;
+    };
+    assert.equal(retried.ok, true, JSON.stringify(retried));
+    await approve(h, retried.data);
+    await waitTurn(h, second.roundId, "deepseek", "answered");
+
+    await closeRound(h, second.roundId);
+    h.nodes.controller.setQuota("codex-discuss", EXHAUSTED);
+    const blocked = await draft(h, ["codex", "claude"], { task: "第三轮" });
+    assert.equal(failure(blocked).error, "agent_unavailable");
+    assert.match(failure(blocked).message, /Codex 额度用尽/);
     await h.close();
   });
 

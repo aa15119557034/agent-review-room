@@ -170,7 +170,7 @@ function AgentPage({ agent, st }: { agent: AgentProfile; st: AgentStatus | undef
       )}
       {agent.pausedByUser && <p className="console-hint">已暂停：讨论和聊天都不发给 {agent.displayName}，点「恢复」才会再发。</p>}
       {st?.availability === "absent_quota" && (
-        <p className="console-hint">额度用完了：讨论里{agent.substitute ? "由替补代答" : "记为缺席"}，读到额度恢复后自动回来。</p>
+        <p className="console-hint">额度用完了：讨论里{agent.substitute ? "由替补代答" : "记为缺席"}，额度恢复、或者读不到额度时，自动回来。</p>
       )}
 
       <section className="sheet-group profile-rows" aria-label="状态">

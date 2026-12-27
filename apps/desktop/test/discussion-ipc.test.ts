@@ -389,7 +389,7 @@ describe("round.draft：收件人不可用", () => {
     await close(h);
   });
 
-  it("上一轮额度缺席过的人，下一轮不再自动发给他", async () => {
+  it("上一轮额度缺席过、之后读不到额度 → 下一轮恢复参加；再撞上用尽照常记缺席、可让替补重试（C-69）", async () => {
     const h = await makeHarness({
       scripts: new Map([["remote:deepseek-discuss", [{ type: "error", reason: "quota_exhausted" }]]]),
     });
@@ -406,19 +406,30 @@ describe("round.draft：收件人不可用", () => {
       () => (h.db.prepare("SELECT outcome FROM turns").get() as { outcome: string }).outcome === "absent_quota",
       "quota turn",
     );
-    // 这一轮结束（模拟汇总过 / 作废），下一轮起草时按「额度缺席」挡住
+    // 这一轮结束（模拟汇总过 / 作废）。节点读不到额度：换一个议题起草，他照样参加
     h.db.prepare("UPDATE rounds SET state = 'SUMMARIZED'").run();
-
-    // 额度是按账号算的：换一个议题也照样挡住
     const other = await h.dispatcher.handleCommand({ type: "project.create", name: "另一个议题" });
     const otherProjectId = (other as { data: { id: string } }).data.id;
-    const next = await draft(h, ["deepseek"], { projectId: otherProjectId });
-    assert.equal(failure(next).error, "agent_unavailable");
-    assert.match(failure(next).message, /额度用尽/);
+    const next = (await draft(h, ["deepseek"], { projectId: otherProjectId })) as unknown as {
+      ok: boolean;
+      data: { round: { id: string }; batch: BatchLike };
+    };
+    assert.equal(next.ok, true, JSON.stringify(next));
+
+    // 又撞上用尽：照常记缺席，可以让替补代答
+    const roundId = next.data.round.id;
+    await approveBatchOf(h, next.data.batch);
+    await waitFor(
+      () => (h.db.prepare("SELECT outcome FROM turns WHERE round_id = ?").get(roundId) as { outcome: string }).outcome === "absent_quota",
+      "second quota turn",
+    );
+    const retried = (await h.dispatcher.handleCommand({ type: "round.retry", roundId, agent: "deepseek", substitute: "claude" })) as any;
+    assert.equal(retried.ok, true, JSON.stringify(retried));
+    assert.equal(retried.data.items[0].onBehalfOf, "deepseek");
     await close(h);
   });
 
-  it("汇总时额度用尽也算缺席（不因为 is_summary 放过）", async () => {
+  it("汇总时撞过用尽、之后读不到额度也恢复参加（C-69）", async () => {
     const h = await makeHarness();
     const now = new Date().toISOString();
     const roundId = "rnd_" + ulid();
@@ -453,32 +464,53 @@ describe("round.draft：收件人不可用", () => {
       )
       .run("turn_" + ulid(), roundId, batchId, approvalId, now, now);
 
-    const result = await draft(h, ["claude"]);
-    assert.equal(failure(result).error, "agent_unavailable");
-    assert.match(failure(result).message, /额度用尽/);
-
     const statuses = (await h.dispatcher.handleQuery({ type: "agents.status" })) as any;
     const claude = statuses.data.find((status: any) => status.agent === "claude");
-    assert.equal(claude.availability, "absent_quota");
+    assert.equal(claude.availability, "available");
+
+    const result = await draft(h, ["claude"]);
+    assert.equal(result.ok, true, JSON.stringify(result));
     await close(h);
   });
 
-  it("额度缺席是粘滞的：读过 ok 才恢复，不按时间（C-36 / D-32）", async () => {
-    // ① 6 小时前缺席、之后没读到额度 → 仍然缺席
-    const stuck = await makeHarness({ quota: "unknown" });
+  it("额度缺席不粘住：读不到或读到 ok 都恢复，读到用尽仍缺席（C-69）", async () => {
     const old = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+    for (const quota of ["unknown", "ok"] as const) {
+      const recovered = await makeHarness({ quota });
+      seedAbsentTurn(recovered, "deepseek", old);
+      const allowed = await draft(recovered, ["deepseek"]);
+      assert.equal(allowed.ok, true, quota + ": " + JSON.stringify(allowed));
+      await close(recovered);
+    }
+
+    const stuck = await makeHarness({ quota: "exhausted" });
     seedAbsentTurn(stuck, "deepseek", old);
     const refused = await draft(stuck, ["deepseek"]);
     assert.equal(failure(refused).error, "agent_unavailable", JSON.stringify(refused));
     assert.match(failure(refused).message, /额度用尽/);
     await close(stuck);
+  });
 
-    // ② 节点读到 ok 的额度 → 恢复，可以起草
-    const recovered = await makeHarness({ quota: "ok" });
-    seedAbsentTurn(recovered, "deepseek", old);
-    const allowed = await draft(recovered, ["deepseek"]);
-    assert.equal(allowed.ok, true, JSON.stringify(allowed));
-    await close(recovered);
+  it("撞上用尽后丢掉缓存的读数，下一次按节点现在报的算（C-69）", async () => {
+    const quotaByProfile: Record<string, "ok" | "exhausted"> = { "deepseek-discuss": "ok" };
+    const h = await makeHarness({
+      quotaByProfile,
+      scripts: new Map([["remote:deepseek-discuss", [{ type: "error", reason: "quota_exhausted" }]]]),
+    });
+    const created = (await draft(h, ["deepseek"])) as unknown as { data: { batch: BatchLike } };
+    await approveBatchOf(h, created.data.batch);
+    await waitFor(
+      () => (h.db.prepare("SELECT outcome FROM turns").get() as { outcome: string }).outcome === "absent_quota",
+      "quota turn",
+    );
+    h.db.prepare("UPDATE rounds SET state = 'SUMMARIZED'").run();
+
+    // Run 之前缓存的是 ok；节点现在报用尽，不能等缓存过期才认
+    quotaByProfile["deepseek-discuss"] = "exhausted";
+    const refused = await draft(h, ["deepseek"]);
+    assert.equal(failure(refused).error, "agent_unavailable", JSON.stringify(refused));
+    assert.match(failure(refused).message, /额度用尽/);
+    await close(h);
   });
 });
 
@@ -776,7 +808,7 @@ describe("讨论室读取（rounds.list / rounds.get / batches.get / plans.list 
     await close(h);
   });
 
-  it("agents.status：5 小时内额度缺席", async () => {
+  it("agents.status：刚撞过用尽但读不到额度 = available；读到用尽 = absent_quota（C-69）", async () => {
     const h = await makeHarness();
     const now = new Date().toISOString();
     const roundId = "rnd_" + ulid();
@@ -811,8 +843,13 @@ describe("讨论室读取（rounds.list / rounds.get / batches.get / plans.list 
 
     const statuses = (await h.dispatcher.handleQuery({ type: "agents.status" })) as any;
     const byAgent = Object.fromEntries(statuses.data.map((s: any) => [s.agent, s.availability]));
-    assert.equal(byAgent["deepseek"], "absent_quota");
+    assert.equal(byAgent["deepseek"], "available");
     await close(h);
+
+    const exhausted = await makeHarness({ quotaByProfile: { "deepseek-discuss": "exhausted" } });
+    const after = (await exhausted.dispatcher.handleQuery({ type: "agents.status" })) as any;
+    assert.equal(after.data.find((s: any) => s.agent === "deepseek").availability, "absent_quota");
+    await close(exhausted);
   });
 });
 
@@ -1880,7 +1917,7 @@ describe("C-34 材料来源在写事务里复核（D-31c）", () => {
 });
 
 
-/** 种一条「这个 agent 在某一轮里额度缺席」的历史（availability 的粘滞判定要用） */
+/** 种一条「这个 agent 在某一轮里额度缺席」的历史（验证它不影响现在的 availability） */
 function seedAbsentTurn(h: Harness, agent: string, at: string): void {
   const roundId = "rnd_" + ulid();
   const snapshotId = "snap_" + ulid();
@@ -2057,12 +2094,11 @@ describe("D-32：round.retry 带替补（C酱 #158 必须改 1）", () => {
     await close(h);
   });
 
-  it("节点没配额度来源时，缺席的理由里提示出来", async () => {
+  it("节点没配额度来源（404）= 读不到，不因为上次用尽挡人（C-69）", async () => {
     const h = await makeHarness({ quotaByProfile: { "deepseek-discuss": "missing" } });
     seedAbsentTurn(h, "deepseek", new Date().toISOString());
     const result = await draft(h, ["deepseek"]);
-    assert.equal(failure(result).error, "agent_unavailable", JSON.stringify(result));
-    assert.match(failure(result).message, /没配额度来源/);
+    assert.equal(result.ok, true, JSON.stringify(result));
     await close(h);
   });
 
