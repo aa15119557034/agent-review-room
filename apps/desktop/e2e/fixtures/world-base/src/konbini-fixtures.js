@@ -578,9 +578,9 @@ export function softenKonbiniGlazing({ material, fixtures, front, corner, bottom
       vec3 w1Glass = (uW1GlassToLot * vec4(vW, 1.0)).xyz;
       bool w1Pane = w1Glass.y >= uW1GlassHeight.x && w1Glass.y <= uW1GlassHeight.y &&
         (wbW1Pane(w1Glass.xz, uW1GlassFront) || wbW1Pane(w1Glass.xz, uW1GlassCorner));
-      if (w1Pane) streak *= 0.10;
+      if (w1Pane) streak *= ${fixtures.userData.warmInterior ? '0.10' : '0.16'};
       col += vec3(1.0) * streak * 0.55;`)
     .replace('float a = uOpacity + fres * 0.35 + streak * 0.35;',
-      'float a = (w1Pane ? 0.09 : uOpacity) + fres * 0.35 + streak * 0.35;');
+      `float a = (w1Pane ? ${fixtures.userData.warmInterior ? '0.09' : '0.13'} : uOpacity) + fres * 0.35 + streak * 0.35;`);
   material.needsUpdate = true;
 }

@@ -68,11 +68,12 @@ function paintTrim(g) {
 // Sweep folded profiles into one indexed mesh, retaining a crisp normal at
 // each change of plane. UV coordinates here are pixels from the atlas top.
 export function createKonbiniFront(ctx) {
+  const isEvening = typeof location !== 'undefined' && new URLSearchParams(location.search).get('time') !== 'afternoon';
   const positions = [], colors = [], uvs = [], indices = [];
   const color = new THREE.Color();
   function vertex([x, y, z], tint, [u, v] = [912, 448]) {
     color.set(tint);
-    if (v < 370) color.multiplyScalar(1.18); // warm soffit glow without blowing out
+    if (v < 370) color.multiplyScalar(isEvening ? 1.18 : 1.48); // reflected light on the soffit
     positions.push(x, y, z);
     colors.push(color.r, color.g, color.b);
     uvs.push(u / 1024, 1 - v / 512);
@@ -85,7 +86,11 @@ export function createKonbiniFront(ctx) {
     vertex(d, tint, milled ? [224, 400] : undefined);
     indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
-  const ink = '#2c384e', silver = '#98a6b8', ice = '#cad6e0', jade = '#198d87', brass = '#f5b84c';
+  const ink = isEvening ? '#2c384e' : '#38455b';
+  const silver = isEvening ? '#98a6b8' : '#d1dce0';
+  const ice = isEvening ? '#cad6e0' : '#f4fffa';
+  const jade = '#198d87';
+  const brass = isEvening ? '#f5b84c' : '#ffcc65';
   // The new eave rolls continuously from one return to the other around
   // two 22 cm bends. Retain the original 3.4 m structural slab inside.
   const path = [[-.8, -2.7, -1, 0]];
@@ -175,7 +180,7 @@ export function createKonbiniFront(ctx) {
       const band = (bottom, top, tint) => quad([s * a, bottom, z], [s * b, bottom, d], [s * b, top, d], [s * a, top, z], tint);
       band(.3, .51, ink);
       band(.51, .55, silver);
-      band(.55, 3.125, Math.max(z, d) < -2.555 && a < 5.84 ? ink : '#8f9bb0');
+      band(.55, 3.125, Math.max(z, d) < -2.555 && a < 5.84 ? ink : (isEvening ? '#8f9bb0' : '#e8e5d7'));
       band(3.125, 3.2, ink);
     }
   }
@@ -192,7 +197,7 @@ export function createKonbiniFront(ctx) {
   front.name = 'w1-canopy-and-frames';
   front.receiveShadow = true;
   ctx.noOutline(front);
-  front.add(createKonbiniPosters(ctx));
+  front.add(createKonbiniPosters(ctx, isEvening));
   front.add(createKonbiniOutdoorProps(ctx));
   return front;
 }
@@ -240,14 +245,14 @@ function paintPosterAtlas(g) {
   g.fillStyle = '#d9546e'; rr(404, 370, 192, 44, 8); g.fill();
   txt('¥240〜', 500, 393, 28, '#fff7ee');
 
-  // [2] Large circle: 24H OPEN badge (680, 0, 320, 320)
-  g.fillStyle = '#28456e'; g.beginPath(); g.arc(840, 160, 148, 0, Math.PI * 2); g.fill();
-  g.lineWidth = 10; g.strokeStyle = '#f5f0dc'; g.stroke();
-  g.lineWidth = 5; g.strokeStyle = '#6eb4d6';
-  g.beginPath(); g.arc(840, 160, 124, 0, Math.PI * 2); g.stroke();
-  txt('OPEN', 840, 86, 40, '#ffd55a');
-  txt('24', 840, 164, 104, '#ffffff');
-  txt('HOURS', 840, 236, 32, '#cce6f5');
+  // [2] Large circle: bright white/yellow 24H OPEN badge (680, 0, 320, 320)
+  g.fillStyle = '#fffdf2'; g.beginPath(); g.arc(840, 160, 150, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 14; g.strokeStyle = '#1f4e8c'; g.stroke();
+  g.lineWidth = 7; g.strokeStyle = '#ffbf2e';
+  g.beginPath(); g.arc(840, 160, 128, 0, Math.PI * 2); g.stroke();
+  txt('OPEN', 840, 84, 42, '#1f4e8c');
+  txt('24H', 840, 166, 98, '#d93829');
+  txt('年中無休', 840, 238, 30, '#1f4e8c');
 
   // [3] Medium: Blue-teal coffee card (0, 460, 260, 320)
   strokeBox(8, 468, 244, 304, '#2f5e6e', '#202b3d', 7, 10);
@@ -306,10 +311,12 @@ function paintPosterAtlas(g) {
   txt('好評発売中', 877, 946, 30, '#223044');
 }
 
-function createKonbiniPosters(ctx) {
+function createKonbiniPosters(ctx, isEvening) {
   const pos = [], uvs = [], idx = [];
   const z = -2.632; // flush outside front glazing, clear of mullions & dynamic door leaves
-  const addCard = (cx, cy, w, h, [u0, v0, u1, v1]) => {
+  // Compute width strictly from height * UV aspect ratio to prevent any texture stretching.
+  const addCard = (cx, cy, h, [u0, v0, u1, v1]) => {
+    const w = h * ((u1 - u0) / (v1 - v0));
     const base = pos.length / 3;
     const hw = w * 0.5, hh = h * 0.5;
     pos.push(
@@ -340,38 +347,33 @@ function createKonbiniPosters(ctx) {
     coldS: [740, 800, 1014, 1020],
   };
 
-  // Cluster A (left of entrance, x in [-1.92, -0.58]): Large + Medium + Small tight group
-  addCard(-1.48, 2.26, 0.64, 0.88, UV.promoL);
-  addCard(-0.88, 2.44, 0.42, 0.52, UV.coffeeM);
-  addCard(-0.88, 1.98, 0.54, 0.20, UV.pointsM);
-  addCard(-1.74, 2.74, 0.22, 0.22, UV.saleS);
-  addCard(-1.14, 1.68, 0.24, 0.19, UV.newS);
-  addCard(-0.66, 1.68, 0.24, 0.19, UV.wifiS);
+  // Existing upstream posters (FY=0.30) to keep >= 0.09 m clear of:
+  //   pDrink [-5.175..-4.625, 1.46..2.24], pBento [-3.225..-2.675, 1.46..2.24],
+  //   pFair  [ 2.74 .. 3.36 , 1.46..2.34], pIce   [ 4.575.. 5.125, 1.46..2.24]
 
-  // Cluster B (second left pane, x in [-3.76, -2.06]): upper-left cluster leaving lower sightline open
-  addCard(-3.36, 2.38, 0.58, 0.80, UV.sweetsL);
-  addCard(-2.48, 2.66, 0.62, 0.23, UV.pointsM);
-  addCard(-2.34, 2.22, 0.38, 0.46, UV.bentoM);
-  addCard(-3.04, 2.82, 0.22, 0.18, UV.newS);
-  addCard(-3.56, 1.82, 0.22, 0.22, UV.saleS);
+  // Cluster A (left of entrance, x in [-1.92, -0.36], no upstream poster here)
+  addCard(-1.42, 2.18, 0.96, UV.promoL);
+  addCard(-0.68, 2.34, 0.64, UV.coffeeM);
+  addCard(-0.68, 1.78, 0.22, UV.pointsM);
+  addCard(-1.78, 2.76, 0.24, UV.saleS);
 
-  // Cluster C (above vending machines, x in [-5.60, -3.96]): signature 24H circle + drink strip + badges
-  addCard(-5.18, 2.48, 0.62, 0.62, UV.open24L);
-  addCard(-4.40, 2.56, 0.66, 0.34, UV.coldS);
-  addCard(-4.46, 2.22, 0.26, 0.20, UV.wifiS);
-  addCard(-4.14, 2.22, 0.22, 0.22, UV.saleS);
+  // Cluster B (second left pane, clear of pBento right edge -2.675 & top 2.24)
+  addCard(-2.26, 2.18, 0.84, UV.sweetsL);
+  addCard(-3.05, 2.66, 0.26, UV.pointsM);
 
-  // Cluster D (right panes, harmonizing with existing pFair @ 3.05 & pIce @ 4.85)
-  addCard(4.24, 2.58, 0.60, 0.22, UV.pointsM);
-  addCard(4.24, 2.12, 0.42, 0.52, UV.coffeeM);
-  addCard(3.58, 2.46, 0.24, 0.19, UV.newS);
-  addCard(5.38, 2.34, 0.24, 0.24, UV.saleS);
-  addCard(5.38, 1.98, 0.26, 0.20, UV.wifiS);
+  // Cluster C (leftmost pane, clear of pDrink right edge -4.625 & top 2.24)
+  addCard(-4.20, 2.46, 0.66, UV.open24L);
+  addCard(-4.90, 2.62, 0.34, UV.coldS);
+
+  // Cluster D (right panes, clear of mullion @ 3.85, pFair [2.74..3.36, 1.46..2.34] & pIce [4.575..5.125, 1.46..2.24])
+  addCard(4.22, 2.22, 0.66, UV.bentoM);
+  addCard(3.12, 2.68, 0.26, UV.pointsM);
+  addCard(4.85, 2.64, 0.34, UV.coldS);
 
   // Cluster E (fixed transom above automatic sliding doors, y in [2.62, 2.98])
-  addCard(1.00, 2.79, 1.18, 0.28, UV.welcomeM);
-  addCard(0.24, 2.79, 0.22, 0.22, UV.saleS);
-  addCard(1.76, 2.79, 0.22, 0.18, UV.newS);
+  addCard(1.00, 2.80, 0.30, UV.welcomeM);
+  addCard(0.32, 2.80, 0.24, UV.saleS);
+  addCard(1.68, 2.80, 0.24, UV.newS);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -379,10 +381,13 @@ function createKonbiniPosters(ctx) {
   geo.setIndex(idx);
   geo.computeVertexNormals();
   const map = ctx.tex.draw(1024, 1024, paintPosterAtlas, { key: 'w1-posters-5b', anisotropy: 8 });
-  // Keep poster ink crisp and un-blown under evening light
+  // Mild self-illumination keeps large yellow/white posters legible from mid-range at evening without blooming
   const mat = new THREE.MeshToonMaterial({
     map, gradientMap: ctx.mat.gradientMap, transparent: true, alphaTest: 0.35,
-    color: new THREE.Color('#eae4d8'),
+    color: new THREE.Color('#fffdf8'),
+    emissive: new THREE.Color('#ffffff'),
+    emissiveMap: map,
+    emissiveIntensity: isEvening ? 0.28 : 0.08,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'w1-window-posters-5b';
@@ -392,8 +397,9 @@ function createKonbiniPosters(ctx) {
   return mesh;
 }
 
-// 5b: Stocked outdoor promotional rack + stacked crates flanking the entrance (Ref #2),
-// tucked flush against the front glass well clear of the sliding door walkway (x in [-0.1, 2.1]).
+// 5b: Stocked outdoor promotional rack + stacked crates along the right front wall (Ref #2),
+// grounded on actual pavement height (matching art-r1 gh(S, x, z) + 0.02), clear of the existing
+// art-r1 display rack (x in [2.70, 3.70]) and leaving the left accessible ramp completely unobstructed.
 function createKonbiniOutdoorProps(ctx) {
   const positions = [], normals = [], colors = [], indices = [];
   const cube = new THREE.BoxGeometry();
@@ -401,6 +407,25 @@ function createKonbiniOutdoorProps(ctx) {
   const cNrm = cube.attributes.normal.array;
   const cIdx = cube.index.array;
   const col = new THREE.Color();
+
+  const lot = ctx.L?.lotById?.('W1');
+  const f = lot ? ctx.L.lotFrame(lot) : null;
+  const cosR = f ? Math.cos(f.rotY) : 1;
+  const sinR = f ? Math.sin(f.rotY) : 0;
+  const toW = (lx, lz) => (f ? { x: f.x + lx * cosR + lz * sinR, z: f.z - lx * sinR + lz * cosR } : { x: lx, z: lz });
+  const groundY = (lx, lz) => {
+    if (!f || !ctx.L?.heightAt) return 0.30;
+    const p = toW(lx, lz);
+    const gh = ctx.physics?.groundHeight
+      ? ctx.physics.groundHeight(p.x, p.z, ctx.L.heightAt(p.x, p.z) + 0.5)
+      : ctx.L.heightAt(p.x, p.z);
+    return gh - f.y + 0.02;
+  };
+  const addBoxCol = (lx, lz, w, d, y0, y1) => {
+    if (!f || !ctx.physics?.addBox) return;
+    const p = toW(lx, lz);
+    ctx.physics.addBox(p.x, p.z, w, d, f.rotY, f.y + y0, f.y + y1);
+  };
 
   function box(hex, cx, cy, cz, w, h, d) {
     col.set(hex);
@@ -413,76 +438,60 @@ function createKonbiniOutdoorProps(ctx) {
     for (let k = 0; k < cIdx.length; k++) indices.push(base + cIdx[k]);
   }
 
-  const FY = 0.30; // konbini apron floor level
   const frame = '#364459', steel = '#58697f', priceYel = '#f0be46', priceRed = '#d64938';
   const crateBlue = '#3e6c96', crateGreen = '#457c59', crateOrange = '#d1783c', labelW = '#efe8d5';
   const goods = ['#e05a47', '#f0b843', '#4986ad', '#5ca163', '#e88b4c', '#d46a88', '#efe4c6', '#6b5e99'];
 
-  // 1) Right-side 3-tier wide promotional display rack (x in [3.42, 4.52], z in [-2.56, -2.06])
-  //    placed cleanly between the existing drink stand (x ~ 3.05) and parked bicycles (x ~ 4.6+)
-  const rx = 3.97, rz = -2.32, rw = 1.10, rd = 0.48;
-  // Back panel + side uprights
-  box(frame, rx, FY + 0.62, rz - rd * 0.48, rw, 1.24, 0.04);
+  // 1) Right-side 3-tier promotional display rack (x in [3.82, 4.78], z in [-2.60, -2.24])
+  //    placed outside the existing art-r1 rack (x in [2.70, 3.70]) with 0.12 m clearance.
+  const rx = 4.30, rz = -2.42, rw = 0.96, rd = 0.36;
+  const ry = groundY(rx, rz);
+  addBoxCol(rx, rz, rw + 0.04, rd + 0.04, ry, ry + 1.42);
+  // Back panel + side uprights grounded at ry
+  box(frame, rx, ry + 0.62, rz - rd * 0.46, rw, 1.24, 0.04);
   for (const sx of [-1, 1]) {
-    box(frame, rx + sx * (rw * 0.48), FY + 0.60, rz, 0.05, 1.20, rd);
+    box(frame, rx + sx * (rw * 0.48), ry + 0.60, rz, 0.045, 1.20, rd);
   }
   // Top promo header board
-  box(priceRed, rx, FY + 1.32, rz - rd * 0.44, rw + 0.04, 0.20, 0.05);
-  box(priceYel, rx, FY + 1.32, rz - rd * 0.41, rw - 0.14, 0.10, 0.02);
+  box(priceRed, rx, ry + 1.32, rz - rd * 0.42, rw + 0.04, 0.20, 0.05);
+  box(priceYel, rx, ry + 1.32, rz - rd * 0.39, rw - 0.14, 0.10, 0.02);
   // 3 stocked shelves with bright price strips + dense flat-shaded boxes & bottles
   const tiers = [
-    { y: FY + 0.24, depth: 0.48, zOff: 0.02 },
-    { y: FY + 0.60, depth: 0.42, zOff: -0.02 },
-    { y: FY + 0.94, depth: 0.36, zOff: -0.05 },
+    { y: ry + 0.24, depth: 0.36, zOff: 0.01 },
+    { y: ry + 0.60, depth: 0.33, zOff: -0.01 },
+    { y: ry + 0.94, depth: 0.30, zOff: -0.02 },
   ];
   tiers.forEach((tier, ti) => {
     box(steel, rx, tier.y, rz + tier.zOff, rw - 0.04, 0.04, tier.depth);
     box(ti === 1 ? priceRed : priceYel, rx, tier.y, rz + tier.zOff + tier.depth * 0.5 + 0.01, rw - 0.04, 0.055, 0.02);
-    // Pack 6 items tightly across each shelf
-    for (let k = 0; k < 6; k++) {
-      const ix = rx - 0.42 + k * 0.168;
+    for (let k = 0; k < 5; k++) {
+      const ix = rx - 0.34 + k * 0.17;
       const ih = 0.18 + ((ti * 5 + k * 3) % 4) * 0.032;
-      const iw = 0.13, id = 0.15;
+      const iw = 0.13, id = 0.13;
       const c = goods[(ti * 7 + k * 3) % goods.length];
       box(c, ix, tier.y + 0.02 + ih * 0.5, rz + tier.zOff + 0.06, iw, ih, id);
-      // Cap/label accent on front row
       box(labelW, ix, tier.y + 0.02 + ih * 0.62, rz + tier.zOff + 0.06 + id * 0.51, iw * 0.72, ih * 0.28, 0.012);
-      // Second row behind for depth
       const c2 = goods[(ti * 3 + k * 5 + 2) % goods.length];
-      box(c2, ix + 0.01, tier.y + 0.02 + (ih + 0.03) * 0.5, rz + tier.zOff - 0.10, iw, ih + 0.03, id * 0.9);
+      box(c2, ix + 0.01, tier.y + 0.02 + (ih + 0.03) * 0.5, rz + tier.zOff - 0.08, iw, ih + 0.03, id * 0.85);
     }
   });
 
   // 2) Stacked delivery crates tucked against the right wall beside the promo rack
-  //    (x in [4.56, 5.10], z in [-2.56, -2.14], behind the bicycles and clear of existing drink stand)
+  //    (x in [4.94, 5.42], z in [-2.60, -2.24], 0.16 m clear of the promo rack)
   const addCrate = (cx, cy, cz, cHex) => {
-    box(cHex, cx, cy + 0.16, cz, 0.48, 0.32, 0.38);
-    box(frame, cx, cy + 0.31, cz, 0.50, 0.03, 0.40);
-    box(labelW, cx, cy + 0.17, cz + 0.195, 0.22, 0.12, 0.015);
+    box(cHex, cx, cy + 0.16, cz, 0.48, 0.32, 0.36);
+    box(frame, cx, cy + 0.31, cz, 0.50, 0.03, 0.38);
+    box(labelW, cx, cy + 0.17, cz + 0.185, 0.22, 0.12, 0.015);
   };
-  addCrate(4.82, FY, -2.36, crateBlue);
-  addCrate(4.82, FY + 0.32, -2.36, crateGreen);
-  addCrate(4.86, FY + 0.64, -2.38, crateOrange);
-  // Bottled drinks peeking from top crate
+  const cx = 5.18, cz = -2.42;
+  const cy = groundY(cx, cz);
+  addBoxCol(cx, cz, 0.52, 0.40, cy, cy + 1.16);
+  addCrate(cx, cy, cz, crateBlue);
+  addCrate(cx, cy + 0.32, cz, crateGreen);
+  addCrate(cx + 0.02, cy + 0.64, cz - 0.01, crateOrange);
   for (let b = 0; b < 4; b++) {
-    box(goods[(b + 1) % goods.length], 4.70 + b * 0.10, FY + 1.02, -2.38, 0.065, 0.18, 0.065);
-    box(labelW, 4.70 + b * 0.10, FY + 1.12, -2.38, 0.035, 0.04, 0.035);
-  }
-
-  // 3) Left-side stacked promo crate stand between vending machines and ice cream freezer
-  //    (x in [-2.96, -2.18], z in [-2.54, -2.04])
-  addCrate(-2.68, FY, -2.30, crateBlue);
-  addCrate(-2.68, FY + 0.32, -2.30, crateOrange);
-  addCrate(-2.22, FY, -2.28, crateGreen);
-  // Display tray + packed snack/drink boxes on top of left crates
-  box(steel, -2.68, FY + 0.66, -2.30, 0.52, 0.04, 0.42);
-  box(priceYel, -2.68, FY + 0.66, -2.08, 0.52, 0.06, 0.02);
-  for (let b = 0; b < 4; b++) {
-    box(goods[(b * 2 + 3) % goods.length], -2.86 + b * 0.12, FY + 0.78, -2.26, 0.09, 0.20, 0.12);
-    box(labelW, -2.86 + b * 0.12, FY + 0.80, -2.195, 0.065, 0.06, 0.012);
-  }
-  for (let b = 0; b < 3; b++) {
-    box(goods[(b + 4) % goods.length], -2.34 + b * 0.12, FY + 0.44, -2.26, 0.095, 0.22, 0.14);
+    box(goods[(b + 1) % goods.length], cx - 0.12 + b * 0.09, cy + 1.02, cz - 0.01, 0.065, 0.18, 0.065);
+    box(labelW, cx - 0.12 + b * 0.09, cy + 1.12, cz - 0.01, 0.035, 0.04, 0.035);
   }
 
   cube.dispose();
