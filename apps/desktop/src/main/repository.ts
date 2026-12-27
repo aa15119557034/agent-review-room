@@ -928,21 +928,6 @@ export class Repository {
     ).n;
   }
 
-  /**
-   * 这个 Agent 在所有议题里最新一次发言的结局与结束时间。
-   * 额度是按账号算的：不按议题过滤；汇总时额度用尽也算缺席，所以也不过滤 is_summary。
-   * 结束时间优先用 finished_at，老数据没有就用 created_at。
-   */
-  latestTurnOutcomeGlobal(agentId: string): { outcome: string; finishedAt: string | null } | null {
-    const row = this.#db
-      .prepare(
-        "SELECT t.outcome AS outcome, COALESCE(t.finished_at, t.created_at) AS finished_at FROM turns t " +
-          "WHERE t.agent = ? ORDER BY t.created_at DESC, t.rowid DESC LIMIT 1",
-      )
-      .get(agentId) as { outcome: string; finished_at: string | null } | undefined;
-    return row === undefined ? null : { outcome: row.outcome, finishedAt: row.finished_at };
-  }
-
   /** 这个人在这一轮当过替补吗（当过就不能当汇总者） */
   hasTurnAsSubstitute(roundId: string, agentId: string): boolean {
     const row = this.#db

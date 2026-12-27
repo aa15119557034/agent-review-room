@@ -5,8 +5,7 @@ import { RemoteProfileQuota, quotaState, type QuotaState } from "@room/schemas";
  *
  * - 读不到（超时 / 网络错 / 非 200 / 形状不对）一律 null：**未知不等于用完**，调用方按未知处理
  * - 结果短时间缓存（默认 30 秒），免得确认页 / 控制台刷新一次就打一次节点
- * - 记「上次读到 ok 的时间」：C-36 的粘滞缺席规则要用它（最近一次 Run 以 quota_exhausted 结束之后，
- *   只有读到 ok 才算恢复；读到 unknown 不清，免得节点短暂读失败就「恢复」）
+ * - Run 撞上用尽后要丢掉缓存（forget）：那份是 Run 之前读的
  */
 export interface QuotaTarget {
   baseUrl: string;
@@ -20,8 +19,6 @@ export interface ProfileQuotaRead {
   key: string;
   quota: RemoteProfileQuota | null;
   state: QuotaState;
-  /** 节点明说没有额度来源（404）：不是网络问题，是那个 profile 没配 quota（D-32 的提示用） */
-  notConfigured: boolean;
 }
 
 export interface QuotaServiceOptions {
@@ -38,8 +35,6 @@ export const quotaKeyOf = (target: Pick<QuotaTarget, "baseUrl" | "profileId">): 
 
 export class QuotaService {
   readonly #cache = new Map<string, { at: number; read: ProfileQuotaRead }>();
-  /** 每个 profile 上次读到 ok 的时间（毫秒） */
-  readonly #lastOkAt = new Map<string, number>();
   readonly #fetch: typeof fetch;
   readonly #now: () => number;
   readonly #ttlMs: number;
@@ -52,9 +47,9 @@ export class QuotaService {
     this.#timeoutMs = options.timeoutMs ?? 2_000;
   }
 
-  /** 上次读到 ok 的时间（从没读到过 → 0） */
-  lastOkAt(key: string): number {
-    return this.#lastOkAt.get(key) ?? 0;
+  /** 丢掉这个 profile 的缓存，下一次 read 重新问节点 */
+  forget(key: string): void {
+    this.#cache.delete(key);
   }
 
   async read(target: QuotaTarget, options: { force?: boolean } = {}): Promise<ProfileQuotaRead> {
@@ -63,19 +58,13 @@ export class QuotaService {
     if (options.force !== true && cached !== undefined && this.#now() - cached.at < this.#ttlMs) {
       return cached.read;
     }
-    const fetched = await this.#fetchQuota(target);
-    const read: ProfileQuotaRead = {
-      key,
-      quota: fetched.quota,
-      state: fetched.quota === null ? "unknown" : quotaState(fetched.quota),
-      notConfigured: fetched.notConfigured,
-    };
-    if (read.state === "ok") this.#lastOkAt.set(key, this.#now());
+    const quota = await this.#fetchQuota(target);
+    const read: ProfileQuotaRead = { key, quota, state: quota === null ? "unknown" : quotaState(quota) };
     this.#cache.set(key, { at: this.#now(), read });
     return read;
   }
 
-  async #fetchQuota(target: QuotaTarget): Promise<{ quota: RemoteProfileQuota | null; notConfigured: boolean }> {
+  async #fetchQuota(target: QuotaTarget): Promise<RemoteProfileQuota | null> {
     const url = target.baseUrl.replace(/\/+$/, "") + "/v1/profiles/" + encodeURIComponent(target.profileId) + "/quota";
     try {
       const res = await this.#fetch(url, {
@@ -84,24 +73,23 @@ export class QuotaService {
       });
       if (!res.ok) {
         console.warn("[quota] read failed: HTTP " + String(res.status) + " (" + target.profileId + ")");
-        return { quota: null, notConfigured: res.status === 404 };
+        return null;
       }
       const parsed = RemoteProfileQuota.safeParse(await res.json());
       if (!parsed.success) {
         console.warn("[quota] read failed: 返回的形状对不上 (" + target.profileId + ")");
-        return { quota: null, notConfigured: false };
+        return null;
       }
-      return { quota: parsed.data, notConfigured: false };
+      return parsed.data;
     } catch (error) {
       // 超时 / 断网都是「未知」，不是「用完」；Key 和 Token 不进日志
       console.warn("[quota] read failed: " + (error instanceof Error ? error.message : String(error)));
-      return { quota: null, notConfigured: false };
+      return null;
     }
   }
 
-  /** 测试用：清掉缓存和 ok 时间 */
+  /** 测试用：清掉缓存 */
   reset(): void {
     this.#cache.clear();
-    this.#lastOkAt.clear();
   }
 }
