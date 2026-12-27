@@ -6,7 +6,7 @@ import * as THREE from 'three';
 // corridor slab. All wall patches are one InstancedMesh, all floor patches another (two draw calls for the island).
 // Additive, depth-tested, no depth/shadow, and the framebuffer alpha is left alone: toon.js keeps the outline coverage
 // mask in alpha, so a patch must neither add a line nor change the mask of the wall under it.
-// Strengths live in evening.json ("doorGlow"); the group only exists in the evening preset.
+// Strengths live in evening.json ("doorGlow"); night uses the base values.
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -75,9 +75,11 @@ function makeMaterial(name, p, strength, center, rad, fade, floor = false) {
   return m;
 }
 
-export async function loadDoorGlow() {
+export async function loadDoorGlow(night = false) {
   const json = await (await fetch(new URL('./evening.json', import.meta.url))).json();
-  return json.doorGlow ?? null;
+  if (!json.doorGlow) return null;
+  const { evening, ...base } = json.doorGlow;
+  return night ? base : { ...base, ...evening };
 }
 
 /** Lamp registrations (apartment corridor lamps, and ctx.services.doorLamps from the upstream generators) -> `parent` space.

@@ -47,7 +47,7 @@ export function shopFrontsFromRooms(layout, rooms, p, night = false) {
       const mid = (from + to) / 2, face = out + 0.05, front = axis === 'x';
       return { center: front ? position(mid, face) : position(face, mid), normal: front ? [s, 0, c] : [c, 0, -s],
         width: to - from, kind, name: front ? label : label + '-north', depth: night ? nightDepth ?? depth : depth,
-        gain: night ? nightGain ?? gain : gain, color: night ? lampColor ?? [0.78, 0.90, 1] : [1, .70, .40] };
+        gain: night ? nightGain ?? gain : gain, color: night ? lampColor ?? [0.78, 0.90, 1] : [1.45, .79, .32] };
     });
     return [{ center: position((box[0] + box[3]) / 2, box[5] + (p.wallOut ?? 0.25)), normal: [s, 0, c],
       width: box[3] - box[0], kind, name: label }];

@@ -225,7 +225,9 @@ async function init() {
   sun.shadow.camera.layers.enableAll();
   Object.assign(sun.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 1, far: 400 });
   sun.shadow.bias = -0.0002;
-  sun.shadow.normalBias = 0.035;
+  // At grazing incidence the W-beam folds shadow each other within the
+  // PCF footprint. Offset evening receivers by one shadow texel.
+  sun.shadow.normalBias = timeOfDay === 'evening' ? (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x : 0.035;
   skyFill = night ? new THREE.HemisphereLight(0x789bdf, 0x3b405c, 0.62)
     : evening ? new THREE.HemisphereLight(0xa6b4e8, 0x80758e, 1.42) : new THREE.HemisphereLight(0xcfe0ff, 0xa89c94, 1.05);
   scene.add(sun, sun.target, skyFill);
@@ -453,7 +455,7 @@ async function init() {
   }
   // Art round 9: warm fake light pools under the apartment corridor lamps.
   if (evening && new URLSearchParams(location.search).get('doorglow') !== 'off') {
-    const params = await loadDoorGlow();
+    const params = await loadDoorGlow(night);
     // Apartment corridor lamps (city-apartments.js) plus the upstream generators' registrations (house porch lamps, shop back doors, station lanterns).
     const lamps = resolveDoorLamps(worldBase.city.root, [...worldBase.city.placements.filter(p => p.type === 'apartment').flatMap(p => p.model.lamps ?? []),
       ...(station.ctx.services.doorLamps ?? [])]);

@@ -310,6 +310,21 @@ export function applyWetRoad({ root, ctx, reflections, zones = null, streetSunli
         diffuseColor.rgb *= 1.0 + 0.24*relief*(1.0 - wetMask.g);
       #endif
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.54, 0.57, 0.61), wetMask.r);`);
+    // Across the sun azimuth, equal-height road samples share shadow
+    // depth. Filter only direct sunlight, keeping narrow contact detail
+    // from the original toon pass and the wet reflection above it.
+    if (streetSunlight) shader.fragmentShader = insert(shader.fragmentShader, '#include <lights_fragment_end>', `#include <lights_fragment_end>
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && defined(SHADOWMAP_TYPE_PCF)
+        vec3 sc = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+        sc.z += directionalLightShadows[0].shadowBias;
+        float sunlit = 0.;
+        for (int tap = -4; tap <= 4; ++tap) {
+          float dx = 1.55 * float(tap) / directionalLightShadows[0].shadowMapSize.x;
+          sunlit += texture(directionalShadowMap[0], sc + vec3(dx, 0., 0.)) * (5. - abs(float(tap)));
+        }
+        vec3 softSun = directionalLights[0].color * diffuseColor.rgb * (sunlit / 25.) * RECIPROCAL_PI;
+        reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, softSun * .52, .95);
+      #endif`);
     shader.fragmentShader = insert(shader.fragmentShader, '#include <opaque_fragment>', `
       if (wetMask.r > 0.002) {
         vec3 N = inverseTransformDirection(normal, viewMatrix);

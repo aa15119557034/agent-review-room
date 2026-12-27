@@ -631,9 +631,9 @@ function addShopSidewalk(bucket, F, cube, t, left, right, heightAt, baseY, y0, f
         const depth = cz + cube.pos[i * 3 + 2] * cd - frontZ;
         let light = 0;
         for (const bay of litBays) {
-          light = Math.max(light, Math.exp(-.46 * (dx - bay) ** 2 - .29 * depth * depth));
+          light = Math.max(light, Math.exp(-.64 * (dx - bay) ** 2 - .24 * depth * depth));
         }
-        return new THREE.Color(col.r * (1 + 3.6 * light), col.g * (1 + 1.35 * light), col.b * (1 + .28 * light));
+        return new THREE.Color(col.r * (1 + 5.6 * light), col.g * (1 + 2.1 * light), col.b * (1 + .28 * light));
       }, null, (a, b, d) => [cx + a * width, top - .012 + b * .032, cz + d * cd]);
       x = xNext;
       tileIdx++;
