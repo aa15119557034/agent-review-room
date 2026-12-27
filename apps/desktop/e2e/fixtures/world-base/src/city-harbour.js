@@ -75,6 +75,15 @@ export function addHarbourQuayProps(town, terrain) {
   if (!port) return;
   const gb = new GB(), wood = { uuid: 'quay-props-5c', vertexColors: true };
   const gh = (x, z) => terrain.heightAt(x, z);
+  // Town.heightAt reads axis-aligned solid grids. Use one constant-height
+  // slab per footprint, leaving the span under the bunting open.
+  function solid(x, y, z, width, depth, height) {
+    const cell = .02, nx = Math.round(width / cell), nz = Math.round(depth / cell);
+    town.solids.push({
+      x0: x - width / 2, x1: x + width / 2, z0: z - depth / 2, z1: z + depth / 2,
+      y0: y, cell, nx, nz, step: .01, grid: new Uint16Array(nx * nz).fill(Math.round(height * 100)),
+    });
+  }
   const uv = { world: 1 / 256 };
 
   const darkMetal = '#344152', steel = '#6b7a8c', timber = '#7b553b', timberLight = '#a87b56';
@@ -85,6 +94,7 @@ export function addHarbourQuayProps(town, terrain) {
   // 1) Waterfront warning sign near the sea railing (x = -34.2, z = 1124.8), clear of the crab pots
   {
     const x = -34.2, z = 1124.8, y = gh(x, z);
+    solid(x, y, z, .28, .92, 1.6);
     const F = Frame.at(gb, x, y, z, -Math.PI / 2);
     // Concrete plinth + dual steel posts seated directly on pavement
     F.box(wood, '#8e9399', 0.92, 0.08, 0.28, 0, 0.04, 0, { uv });
@@ -105,6 +115,7 @@ export function addHarbourQuayProps(town, terrain) {
   // 2) Dual-compartment harbour recycle / trash bin by the railing (x = -32.6, z = 1124.8), clear of the crab pots
   {
     const x = -32.6, z = 1124.8, y = gh(x, z);
+    solid(x, y, z, .96, .46, .89);
     const F = Frame.at(gb, x, y, z, Math.PI);
     // Base frame seated on paving
     F.box(wood, darkMetal, 0.96, 0.08, 0.46, 0, 0.04, 0, { uv });
@@ -120,6 +131,7 @@ export function addHarbourQuayProps(town, terrain) {
   // 3) Wooden waterfront picnic / work long table + two benches on left quay edge (x = -33.2, z = 1119.3)
   {
     const x = -33.2, z = 1119.3, y = gh(x, z);
+    solid(x, y, z, 2.38, 1.96, 1.12);
     const F = Frame.at(gb, x, y, z, 0.06);
     // Table legs (grounded at y = 0) + crossbar + slatted tabletop
     for (const sx of [-0.95, 0.95]) {
@@ -148,6 +160,7 @@ export function addHarbourQuayProps(town, terrain) {
   // 4) Vertical harbour pennant banner pole beside the table (x = -36.5, z = 1118.9)
   {
     const x = -36.5, z = 1118.9, y = gh(x, z);
+    solid(x, y, z, .54, .54, 3.26);
     const F = Frame.at(gb, x, y, z, -0.22);
     // Heavy stone base + tall pole + top arm + two-tone banner
     F.box(wood, '#7e8690', 0.44, 0.20, 0.44, 0, 0.10, 0, { uv });
@@ -164,6 +177,7 @@ export function addHarbourQuayProps(town, terrain) {
     const x0 = -31.2, z0 = 1124.6, y0 = gh(x0, z0);
     const x1 = -26.2, z1 = 1124.8, y1 = gh(x1, z1);
     for (const [px, pz, py] of [[x0, z0, y0], [x1, z1, y1]]) {
+      solid(px, py, pz, .34, .34, 3.1);
       const F = Frame.at(gb, px, py, pz, 0);
       F.box(wood, '#7e8690', 0.34, 0.16, 0.34, 0, 0.08, 0, { uv });
       F.cyl(wood, timber, 0.045, 2.95, 0, 1.54, 0, { seg: 6 });

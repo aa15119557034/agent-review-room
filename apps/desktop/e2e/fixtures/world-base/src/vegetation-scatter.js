@@ -641,7 +641,11 @@ export async function createVegetation({ scene, worldBase, island, station, flow
       if (ctx.obstacle(x, z, 0.9, ['bld', 'prop', 'town', 'solid'], null, ctx.groundY(q.x, q.z))) { bump('street-blocked'); continue; }
       const rd = ctx.roadDist(x, z, 14, r.i ?? ctx.roads.indexOf(r)); if (rd && rd.over < 0.8) { bump('street-road'); continue; }
       if (nearProp(x, z, 0.8) || trees.some(t => t.street && Math.hypot(t.x - x, t.z - z) < 4)) { bump('street-prop'); continue; }
-      const yk = kindOf('young'); trees.push({ kind: yk, x, y: h - 0.05, z, yaw: rng() * Math.PI * 2, sx: sc, sy: sc, sz: sc, r: model[yk].radius * sc, street: true, ...tint(1, 0.2) }); streetTrees++;
+      const yk = kindOf('young');
+      // The grove shader uses vertex luminance to gate the warm sun on exposed tips.
+      const yaw = rng() * Math.PI * 2, shade = tint(.38, .2);
+      trees.push({ kind: yk, x, y: h - 0.05, z, yaw, sx: sc, sy: sc, sz: sc, r: model[yk].radius * sc, street: true, ...shade });
+      streetTrees++;
     }
   }
   // cap: uniform thinning keeps the pattern (street trees are never dropped)

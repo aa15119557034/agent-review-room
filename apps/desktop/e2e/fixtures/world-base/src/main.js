@@ -424,7 +424,7 @@ async function init() {
     const view = worldBase.views[Number(event.key) - 1];
     if (view) setView(view.name);
   });
-  worldBase.sakuraCanopy5c = upgradeSakuraCanopy(scene, station);
+  worldBase.sakuraCanopy5c = upgradeSakuraCanopy(station);
   if (evening) {
     worldBase.eveningGlow = applyEveningGlow(scene, look);
     if (night) worldBase.stationNightArt = applyStationNightArt(scene);
