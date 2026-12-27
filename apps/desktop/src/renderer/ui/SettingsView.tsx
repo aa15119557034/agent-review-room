@@ -139,7 +139,8 @@ export function SettingsView({ notice }: { notice?: ReactNode }) {
           ))}
         </ul>
       </nav>
-      <main className="console-page settings-page" data-section={section}>
+      {/* key：换分区从顶上看起，不沿用上一页滚到的位置 */}
+      <main key={section} className="console-page settings-page" data-section={section}>
         {section === "data" ? (
           <WorkspaceView />
         ) : (

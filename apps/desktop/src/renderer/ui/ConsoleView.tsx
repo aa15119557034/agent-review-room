@@ -75,7 +75,8 @@ export function ConsoleView({ notice }: { notice: ReactNode }) {
           })}
         </ul>
       </nav>
-      <main className="console-page">
+      {/* key：换一位秘书从顶上看起 */}
+      <main key={agentId ?? ""} className="console-page">
         {notice}
         {agent ? (
           <AgentPage key={agent.id} agent={agent} st={status[agent.id]} />
