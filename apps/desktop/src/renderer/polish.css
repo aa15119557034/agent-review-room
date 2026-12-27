@@ -430,6 +430,14 @@
 .side-card {
   min-width: 0;
   overflow: hidden;
+  /* 窗口矮时卡片不许被压扁（压扁的部分裁掉了、滚不到），让整个右栏滚（C-71） */
+  flex-shrink: 0;
+}
+
+/* 右栏很窄：「自己写第一版」的输入框跟着卡片宽度走，不撑出去被裁掉 */
+.side-card,
+.side-card .plan-edit {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* 窗口矮时：输入框和两个按钮排在同一行，时间线最少留 120px，不用在输入区里再滚（真机验收 3i） */

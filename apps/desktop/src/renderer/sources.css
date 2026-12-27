@@ -33,5 +33,7 @@
 .research-form > button { justify-self: start; }
 .research-approval, .research-result { border-top: 1px solid var(--line, #d8d8dc); margin-top: 18px; padding-top: 14px; overflow-wrap: anywhere; }
 .research-result > header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.disc-main > .project-research { margin: 12px 24px; max-height: 55vh; flex-shrink: 0; overflow: auto; }
+/* 展开后窗口不够高时让这块自己缩、自己滚，别把时间线和输入区挤出面板外面（那里滚不到，C-71） */
+.disc-main > .project-research { margin: 12px 24px; max-height: 55vh; flex: 0 1 auto; min-height: 3rem; overflow: auto; }
+.disc-main > .project-research[open] ~ .disc-timeline { min-height: 6rem; }
 @media (max-width: 720px) { .source-preview-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; } .source-preview-demo { padding: 18px; } }

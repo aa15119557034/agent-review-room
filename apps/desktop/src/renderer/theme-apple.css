@@ -216,7 +216,9 @@ body {
   overflow: hidden;
 }
 
-/* 单次评审 / 设置的桌面区内容会超出窗口，必须能滚（#210） */
+/* 单次评审 / 设置的桌面区内容会超出窗口，必须能滚（#210）。
+ * 设置页和「秘书」页右边那一页（.console-page）同理：上面那条 overflow: hidden 会盖掉 styles.css 里的滚动（C-71） */
+.console-page,
 .desk {
   overflow-y: auto;
 }
