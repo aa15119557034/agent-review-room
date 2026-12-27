@@ -99,3 +99,7 @@ from separate footfalls. No external recordings or reference music were used.
 The two-channel calcite and moss mask `src/karst.png` is procedurally authored
 by `scripts/bake-karst.py`. Its deterministic CPU bake uses NumPy, OpenCV and
 Pillow. Run with `--check` to compare the palette and texels without writing.
+
+### X-51 · 5e hillside and lighthouse
+
+Original placement and scale data for the two stands, outcrops and flower drifts. Reuses the existing canopy-grove broadleaf models, procedural grove-floor vegetation and stone, and Petalwake meadow flowers under their existing terms. No new external assets.

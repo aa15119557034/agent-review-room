@@ -1986,6 +1986,36 @@ export function createGroveFloor({ ctx, trees, bushes, params, seed, root, gradi
       west.obstacles.push({ x: t.x, z: t.z, r: .6, h: 5 });
     }
   }
+  // Stagger the understorey across the feet of the taller groups.
+  for (const [x, z, yaw, width, height] of [
+    [1026, 555, 1, 2.3, 1.53], [1028.6, 554, 4, 1.78, 1.16], [1033, 555, 2, 1.72, .83],
+    [1067, 548, 3, 2.1, 1.47], [1069, 547, 5, 1.54, 1.05], [1076, 547, 1, 2.38, 1.63],
+    [1079, 546, 3, 1.69, .94], [1047, 533, 4, 2.57, 1.73],
+    [167, -1233, 4, 1.43, .95], [168.5, -1234, 1, 1.08, .63],
+    [193, -1237, 2, 1.26, .84], [197, -1236, 5, 1.61, .91],
+  ]) {
+    const matrix = settle(ctx, x, z, yaw, width, height, .8 * width);
+    patches.push({ x, z, shrub: [{ matrix, tint: .89 }] });
+  }
+  // Low shoulders at the breaks in the drifts. Keep the collision footprint
+  // circular like the stone base and pitch each slab with the local slope.
+  for (const [x, z, yaw, radius, height, tint] of [
+    [1036, 569, .4, 1.33, 1.64, .94], [1037.5, 569.3, 2, .76, .71, 1.08],
+    [1034.5, 568, 4, 1.02, 1.21, .83],
+    [1053.4, 562.1, 2.4, 1.08, 1.13, 1], [1052.2, 562.5, .3, .62, .58, .89],
+    [1065, 547.5, 3, 1.82, 2.27, .93], [1063, 548, .6, 1.14, 1.09, .84],
+    [1066.8, 549, 5, .97, .78, 1.04],
+    [1046, 535, 1, 2.4, 2.8, .87], [1049, 534, 4, 1.68, 1.57, .98],
+    [171.5, -1231, 1, .94, 1.03, .88], [172.6, -1230.7, 4, .54, .52, .99],
+    [190.6, -1234, 3, 1.21, 1.16, .92], [189.2, -1234.4, .5, .68, .59, .84],
+  ]) {
+    const matrix = settle(ctx, x, z, yaw, radius, height, radius);
+    const shadow = matrix.clone().scale(vec(1.32, 1, 1.32));
+    shadow.elements[13] += .028;
+    patches.push({ x, z, rock: [{ matrix, tint }], contact: [{ matrix: shadow }] });
+    shadeVolumes.push({ x, z, y: matrix.elements[13] + .39 * height, r: .86 * radius, h: .47 * height });
+    west.obstacles.push({ x, z, r: .86 * radius, h: height, fans: [] });
+  }
   const material = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-floor' });
   const fronds = makeMaterial({ gradientMap, aerial, name: 'vegetation-grove-fern' });
   fronds.side = THREE.DoubleSide;
