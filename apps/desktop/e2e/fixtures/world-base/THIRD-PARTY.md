@@ -107,3 +107,7 @@ Original placement and scale data for the two stands, outcrops and flower drifts
 ### X-51 · 6a station cherry crowns
 
 Original procedural twig, folded leaf and five-petal blossom cutouts drawn at runtime in `src/sakura-canopy-5c.js`. Reuses the existing Sakuragaoka crown meshes, material helpers and GeoBuilder under their existing terms. No new external assets. Project reference 03 appears only in the comparison sheets.
+
+### X-51 · 6b storefronts
+
+Original shop glazing, joinery, sign cases and flower tubs in `src/facade-blocks.js`, drawn and assembled procedurally with the existing Three.js (MIT) and facade assets under their existing terms. No new third-party materials. Project style reference 09 (282c5dbb, images/9.jpg) appears only in comparison sheets.
