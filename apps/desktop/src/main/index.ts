@@ -503,6 +503,7 @@ async function bootstrap(): Promise<void> {
     resourcesPath: process.resourcesPath,
     localAppData: process.env.LOCALAPPDATA,
     emit: broadcast,
+    release: async (dir) => (dir === "tts" ? ttsRunner?.release() : transcriber.release()),
     registry: PACK_REGISTRY,
   });
 
