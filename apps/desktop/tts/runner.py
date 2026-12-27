@@ -44,8 +44,48 @@ def emit(payload):
     sys.stdout.flush()
 
 
+def _ascii_fst_call(load, path):
+    """路径里有非 ASCII 字符时，先切到文件所在目录，只把文件名交给 C++。
+
+    切目录走系统的宽字符接口，中文目录没问题；C++ 拿到的只剩 ASCII 文件名。
+    加载是同步读完的，读完就切回来。ASCII 路径原样传，行为不变。
+    """
+    path = os.fspath(path)
+    folder, name = os.path.split(path)
+    if path.isascii() or not folder or not name.isascii():
+        return load(path)
+    previous = os.getcwd()
+    os.chdir(folder)
+    try:
+        return load(name)
+    finally:
+        os.chdir(previous)
+
+
+def patch_kaldifst_paths():
+    """Windows：kaldifst 的 C++ 代码打不开含中文的路径（issue #319），包装它读文件的两个入口。
+
+    默认安装位置 %LOCALAPPDATA%\\评审室\\tts 带中文，Windows 用户名也可能是中文。
+    wetext 按自己的安装位置拼绝对路径，传相对路径或改 PYTHONPATH 都改不了它，只能在这里接。
+    必须在 import wetext 之前调用（它用 from kaldifst import TextNormalizer 取走引用）。
+    """
+    try:
+        import kaldifst
+    except ImportError:
+        return
+    if getattr(kaldifst, "_room_patched", False):
+        return
+    normalizer = kaldifst.TextNormalizer
+    read = kaldifst.StdVectorFst.read
+    kaldifst.TextNormalizer = lambda path: _ascii_fst_call(normalizer, path)
+    kaldifst.StdVectorFst.read = staticmethod(lambda path: _ascii_fst_call(read, path))
+    kaldifst._room_patched = True
+
+
 def load_model():
     sys.path.insert(0, INDEXTTS_ROOT)
+    if os.name == "nt":
+        patch_kaldifst_paths()
     import torch  # noqa: F401  (让日志里能看到用的是 cpu 还是 cuda)
     from indextts.infer_v2 import IndexTTS2
 
