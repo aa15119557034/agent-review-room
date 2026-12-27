@@ -1,0 +1,303 @@
+{
+  "collision": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "closed shop door blocks the walking capsule",
+        "passed": true
+      },
+      {
+        "name": "approaching opens the real shop door collider",
+        "passed": true
+      },
+      {
+        "name": "adjacent storefront wall remains solid",
+        "passed": true
+      },
+      {
+        "name": "open entrance provides a continuous capsule-width passage",
+        "passed": true
+      },
+      {
+        "name": "interior floor uses its raised walkable surface",
+        "passed": true
+      },
+      {
+        "name": "W3 sidewalk walking clears existing furniture and new planters",
+        "passed": true
+      },
+      {
+        "name": "W3 planters leave the existing garden gate approach clear",
+        "passed": true
+      },
+      {
+        "name": "low planter tops support approaching feet and release them on exit",
+        "passed": true
+      },
+      {
+        "name": "first person camera is 1.52m above world-space feet",
+        "passed": true
+      },
+      {
+        "name": "third person camera follows within its obstruction-limited boom",
+        "passed": true
+      },
+      {
+        "name": "view switching preserves the body and collision position",
+        "passed": true
+      },
+      {
+        "name": "station local/world coordinates round-trip at its nonzero placement",
+        "passed": true
+      },
+      {
+        "name": "real shop wall shortens third-person boom with near-plane clearance",
+        "passed": true
+      },
+      {
+        "name": "camera collision never scans rendered triangles",
+        "passed": true
+      }
+    ],
+    "terrainProbe": {
+      "steps": 720,
+      "grounded": 720,
+      "advance": 36.67,
+      "verticalErrorMetres": 0,
+      "distance": 38.44
+    }
+  },
+  "base": "f07ba5b99945b9b30808cfb2150aa2ad86950583",
+  "candidate": "cbc979933fe510ce6311bd25de45a633bf39472a",
+  "evening": true,
+  "width": 1440,
+  "height": 900,
+  "dpr": 1,
+  "framesPerView": 118,
+  "order": [
+    [
+      "base",
+      "candidate"
+    ],
+    [
+      "candidate",
+      "base"
+    ],
+    [
+      "base",
+      "candidate"
+    ]
+  ],
+  "clockTolerance": 0.1,
+  "referenceMHz": 1926.375,
+  "clocks": [
+    {
+      "round": 1,
+      "side": "base",
+      "medianMHz": 1968.25
+    },
+    {
+      "round": 1,
+      "side": "candidate",
+      "medianMHz": 1989
+    },
+    {
+      "round": 2,
+      "side": "candidate",
+      "medianMHz": 1933
+    },
+    {
+      "round": 2,
+      "side": "base",
+      "medianMHz": 1919.75
+    },
+    {
+      "round": 3,
+      "side": "base",
+      "medianMHz": 1916
+    },
+    {
+      "round": 3,
+      "side": "candidate",
+      "medianMHz": 1906.75
+    }
+  ],
+  "views": [
+    {
+      "name": "art-a-street",
+      "base": {
+        "roundsMs": [
+          11.368,
+          10.046,
+          10.211
+        ],
+        "medianMs": 10.211
+      },
+      "candidate": {
+        "roundsMs": [
+          9.528,
+          9.722,
+          10.049
+        ],
+        "medianMs": 9.722
+      }
+    },
+    {
+      "name": "art-b-konbini",
+      "base": {
+        "roundsMs": [
+          10.387,
+          10.12,
+          10.184
+        ],
+        "medianMs": 10.184
+      },
+      "candidate": {
+        "roundsMs": [
+          10.323,
+          10.569,
+          10.448
+        ],
+        "medianMs": 10.448
+      }
+    },
+    {
+      "name": "art-c-alley",
+      "base": {
+        "roundsMs": [
+          9.821,
+          9.589,
+          9.713
+        ],
+        "medianMs": 9.713
+      },
+      "candidate": {
+        "roundsMs": [
+          9.952,
+          9.514,
+          9.713
+        ],
+        "medianMs": 9.713
+      }
+    },
+    {
+      "name": "art-d-laundry",
+      "base": {
+        "roundsMs": [
+          7.235,
+          7.396,
+          7.3
+        ],
+        "medianMs": 7.3
+      },
+      "candidate": {
+        "roundsMs": [
+          7.227,
+          7.308,
+          7.288
+        ],
+        "medianMs": 7.288
+      }
+    },
+    {
+      "name": "sample-e-harbour",
+      "base": {
+        "roundsMs": [
+          12.161,
+          10.549,
+          11.33
+        ],
+        "medianMs": 11.33
+      },
+      "candidate": {
+        "roundsMs": [
+          10.912,
+          10.964,
+          11.286
+        ],
+        "medianMs": 10.964
+      }
+    },
+    {
+      "name": "sample-f-hillside",
+      "base": {
+        "roundsMs": [
+          6.912,
+          7.118,
+          7.372
+        ],
+        "medianMs": 7.118
+      },
+      "candidate": {
+        "roundsMs": [
+          7.21,
+          7.208,
+          7.144
+        ],
+        "medianMs": 7.208
+      }
+    },
+    {
+      "name": "sample-g-rail",
+      "base": {
+        "roundsMs": [
+          13.782,
+          10.868,
+          11.176
+        ],
+        "medianMs": 11.176
+      },
+      "candidate": {
+        "roundsMs": [
+          12.999,
+          11.225,
+          11.084
+        ],
+        "medianMs": 11.225
+      }
+    },
+    {
+      "name": "sample-h-north",
+      "base": {
+        "roundsMs": [
+          5.009,
+          4.873,
+          4.932
+        ],
+        "medianMs": 4.932
+      },
+      "candidate": {
+        "roundsMs": [
+          5.127,
+          5.004,
+          5.054
+        ],
+        "medianMs": 5.054
+      }
+    }
+  ],
+  "maxCandidateRoundMs": 12.999,
+  "allRoundsWithin15ms": true,
+  "walks": [
+    {
+      "test": "walking",
+      "view": "first",
+      "metres": 13.46
+    },
+    {
+      "test": "walking",
+      "view": "third",
+      "metres": 13.43
+    },
+    {
+      "test": "walking-20s",
+      "view": "first",
+      "metres": 56.04
+    },
+    {
+      "test": "walking-20s",
+      "view": "third",
+      "metres": 56.04
+    }
+  ]
+}
