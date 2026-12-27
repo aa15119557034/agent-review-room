@@ -72,7 +72,7 @@
       "broadleaf": { "models": [{ "id": "broadleafA", "weight": 1 }, { "id": "broadleafB", "weight": 1 }, { "id": "broadleafC", "weight": 1 }, { "id": "broadleafD", "weight": 1 }], "scale": [1.0, 1.85] },
       "conifer": { "models": [{ "id": "conifer", "weight": 1 }], "scale": [0.9, 1.6] },
       "cherry": { "models": [{ "id": "cherry", "weight": 1 }], "scale": [0.95, 1.35] },
-      "young": { "models": [{ "id": "young", "weight": 1 }], "scale": [0.9, 1.25] },
+      "young": { "models": [{ "id": "broadleafA", "weight": 1 }, { "id": "broadleafB", "weight": 1 }, { "id": "broadleafC", "weight": 1 }, { "id": "broadleafD", "weight": 1 }], "scale": [0.55, 0.72] },
       "bush": { "models": [{ "id": "bushA", "weight": 1 }, { "id": "bushB", "weight": 1 }], "scale": [0.9, 1.7] },
       "hedge": { "models": [{ "id": "hedge", "weight": 1 }], "scale": [1, 1] },
       "grass": { "models": [{ "id": "grassA", "weight": 1 }, { "id": "grassB", "weight": 1 }], "scale": [0.65, 1.3] },

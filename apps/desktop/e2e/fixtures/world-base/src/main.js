@@ -8,6 +8,7 @@ import { loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, install
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
+import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
 import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
 import * as layoutModule from '../upstream/sakuragaoka/src/world/layout.js';
 import { createStation } from './station.js';
@@ -423,6 +424,7 @@ async function init() {
     const view = worldBase.views[Number(event.key) - 1];
     if (view) setView(view.name);
   });
+  worldBase.sakuraCanopy5c = upgradeSakuraCanopy(scene, station);
   if (evening) {
     worldBase.eveningGlow = applyEveningGlow(scene, look);
     if (night) worldBase.stationNightArt = applyStationNightArt(scene);
