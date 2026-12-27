@@ -533,46 +533,142 @@ function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
 
 // 5a: Continuous paved sidewalk apron + raised stone curb + gutter in front of
 // each shopfront module so shops stand on a street instead of bare lawn.
-function addShopSidewalk(bucket, F, cube, t, left, right, heightAt, baseY, y0, footings, c, s, mir) {
-  const frontZ = t.n === 2 ? 7.55 : 5.38;
-  const walkW = 3.50, curbW = 0.24, gutterW = 0.30;
-  const paveA = new THREE.Color('#8c8f98'), paveB = new THREE.Color('#7f838d');
-  const curbC = new THREE.Color('#bab7b0'), curbShade = new THREE.Color('#5e626c');
-  const gutterC = new THREE.Color('#5a5e68');
-  const segs = Math.max(2, Math.round((right - left) / 2.2));
-  const segW = (right - left) / segs;
+function sidewalkTopAt(F, x, frontZ, walkW, curbW, heightAt, y0) {
+  const [wx0, , wz0] = F.p(x, 0, frontZ + walkW * .30);
+  const [wx1, , wz1] = F.p(x, 0, frontZ + walkW + curbW);
+  const gIn = heightAt(wx0, wz0), gOut = heightAt(wx1, wz1);
+  // Follow the actual ground (incl. uphill slopes) so slabs/curbs never sink under grass
+  // or stick out as a thin vertical sliver at the end of a row.
+  return { top: Math.max(gIn, gOut) + 0.10 - y0, gMin: Math.min(gIn, gOut) };
+}
+
+function addShopSidewalk(bucket, F, cube, t, left, right, heightAt, baseY, y0, footings, c, s, mir, seed) {
+  // Keep outer curb aligned across mixed modules (02 only projects on its first 4 m bay).
+  const frontZ = 5.38;
+  const walkW = 3.60, curbW = 0.24, gutterW = 0.30;
+  // Cool blue-grey stone palette so evening warm sunlight lands on neutral cool stone (ref #9/#10).
+  const pavers = [
+    new THREE.Color('#6e7786'), new THREE.Color('#778191'),
+    new THREE.Color('#646d7c'), new THREE.Color('#7e8796'),
+    new THREE.Color('#697280'),
+  ];
+  const curbC = new THREE.Color('#9ea5b0'), curbShade = new THREE.Color('#4f5563');
+  const gutterC = new THREE.Color('#4c5260');
   const box = (col, cx, cy, cz, w, h, d) => addPart(bucket, F, cube, () => col, null,
     (x, y, z) => [cx + x * w, cy + y * h, cz + z * d]);
+
+  // 3 longitudinal paver courses with staggered stone sizes and subtle tone variation
+  const courses = [
+    { z0: frontZ, z1: frontZ + 1.28 },
+    { z0: frontZ + 1.28, z1: frontZ + 2.48 },
+    { z0: frontZ + 2.48, z1: frontZ + walkW },
+  ];
+  const segs = Math.max(3, Math.round((right - left) / 1.8));
+  const segW = (right - left) / segs;
+
+  // Base structural slab + curb + gutter following terrain along the row
   for (let i = 0; i < segs; i++) {
     const sx = left + (i + .5) * segW;
-    const [wx0, , wz0] = F.p(sx, 0, frontZ + walkW * .35);
-    const [wx1, , wz1] = F.p(sx, 0, frontZ + walkW + curbW);
-    const gIn = heightAt(wx0, wz0), gOut = heightAt(wx1, wz1);
-    const topWorld = Math.max(gIn, gOut) + 0.16;
-    const top = Math.min(0.32, topWorld - y0);
-    const bot = Math.min(baseY, Math.min(gIn, gOut) - 0.35 - y0);
-    const slabH = Math.max(0.20, top - bot);
+    const { top, gMin } = sidewalkTopAt(F, sx, frontZ, walkW, curbW, heightAt, y0);
+    const bot = Math.min(baseY, gMin - 0.40 - y0);
+    const slabH = Math.max(0.24, top - bot);
     const cz = frontZ + walkW * .5;
-    // Main sidewalk slab with subtle alternating cool-stone paver tone
-    box(i % 2 === 0 ? paveA : paveB, sx, top - slabH * .5, cz, segW + 0.02, slabH, walkW);
-    // Longitudinal + cross paver joint strips
-    box(curbShade, sx, top + 0.004, frontZ + walkW * .48, segW + 0.02, 0.008, 0.045);
-    box(curbShade, left + i * segW, top + 0.004, cz, 0.045, 0.008, walkW);
-    // Raised curb stone at outer edge
+    box(curbShade, sx, top - slabH * .5 - 0.015, cz, segW + 0.02, slabH, walkW);
+
+    // Raised curb stone at outer edge (segmented stones)
     const curbZ = frontZ + walkW + curbW * .5;
-    const curbTop = top + 0.065;
+    const curbTop = top + 0.055;
     const curbH = Math.max(0.24, curbTop - bot);
     box(curbC, sx, curbTop - curbH * .5, curbZ, segW - 0.03, curbH, curbW);
+
     // Gutter strip just outside the curb
     const gutZ = frontZ + walkW + curbW + gutterW * .5;
-    const gutTop = top - 0.045;
-    const gutH = Math.max(0.14, gutTop - bot);
+    const gutTop = top - 0.04;
+    const gutH = Math.max(0.16, gutTop - bot);
     box(gutterC, sx, gutTop - gutH * .5, gutZ, segW + 0.02, gutH, gutterW);
   }
+
+  // Top paver tiles with varied widths and staggered joints per course
+  courses.forEach((course, rowIdx) => {
+    const cz = (course.z0 + course.z1) * .5;
+    const cd = (course.z1 - course.z0) - 0.04;
+    let x = left;
+    let tileIdx = 0;
+    const phase = ((rowIdx * 3 + (seed & 3)) % 3) * 0.45;
+    while (x < right - 0.05) {
+      const h = hash32(seed, rowIdx, tileIdx, 19);
+      const rawW = tileIdx === 0 && phase > 0 ? 1.15 + phase : (1.15 + (h % 5) * 0.24);
+      const xNext = Math.min(right, x + rawW);
+      const tw = xNext - x;
+      const cx = (x + xNext) * .5;
+      const { top } = sidewalkTopAt(F, cx, frontZ, walkW, curbW, heightAt, y0);
+      const col = pavers[h % pavers.length];
+      box(col, cx, top - 0.012, cz, Math.max(0.2, tw - 0.04), 0.032, cd);
+      x = xNext;
+      tileIdx++;
+    }
+  });
+
   // Push sidewalk + curb into footings so transition.js clears grass cleanly outside the curb.
   const totalD = walkW + curbW + gutterW + 0.45;
   const [fx, , fz] = F.p((left + right) * .5, 0, frontZ + totalD * .5);
   footings.push({ x: fx, z: fz, c, s, w: (right - left) * .5 + 0.30, d: totalD * .5 });
+}
+
+// 5a: Connect reachable shopfront sidewalks to the nearest existing station/town road
+// (R3 west/east, FRONT_ROAD, R1 south) with a cool-stone paved spur road that follows terrain.
+// Slots whose frontage can connect cleanly to an existing road without crossing
+// the river, steep outer banks, or front-row buildings.
+// Targets land 0.5 m inside the visible road edge (play x=±92 for R3, z=128 for R1, z=-117.2 for FRONT_ROAD).
+const ROAD_LINK_TARGETS = {
+  'facade-facade-flank-w-02': { road: 'R3', tx: -91.5, tz: -1.5, end: 1 },
+  'facade-facade-flank-w-01': { road: 'R3', tx: -91.5, tz: -1.5, end: 0 },
+  'facade-facade-flank-e-03': { road: 'R3', tx: 91.5, tz: -1.5, end: -1 },
+  'facade-facade-flank-e-01': { road: 'R3', tx: 91.5, tz: -1.5, end: 0 },
+  'facade-facade-farbank-w-03': { road: 'FRONT_ROAD', tx: -54, tz: -117.2, end: 0 },
+  'facade-facade-farbank-e-01': { road: 'FRONT_ROAD', tx: 36, tz: -117.2, end: 0 },
+  'facade-facade-farbank-back-01': { road: 'FRONT_ROAD', tx: -28.5, tz: -117.2, end: 0 },
+  'facade-facade-south-01': { road: 'R1', tx: 1.5, tz: 127.5, end: 0 },
+  'facade-facade-south-02': { road: 'R1', tx: -1.5, tz: 127.5, end: 0 },
+};
+
+function addRoadConnector(bucket, cube, fromX, fromZ, toX, toZ, heightAt, footings, seed) {
+  const dx = toX - fromX, dz = toZ - fromZ;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1.0) return 0;
+  const dirX = dx / dist, dirZ = dz / dist;
+  const yaw = Math.atan2(dirX, dirZ);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const width = 3.20, curbW = 0.22;
+  const segs = Math.max(2, Math.ceil(dist / 2.2));
+  const segLen = dist / segs;
+  const pavers = [
+    new THREE.Color('#687180'), new THREE.Color('#717b8a'),
+    new THREE.Color('#5f6877'), new THREE.Color('#76808f'),
+  ];
+  const curbC = new THREE.Color('#979ea9');
+  for (let i = 0; i < segs; i++) {
+    const t = (i + 0.5) / segs;
+    const mx = fromX + dx * t, mz = fromZ + dz * t;
+    const g0 = heightAt(mx, mz);
+    const gL = heightAt(mx - dirZ * (width * .5), mz + dirX * (width * .5));
+    const gR = heightAt(mx + dirZ * (width * .5), mz - dirX * (width * .5));
+    const top = Math.max(g0, gL, gR) + 0.08;
+    const bot = Math.min(g0, gL, gR) - 0.35;
+    const h = Math.max(0.22, top - bot);
+    const F = frameOf(mx, top, mz, yaw, 1);
+    const col = pavers[hash32(seed, i, 97) % pavers.length];
+    addPart(bucket, F, cube, () => col, null,
+      (x, y, z) => [x * width, -h * .5 + y * h, z * (segLen + 0.08)]);
+    for (const side of [-1, 1]) {
+      addPart(bucket, F, cube, () => curbC, null,
+        (x, y, z) => [side * (width * .5 + curbW * .5) + x * curbW, 0.04 - (h + 0.04) * .5 + y * (h + 0.04), z * (segLen - 0.02)]);
+    }
+    if (i % 2 === 0 || i === segs - 1) {
+      footings.push({ x: mx, z: mz, c, s, w: width * .5 + curbW + 0.35, d: segLen * 1.15 });
+    }
+  }
+  return +dist.toFixed(1);
 }
 
 // 5a: Shop-type outdoor props (produce crates, café sign/table, flower barrels,
@@ -581,9 +677,7 @@ function dressShopOutdoor(bucket, F, cube, pos, display, heightAt, y0, seed, eve
   const { min, max } = new THREE.Box3().setFromArray(pos);
   const w = max.x - min.x, cx = (min.x + max.x) * .5;
   const frontZ = max.z;
-  const [wx0, , wz0] = F.p(cx, 0, frontZ + 1.2);
-  const [wx1, , wz1] = F.p(cx, 0, frontZ + 3.6);
-  const floorY = Math.min(0.32, Math.max(heightAt(wx0, wz0), heightAt(wx1, wz1)) + 0.16 - y0);
+  const { top: floorY } = sidewalkTopAt(F, cx, 5.38, 3.60, 0.24, heightAt, y0);
   const box = (col, x, y, z, bw, bh, bd) => addPart(bucket, F, cube, () => col, null,
     (a, b, d) => [x + a * bw, y + b * bh, z + d * bd]);
   const wood = new THREE.Color('#9c6642'), woodLt = new THREE.Color('#c78d5c');
@@ -602,8 +696,8 @@ function dressShopOutdoor(bucket, F, cube, pos, display, heightAt, y0, seed, eve
   box(accent, pierR, 2.34, frontZ + 0.44, 0.04, 0.72, 0.38);
   box(cream, pierR, 2.36, frontZ + 0.44, 0.046, 0.34, 0.22);
 
-  // Shop-type matched street props on sidewalk (clear of center doorway)
-  const px = cx + side * (w * 0.31), pz = frontZ + 0.82;
+  // Shop-type matched street props on sidewalk (clear of center doorway & outer curb)
+  const px = cx + side * (w * 0.31), pz = Math.min(frontZ + 0.82, 8.20);
   if (display.col === 0) {
     // 八百屋: wooden produce stand + stacked vegetable/citrus crates + price card
     box(wood, px, floorY + 0.26, pz, 1.08, 0.52, 0.62);
@@ -624,7 +718,7 @@ function dressShopOutdoor(bucket, F, cube, pos, display, heightAt, y0, seed, eve
     box(cream, sx, floorY + 0.66, sz + 0.07, 0.28, 0.06, 0.015);
     box(cream, sx, floorY + 0.52, sz + 0.07, 0.22, 0.04, 0.015);
     // Small café table + 2 chairs on opposite side
-    const tx = px, tz = frontZ + 1.35;
+    const tx = px, tz = Math.min(frontZ + 1.35, 8.35);
     box(iron, tx, floorY + 0.36, tz, 0.08, 0.72, 0.08);
     box(iron, tx, floorY + 0.04, tz, 0.44, 0.06, 0.44);
     box(woodLt, tx, floorY + 0.74, tz, 0.72, 0.06, 0.72);
@@ -667,14 +761,85 @@ function dressShopOutdoor(bucket, F, cube, pos, display, heightAt, y0, seed, eve
   }
 }
 
+// 5a: Generic seeded outdoor street props for shuttered shops (眼鏡, 寿司, 蕎麦, クリーニング, etc.)
+// so no stretch of shopfronts looks bare: barrels, planter boxes, crates, A-frame signs, parked bicycles.
+function dressShutterOutdoor(bucket, F, cube, pos, heightAt, y0, seed, evening) {
+  const { min, max } = new THREE.Box3().setFromArray(pos);
+  const w = max.x - min.x, cx = (min.x + max.x) * .5;
+  const frontZ = max.z;
+  const { top: floorY } = sidewalkTopAt(F, cx, 5.38, 3.60, 0.24, heightAt, y0);
+  const box = (col, x, y, z, bw, bh, bd) => addPart(bucket, F, cube, () => col, null,
+    (a, b, d) => [x + a * bw, y + b * bh, z + d * bd]);
+  const wood = new THREE.Color('#8e5c3c'), woodLt = new THREE.Color('#bd8657');
+  const iron = new THREE.Color('#3b404d'), cream = new THREE.Color('#ebe0c4');
+  const leaf = new THREE.Color('#4d7a4f'), leafLt = new THREE.Color('#7ca356');
+  const crateBlue = new THREE.Color('#4a6d85'), bikePaint = new THREE.Color(['#9e483d', '#446b73', '#b88a44'][seed % 3]);
+  const lampGlow = new THREE.Color(evening ? '#ffd98a' : '#f2e8cf');
+  const side = (seed & 1) ? 1 : -1;
+
+  // Alternating wall sconce on pier for street rhythm
+  if (seed & 2) {
+    const pier = side > 0 ? min.x + 0.14 : max.x - 0.14;
+    box(iron, pier, 2.38, frontZ + 0.16, 0.12, 0.08, 0.24);
+    box(iron, pier, 2.46, frontZ + 0.24, 0.24, 0.06, 0.24);
+    box(lampGlow, pier, 2.28, frontZ + 0.24, 0.14, 0.18, 0.14);
+  }
+
+  const px = cx + side * (w * 0.30), pz = frontZ + 0.78;
+  const kind = seed % 5;
+  if (kind === 0) {
+    // Wooden barrels with iron hoops (ref #9/#10 vibe)
+    for (const [dx, dz, h] of [[-0.26, 0, 0.68], [0.26, 0.14, 0.56]]) {
+      box(wood, px + dx, floorY + h * .5, pz + dz, 0.44, h, 0.44);
+      box(iron, px + dx, floorY + h * .28, pz + dz, 0.46, 0.05, 0.46);
+      box(iron, px + dx, floorY + h * .76, pz + dz, 0.46, 0.05, 0.46);
+    }
+  } else if (kind === 1) {
+    // Rectangular timber planter box + trimmed shrub
+    box(wood, px, floorY + 0.24, pz, 1.06, 0.48, 0.46);
+    box(woodLt, px, floorY + 0.50, pz, 1.12, 0.06, 0.52);
+    box(leaf, px, floorY + 0.70, pz, 0.96, 0.36, 0.40);
+    box(leafLt, px - 0.16, floorY + 0.86, pz + 0.04, 0.42, 0.16, 0.28);
+  } else if (kind === 2) {
+    // Stacked delivery crates (wood + plastic crate)
+    box(wood, px, floorY + 0.22, pz, 0.64, 0.44, 0.48);
+    box(woodLt, px - 0.10, floorY + 0.56, pz - 0.04, 0.46, 0.26, 0.38);
+    box(crateBlue, cx - side * (w * 0.28), floorY + 0.18, pz + 0.08, 0.52, 0.36, 0.42);
+  } else if (kind === 3) {
+    // Standing A-frame signboard + small potted plant
+    const signAccent = new THREE.Color(['#406469', '#8c4b3c', '#536d59'][seed % 3]);
+    box(wood, px, floorY + 0.46, pz + 0.22, 0.52, 0.88, 0.10);
+    box(signAccent, px, floorY + 0.52, pz + 0.28, 0.42, 0.58, 0.02);
+    box(cream, px, floorY + 0.64, pz + 0.295, 0.28, 0.07, 0.015);
+    box(cream, px, floorY + 0.50, pz + 0.295, 0.22, 0.05, 0.015);
+    const potX = cx - side * (w * 0.30);
+    box(woodLt, potX, floorY + 0.20, pz, 0.38, 0.40, 0.38);
+    box(leaf, potX, floorY + 0.52, pz, 0.44, 0.28, 0.44);
+  } else {
+    // Parked street bicycle parallel to storefront
+    const bx = px, bz = pz + 0.20;
+    box(iron, bx - 0.52, floorY + 0.32, bz, 0.56, 0.56, 0.08);
+    box(iron, bx + 0.52, floorY + 0.32, bz, 0.56, 0.56, 0.08);
+    box(bikePaint, bx, floorY + 0.54, bz, 0.96, 0.08, 0.08);
+    box(bikePaint, bx - 0.18, floorY + 0.66, bz, 0.08, 0.32, 0.08);
+    box(iron, bx - 0.18, floorY + 0.84, bz, 0.24, 0.07, 0.14);
+    box(bikePaint, bx + 0.36, floorY + 0.72, bz, 0.08, 0.44, 0.08);
+    box(iron, bx + 0.36, floorY + 0.94, bz, 0.08, 0.06, 0.46);
+    box(woodLt, bx + 0.54, floorY + 0.78, bz, 0.28, 0.22, 0.30);
+  }
+}
+
 // 5a: Dress exposed blank side walls (all non-shared ends except t.n===4 -X which
 // already has dressServiceEnd) with seeded pipes, signboards, wall lamps & vents.
 function dressSideWall(bucket, F, cube, t, colors, side, seed, evening) {
   const x = side * (t.width / 2);
   const out = side;
-  const pod = t.n === 4 ? 0.42 : 0.04;
+  // All four GLB templates project their podium 0.40 m beyond body width (y < 7.2).
+  const pod = 0.40;
+  // Modules 01 (+X), 03 (-X), 04 (+X) have a terracotta stair core spanning z in [-2.8, 0.8].
+  const hasCore = (t.n === 1 && side === 1) || (t.n === 3 && side === -1) || (t.n === 4 && side === 1);
   const box = (col, z, y, offset, w, h, d) => {
-    const face = y < 7.2 ? pod : 0.02;
+    const face = y < 7.2 ? pod : 0.0;
     return addPart(bucket, F, cube, () => col, null,
       (a, b, c) => [x + out * (face + offset + d * .5) + a * d, y + b * h, z + c * w]);
   };
@@ -683,33 +848,49 @@ function dressSideWall(bucket, F, cube, t, colors, side, seed, evening) {
   const accent = new THREE.Color(['#9e4b3c', '#3d6368', '#b88246', '#4a6b55'][seed % 4]);
   const lampGlow = new THREE.Color(evening ? '#ffd884' : '#f0e6cc');
   const topY = Math.max(8, t.top - 0.4);
-  // Base plinth band & horizontal stringcourse
-  box(steel, 0, 0.26, 0.01, 9.6, 0.52, 0.07);
-  box(enamel, 0, 3.92, 0.01, 9.6, 0.14, 0.10);
-  // Vertical downspout pipe + brackets (seeded Z position)
-  const pipeZ = (seed & 1) ? -3.4 : -2.6;
-  box(enamel, pipeZ, topY * 0.5, 0.06, 0.13, topY, 0.13);
-  for (let y = 1.2; y < topY - 0.5; y += 2.6) box(steel, pipeZ, y, 0.02, 0.20, 0.09, 0.18);
-  // Secondary thinner conduit + pedestrian-height meter box
-  const boxZ = (seed & 2) ? 1.8 : -0.6;
-  box(steel, boxZ, 1.55, 0.02, 0.72, 0.92, 0.22);
-  box(enamel, boxZ, 1.55, 0.22, 0.62, 0.80, 0.04);
-  box(steel, boxZ - 0.22, 3.8, 0.02, 0.06, 4.4, 0.06);
-  // Side signboard (varied height & color so no two blank walls repeat)
-  const signZ = (seed & 1) ? 2.4 : 1.4;
-  const signY = 5.4 + (seed % 3) * 1.1;
-  box(shade, signZ, signY, 0.02, 2.30, 1.24, 0.14);
-  box(accent, signZ, signY, 0.14, 2.16, 1.10, 0.04);
-  box(cream, signZ, signY + 0.14, 0.17, 1.52, 0.22, 0.02);
-  box(cream, signZ, signY - 0.18, 0.17, 1.10, 0.14, 0.02);
+
+  // Base plinth band & horizontal stringcourse (split around stair core when present)
+  if (hasCore) {
+    box(steel, 3.12, 0.26, 0.01, 4.56, 0.52, 0.08);
+    box(enamel, 3.12, 3.92, 0.01, 4.56, 0.14, 0.11);
+    box(steel, -3.92, 0.26, 0.01, 2.16, 0.52, 0.08);
+    box(enamel, -3.92, 3.92, 0.01, 2.16, 0.14, 0.11);
+  } else {
+    box(steel, 0.2, 0.26, 0.01, 10.4, 0.52, 0.08);
+    box(enamel, 0.2, 3.92, 0.01, 10.4, 0.14, 0.11);
+  }
+
+  // Vertical downspout pipe folding over the 0.40 m podium setback at y = 7.2
+  const pipeZ = hasCore ? 4.75 : ((seed & 1) ? -3.6 : 4.65);
+  box(enamel, pipeZ, 3.60, 0.05, 0.14, 7.20, 0.14);
+  box(enamel, pipeZ, 7.24, 0.0, 0.14, 0.14, pod + 0.16);
+  const upH = Math.max(1.2, topY - 7.25);
+  box(enamel, pipeZ, 7.25 + upH * 0.5, 0.05, 0.14, upH, 0.14);
+  for (let y = 1.2; y < topY - 0.5; y += 2.6) box(steel, pipeZ, y, 0.01, 0.22, 0.09, 0.20);
+
+  // Pedestrian-height meter box + conduit on the street-facing half of the side wall (clear of core)
+  const boxZ = hasCore ? 1.85 : ((seed & 2) ? 2.1 : -0.8);
+  box(steel, boxZ, 1.55, 0.01, 0.78, 0.96, 0.24);
+  box(enamel, boxZ, 1.55, 0.23, 0.66, 0.82, 0.05);
+  box(steel, boxZ - 0.24, 3.85, 0.01, 0.07, 4.5, 0.07);
+
+  // Side signboard on the prominent street-facing blank wall (clear of stair core)
+  const signZ = hasCore ? 3.05 : ((seed & 1) ? 2.6 : 1.8);
+  const signY = 5.35 + (seed % 2) * 0.65;
+  box(shade, signZ, signY, 0.01, 2.40, 1.30, 0.16);
+  box(accent, signZ, signY, 0.15, 2.24, 1.14, 0.05);
+  box(cream, signZ, signY + 0.16, 0.19, 1.58, 0.22, 0.03);
+  box(cream, signZ, signY - 0.18, 0.19, 1.14, 0.15, 0.03);
+
   // Warm wall sconce near street corner of side wall
-  box(steel, 3.6, 2.65, 0.02, 0.18, 0.10, 0.28);
-  box(lampGlow, 3.6, 2.50, 0.14, 0.18, 0.22, 0.18);
-  // Upper-floor AC condenser & service vent
-  const acZ = (seed & 2) ? -1.4 : 0.4;
-  box(steel, acZ, 4.65, 0.02, 1.05, 0.10, 0.62);
-  box(enamel, acZ, 5.05, 0.06, 0.86, 0.66, 0.42);
-  box(shade, acZ, 5.05, 0.46, 0.56, 0.46, 0.04);
+  box(steel, 4.15, 2.68, 0.01, 0.20, 0.10, 0.30);
+  box(lampGlow, 4.15, 2.50, 0.15, 0.20, 0.24, 0.20);
+
+  // Upper-floor AC condenser & service vent (above podium setback, z clear of core)
+  const acZ = hasCore ? 2.85 : ((seed & 2) ? -1.4 : 0.4);
+  box(steel, acZ, 8.05, 0.01, 1.08, 0.10, 0.62);
+  box(enamel, acZ, 8.45, 0.05, 0.88, 0.68, 0.44);
+  box(shade, acZ, 8.45, 0.47, 0.58, 0.48, 0.05);
 }
 
 function shutterUV(uv, nrm) {
@@ -1152,7 +1333,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
   finishPanels(flat, stucco);
   const materials = [flat, atlasMat];
 
-  const stats = { slots: 0, replaced: 0, kept: [], modules: 0, perCluster: {}, windows: 0, litWindows: 0, signsH: 0, signsV: 0, triangles: 0, plinth: { max: 0, count: 0 }, combos: {}, terrain: [], words: {} };
+  const stats = { slots: 0, replaced: 0, kept: [], modules: 0, perCluster: {}, windows: 0, litWindows: 0, signsH: 0, signsV: 0, triangles: 0, plinth: { max: 0, count: 0 }, combos: {}, terrain: [], words: {}, roadLinks: [] };
   const clusters = new Map(), modulesOut = [], footings = [];
   const slots = massing.slots.filter(s => s.kind === 'facade');
   slots.forEach((slot, si) => {
@@ -1198,7 +1379,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       addPlinth(cl.flat, F, centre, .2, span, depth, gmin - B.sink, y0 + .02, plinthColor);
       const [x, , z] = F.p(centre, 0, .2);
       footings.push({ x, z, c, s, w: span / 2, d: depth / 2 });
-      addShopSidewalk(cl.flat, F, solid, t, left, right, heightAt, gmin - B.sink - y0, y0, footings, c, s, mir);
+      addShopSidewalk(cl.flat, F, solid, t, left, right, heightAt, gmin - B.sink - y0, y0, footings, c, s, mir, hash32(params.seed, si, k, 61));
       stats.plinth.max = Math.max(stats.plinth.max, y0 - (gmin - B.sink)); stats.plinth.count++;
       const canopyTint = new THREE.Color(1, 1, 1).lerp(color(pick(mrng, palette.signs)), L.canopyTint);
       const litBase = L.litChance * (0.55 + mrng() * 0.9);
@@ -1254,10 +1435,13 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
           const shifts = Array.from({ length: part.pos.length / 72 }, (_, bay) =>
             [((seed + stride * bay) & 7) * CELL, 0]);
           shops.forEach(({ display }, bay) => {
+            const bayPos = part.pos.subarray(bay * 72, (bay + 1) * 72);
+            const baySeed = hash32(params.seed, si, k, bay, 51);
             if (display) {
-              const bayPos = part.pos.subarray(bay * 72, (bay + 1) * 72);
               shopFrame(cl.flat, F, solid, bayPos, display, heightAt, gmin - B.sink - y0);
-              dressShopOutdoor(cl.flat, F, solid, bayPos, display, heightAt, y0, hash32(params.seed, si, k, bay, 51), evening);
+              dressShopOutdoor(cl.flat, F, solid, bayPos, display, heightAt, y0, baySeed, evening);
+            } else {
+              dressShutterOutdoor(cl.flat, F, solid, bayPos, heightAt, y0, baySeed, evening);
             }
           });
           addPart(cl.atlas, F, part, () => WHITE, i => {
@@ -1303,9 +1487,18 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       });
       const crownY = y0 + palette.fog.skyAt * t.top; cl.flat.seal(crownY); cl.atlas.seal(crownY); cl.sign.seal(crownY);
       stats.modules++; stats.perCluster[slot.cluster].modules++; stats.perCluster[slot.cluster].width += t.width;
-      modulesOut.push({ slot: slot.id, cluster: slot.cluster, module: t.n, mirrored: mir < 0, centre: [px + ox, y0, pz + oz], yaw: slot.yaw, width: t.width, depth: t.depth, ground: [gmin, gmax], windows: wBox });
+      modulesOut.push({ slot: slot.id, cluster: slot.cluster, module: t.n, mirrored: mir < 0, centre: [px + ox, y0, pz + oz], yaw: slot.yaw, width: t.width, depth: t.depth, ground: [gmin, gmax], windows: wBox, shops: shops.map(x => x.cell.word) });
       stats.terrain.push({ id: `${slot.id}#${k}`, relief: +(gmax - gmin).toFixed(2), plinth: +(y0 - (gmin - B.sink)).toFixed(2) });
     });
+    const linkTarget = ROAD_LINK_TARGETS[slot.id];
+    if (linkTarget) {
+      // Connect from the sidewalk outer edge (or street corner end) to the target road
+      const along = (linkTarget.end || 0) * Math.max(0, slot.footprint[0] * 0.5 - 2.0);
+      const frontX = cx + along * c + 9.4 * s, frontZ = cz - along * s + 9.4 * c;
+      const len = addRoadConnector(cl.flat, solid, frontX, frontZ, linkTarget.tx, linkTarget.tz, heightAt, footings, hash32(params.seed, si, 99));
+      cl.flat.seal(heightAt(frontX, frontZ) + 12);
+      stats.roadLinks.push({ slot: slot.id, road: linkTarget.road, length: len });
+    }
     stats.perCluster[slot.cluster].slots++; stats.replaced++;
     stats.combos[slot.id] = names.join('+');
   });
