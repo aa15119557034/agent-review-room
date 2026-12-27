@@ -1,11 +1,12 @@
 {
   "targetBranches": ["main", "claude/project-thread-8hfrj5"],
-  "accounts": { "C酱": "aa15119557034", "小G": "aa15119557034" },
+  "accounts": { "C酱": "aa15119557034", "林离": "aa15119557034" },
   "models": {
-    "C酱": { "startsWith": "Claude", "notContains": "Gemini" },
-    "小G": { "startsWith": "Gemini", "notContains": "Claude" }
+    "C酱": { "startsWith": "Claude", "notContains": "GPT" },
+    "林离": { "startsWith": "GPT", "notContains": "Claude" }
   },
-  "prefixes": { "claude": "C酱", "gemini": "小G" },
+  "prefixes": { "claude": "C酱", "codex": "林离", "gemini": "小G" },
+  "reviewerOf": { "C酱": "林离", "林离": "C酱", "小G": "C酱" },
   "verify": { "workflow": ".github/workflows/verify.yml", "check": "windows", "appId": 15368 },
   "statusContext": "merge-gate",
   "danger": {

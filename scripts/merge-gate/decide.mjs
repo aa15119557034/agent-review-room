@@ -14,7 +14,7 @@ export function parseVerdict(body) {
   let text = (body ?? "").replaceAll("\r\n", "\n").trim();
   if (/^\*\*【C酱 · (评审|第二遍)】\*\*/.test(text)) text = text.replace(FOOTER, "");
   const rows = text.split("\n").map(row => row.trimEnd());
-  const [, reviewer, kind] = rows[0].match(/^\*\*【(C酱|小G) · (评审|第二遍)】\*\*$/) ?? [];
+  const [, reviewer, kind] = rows[0].match(/^\*\*【(C酱|林离) · (评审|第二遍)】\*\*$/) ?? [];
   const second = kind === "第二遍";
   if (rows.length !== (second ? 8 : 4)) return null;
   const items = rows.slice(4).map(row => row.match(/^([^:：]+)[:：]\s*(\S.*)$/));
@@ -50,7 +50,7 @@ export function declarations(commits) {
   for (const commit of commits) {
     for (const raw of lines(commit.message)) {
       const row = raw.trim();
-      const author = row.match(/^作者[:：]\s*(C酱|小G)$/)?.[1];
+      const author = row.match(/^作者[:：]\s*(C酱|林离|小G)$/)?.[1];
       const fix = row.match(/^处理\s*#(\d+)$/)?.[1];
       if (author) authors.add(author);
       if (fix) fixes.add(Number(fix));
@@ -224,11 +224,11 @@ export function decide(pr, context, config) {
   const { authors, unclaimed } = findAuthors(pr.branch, pr.commits, config);
   if (!pr.commitsComplete) missing.push("提交列表没取全");
   if (unclaimed.length > 0)
-    missing.push(`有 ${unclaimed.length} 个提交认不出作者，接手的人要在新提交里单独写一行「作者：C酱」或「作者：小G」`);
+    missing.push(`有 ${unclaimed.length} 个提交认不出作者，接手的人要在新提交里单独写一行「作者：C酱」或「作者：林离」`);
   if (authors.length === 0) missing.push("认不出作者");
 
-  const others = authors.length === 0 ? [] : Object.keys(config.accounts).filter(name =>
-    authors.length > 1 || !authors.includes(name));
+  // 按作者定评审人；两人都写了就都要。停工的作者（小G）留下的提交由 reviewerOf 指定的人审。
+  const others = [...new Set(authors.map(author => config.reviewerOf[author]))];
   const danger = dangerReasons(pr.files, pr.changedFiles, declared.dangerous, config);
   const approvals = others.map(reviewer => findApproval(reviewer, pr, danger.length > 0, config));
   missing.push(...approvals.flatMap(item => item.missing ?? []));

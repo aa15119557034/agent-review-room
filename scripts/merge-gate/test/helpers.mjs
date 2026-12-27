@@ -5,7 +5,7 @@ export const OWNER = "aa15119557034";
 export const HEAD = "a".repeat(40);
 export const at = minute => new Date(Date.UTC(2026, 11, 26, 12, minute)).toISOString();
 
-export const verdict = (who, result = "通过", sha = HEAD, model = who === "小G" ? "Gemini Neon 高" : "Claude Opus 5.6") =>
+export const verdict = (who, result = "通过", sha = HEAD, model = who === "林离" ? "GPT Neon 高" : "Claude Opus 5.6") =>
   `**【${who} · 评审】**\n结论：${result}\n提交：${sha}\n模型：${model}`;
 export const secondPass = (who, options = {}) => {
   const body = verdict(who, options.result, options.sha, options.model).replace("· 评审", "· 第二遍");
@@ -28,7 +28,7 @@ export const pull = (extra = {}) => ({
   branch: "claude/C-1-x", headSha: HEAD, base: "main", mergeable: true, changedFiles: 1,
   files: [file("apps/desktop/src/renderer/ui/App.tsx")],
   commits: [commit("[claude] C-1 x")], commitsComplete: true,
-  comments: [said(verdict("小G"), 10)], reviews: [], baseChangedAt: null, twins: [],
+  comments: [said(verdict("林离"), 10)], reviews: [], baseChangedAt: null, twins: [],
   checks: [{ id: 1, name: "windows", appId: 15368, suiteId: 1, conclusion: "success" }], statuses: [],
   runs: [{ id: 1, path: ".github/workflows/verify.yml", event: "pull_request", headBranch: "claude/C-1-x",
     status: "completed", conclusion: "success", suiteId: 1, createdAt: at(1) }],
