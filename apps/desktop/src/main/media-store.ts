@@ -43,8 +43,11 @@ import { ImageRejectedError, processImage, sniffImage } from "./image";
  * - 引用记录在数据库的 images 表：ref（img_…）、用途、sha256、类型、字节数、尺寸
  * - 同一用途 + 同一个 sha256 复用同一个 ref（重复选同一张图不会越堆越多）
  * - renderer 永远只拿 ref，`room-image://<ref>` 由 main 查表映射到文件，不拼接任何外部输入
- * - 清理（按引用情况删记录和字节）留给后续：现在没有任何东西会引用它时也不删，先不制造「删了还在用」的风险
+ * - 头像 / 背景的清理在 appearance.ts（D-30a）；别的用途的图现在不清理
  */
+
+/** 头像 / 背景存下来的长边上限（只缩小不放大）；别的用途用管道默认值 */
+const MAX_EDGE_PX: Partial<Record<ImagePurpose, number>> = { avatar: 512, background: 2048 };
 
 export class MediaStore {
   constructor(
@@ -114,14 +117,20 @@ export class MediaStore {
 
   /**
    * 处理并保存一张图（走 D-36a 的管道：转正、去元数据、确定性输出、按用途的上限）。
-   * 同一用途 + 同一个 sha256 已经有记录就直接返回那条（不重复占 ref）。
+   * 同一用途 + 同一个 sha256 已经有记录就直接返回那条（不重复占 ref）；
+   * 记录在而字节丢了（被手工删掉、备份没带上）时顺手补写回来。
    */
   async addImage(input: Buffer, purpose: ImagePurpose, now: string = new Date().toISOString()): Promise<ImageRefRecord> {
-    const processed = await processImage(input, { imageMaxBytes: IMAGE_MAX_BYTES[purpose] });
+    const maxEdgePx = MAX_EDGE_PX[purpose];
+    const processed = await processImage(input, {
+      imageMaxBytes: IMAGE_MAX_BYTES[purpose],
+      ...(maxEdgePx === undefined ? {} : { maxEdgePx }),
+    });
     const existing = findImageRefBySha(this.db, purpose, processed.sha256);
+    // 文件在就什么都不做；不在（含刚新建）才写
+    this.writeBytes(processed.sha256, processed.bytes);
     if (existing !== null) return existing;
 
-    this.writeBytes(processed.sha256, processed.bytes);
     const record: ImageRefRecord = {
       ref: ImageRefSchema.parse(`img_${ulid()}`),
       purpose,

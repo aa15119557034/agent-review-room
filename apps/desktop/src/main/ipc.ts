@@ -8,7 +8,6 @@ import { testReviewerNode } from "@room/remote-client";
 import {
   APPROVAL_TRANSITIONS,
   COMMANDS,
-  DEFAULT_APPEARANCE,
   DEFAULT_IMMERSIVE_SETTINGS,
   ControlCommand,
   ControlQuery,
@@ -21,6 +20,7 @@ import {
   type QueryRequest,
   type VoiceOption,
 } from "@room/schemas";
+import type { AppearanceService } from "./appearance";
 import { ChatError, type ChatService } from "./chat";
 import { GithubError, type GithubSyncService } from "./github";
 import { NoteError, type NotesService } from "./notes";
@@ -56,6 +56,8 @@ export interface IpcDeps {
   readonly github?: GithubSyncService;
   /** D-34a：聊天文件和表情库（选文件对话框、按内容去重） */
   readonly media?: MediaService;
+  /** D-30a：头像和聊天背景；测试里可以不传（那时相关命令返回 internal） */
+  readonly appearance?: AppearanceService;
   /** D-38a：画图任务（本机 ComfyUI + 全局队列） */
   readonly jobs?: MediaJobsService;
   /** D-37b：可选的声音（userData/tts.json）；没配置 = 空列表 */
@@ -148,6 +150,11 @@ export function createDispatcher(deps: IpcDeps) {
   const mediaService = (): MediaService => {
     if (deps.media === undefined) throw new ControlFailure("internal", "媒体服务没有启动");
     return deps.media;
+  };
+
+  const appearanceService = (): AppearanceService => {
+    if (deps.appearance === undefined) throw new ControlFailure("internal", "外观服务没有启动");
+    return deps.appearance;
   };
 
   const githubService = (): GithubSyncService => {
@@ -353,7 +360,8 @@ export function createDispatcher(deps: IpcDeps) {
         return deps.discussion.summarize(command);
 
       case "agent.update":
-        return deps.discussion.updateAgent(command);
+        if (command.avatarRef === undefined) return deps.discussion.updateAgent(command);
+        return appearanceService().updateAgentAvatar(command, () => deps.discussion.updateAgent(command));
 
       case "batch.reject":
         return deps.discussion.reject(command);
@@ -468,9 +476,12 @@ export function createDispatcher(deps: IpcDeps) {
       case "immersive.update":
         return chatService().updateImmersive(command.conversationId, command.settings);
       case "image.pick":
-        throw new ChatError("validation_failed", "头像 / 背景选图还没上线（D-39）");
+        if (command.purpose === "avatar" || command.purpose === "background") {
+          return appearanceService().pick(command.purpose);
+        }
+        throw new ChatError("validation_failed", "这种用途的选图还没上线");
       case "appearance.update":
-        throw new ChatError("validation_failed", "外观设置还没上线（D-39）");
+        return appearanceService().update(command);
       case "node.importLocalToken":
         return deps.nodes.importLocalToken(command);
       case "chat.voice.import":
@@ -636,7 +647,7 @@ export function createDispatcher(deps: IpcDeps) {
 
       // 还没接但界面会查：返回契约里的默认值，别让界面看到英文的 internal 错误
       case "appearance.get":
-        return DEFAULT_APPEARANCE;
+        return settings.getAppearance();
       case "voices.list":
         return deps.voices?.() ?? [];
       case "immersive.get":

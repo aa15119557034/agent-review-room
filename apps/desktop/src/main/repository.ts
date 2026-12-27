@@ -1,10 +1,11 @@
 import { assemblePrompt, withSourceContext } from "@room/core";
-import { approveAndCreateRun, mergeSourceRefs, readSourceRefs, resolveSourceReference, runSourceRefs, sourceRefsCurrent, validateSourceRefs, type RunRow, type SqliteDatabase, ulid, type WriteQueue, writeTransaction } from "@room/db";
+import { approveAndCreateRun, getImageRef, mergeSourceRefs, readSourceRefs, resolveSourceReference, runSourceRefs, sourceRefsCurrent, validateSourceRefs, type RunRow, type SqliteDatabase, ulid, type WriteQueue, writeTransaction } from "@room/db";
 import {
   AgentModelSettings,
   BatchModel,
   DEFAULT_AGENT_MODEL_SETTINGS,
   DEFAULT_MEMORY_SOURCE,
+  ImageRef,
   MemorySource,
   VoiceProfile,
   type AgentProfile,
@@ -274,11 +275,17 @@ const parseAgentVoice = (raw: unknown): VoiceProfile | null => {
   }
 };
 
+/** 1A 的 avatar_ref 是任意字符串：不是 ImageRef 格式的一律当没有头像，别让整个列表过不了契约 */
+const parseAvatarRef = (raw: unknown): ImageRef | null => {
+  const parsed = ImageRef.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+};
+
 const toAgent = (row: Record<string, unknown>): AgentProfile => ({
   id: row["id"] as string,
   displayName: row["display_name"] as string,
   color: row["color"] as string,
-  avatarRef: (row["avatar_ref"] as string | null) ?? null,
+  avatarRef: parseAvatarRef(row["avatar_ref"]),
   roleNote: row["role_note"] as string,
   canDiscuss: row["can_discuss"] === 1,
   canSummarize: row["can_summarize"] === 1,
@@ -299,6 +306,8 @@ export interface UpsertAgentInput {
   id: string;
   displayName?: string;
   color?: string;
+  /** C-32：必须是存在的 avatar 用途图片；null = 去掉，省略 = 不改 */
+  avatarRef?: ImageRef | null;
   roleNote?: string;
   canDiscuss?: boolean;
   canSummarize?: boolean;
@@ -660,12 +669,19 @@ export class Repository {
     await writeTransaction(this.#db, this.#queue, () => {
       const existing = this.getAgentRow(input.id);
 
+      // 和写入在同一个事务里校验：这中间图片不会被清掉
+      if (input.avatarRef !== undefined && input.avatarRef !== null) {
+        if (getImageRef(this.#db, input.avatarRef)?.purpose !== "avatar") {
+          throw new RepositoryError("invalid_selection", "这张图片不能当头像（不存在或不是按头像选的）");
+        }
+      }
+
       if (existing === undefined) {
         this.#db
           .prepare(
             "INSERT INTO agents (id, display_name, color, role_note, can_discuss, can_summarize, can_execute, " +
               "node_id, profile_id, paused_by_user, substitute, model_settings, chat_persona, chat_profile_id, memory_source, " +
-              "voice, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              "voice, avatar_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           )
           .run(
             input.id,
@@ -684,6 +700,7 @@ export class Repository {
             input.chatProfileId ?? null,
             input.memorySource === undefined ? null : JSON.stringify(input.memorySource),
             input.voice === undefined || input.voice === null ? null : JSON.stringify(input.voice),
+            input.avatarRef ?? null,
             updatedAt,
             updatedAt,
           );
@@ -693,6 +710,7 @@ export class Repository {
       const columns: [keyof UpsertAgentInput, string][] = [
         ["displayName", "display_name"],
         ["color", "color"],
+        ["avatarRef", "avatar_ref"],
         ["roleNote", "role_note"],
         ["canDiscuss", "can_discuss"],
         ["canSummarize", "can_summarize"],
