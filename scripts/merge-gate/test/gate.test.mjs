@@ -26,8 +26,8 @@ function github(options = {}) {
   const add = (number, body, login, minute) =>
     (state.comments[number] ??= []).push({ id: ++id, user: user(login), body, html_url: `https://x/${id}`, updated_at: at(minute) });
   for (const { number } of state.pulls) {
-    add(number, verdict("小G"), OWNER, 10);
-    if (state.second) add(number, secondPass("小G"), OWNER, 11);
+    add(number, verdict("林离"), OWNER, 10);
+    if (state.second) add(number, secondPass("林离"), OWNER, 11);
   }
   const verifyRun = (extra) => ({ id: 1, path: ".github/workflows/verify.yml", status: "completed",
     conclusion: "success", check_suite_id: 1, created_at: at(1), html_url: "https://run", ...extra });
@@ -130,7 +130,7 @@ test("危险改动：缺第二遍不合；两遍都有就标记并合并", async
   await go(ready);
   assert.match(ready.wrote(/merge$/)[0].body.commit_title, /^【危险改动】/);
   assert.equal(ready.wrote(/labels$/).length, 1);
-  assert.match(ready.state.comments[7].at(-1).body, /；第二遍（Gemini Neon 高）https/);
+  assert.match(ready.state.comments[7].at(-1).body, /；第二遍（GPT Neon 高）https/);
 });
 
 test("合并失败：状态改回失败，下一轮能重试", async () => {

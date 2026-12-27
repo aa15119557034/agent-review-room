@@ -17,7 +17,7 @@ test("普通 PR：检查绿、对方通过就能合", () => {
 });
 
 test("结论评论只认恰好四行", () => {
-  const good = verdict("小G");
+  const good = verdict("林离");
   assert.equal(parseVerdict(good).sha, HEAD);
   assert.ok(parseVerdict(`\r\n${good.replaceAll("\n", "\r\n")}\r\n`));
   assert.ok(parseVerdict(good.replaceAll("：", ":").replace(HEAD, `\`${HEAD}\``)));
@@ -30,32 +30,32 @@ test("固定落款只对 C酱 放宽，而且只在末尾", () => {
   assert.ok(parseVerdict(secondPass("C酱") + FOOTER));
   assert.ok(parseVerdict(`${verdict("C酱")}\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`));
   assert.equal(parseVerdict(`${verdict("C酱")}\n\n---\n随便写的落款`), null);
-  assert.equal(parseVerdict(verdict("小G") + FOOTER), null);
+  assert.equal(parseVerdict(verdict("林离") + FOOTER), null);
   assert.equal(parseVerdict(`${verdict("C酱")}${FOOTER}\n再来一句`), null);
 });
 
 test("作者自己通过、别的账号冒名通过、模型不对，都不算", () => {
-  blocked(run({ comments: [said(verdict("C酱"), 10)] }), /还没有小G/);
-  blocked(run({ comments: [said(verdict("小G"), 10, "stranger")] }), /还没有小G/);
-  blocked(run({ comments: [said(verdict("小G", "通过", HEAD, "Claude Opus"), 10)] }), /还没有小G/);
-  blocked(run({ comments: [said(verdict("小G", "通过", HEAD, "Gemini（claude 代跑）"), 10)] }), /还没有小G/);
-  const byG = { branch: "gemini/G-1", commits: [commit("[gemini] G-1")],
-    runs: [{ ...pull().runs[0], headBranch: "gemini/G-1" }] };
+  blocked(run({ comments: [said(verdict("C酱"), 10)] }), /还没有林离/);
+  blocked(run({ comments: [said(verdict("林离"), 10, "stranger")] }), /还没有林离/);
+  blocked(run({ comments: [said(verdict("林离", "通过", HEAD, "Claude Opus"), 10)] }), /还没有林离/);
+  blocked(run({ comments: [said(verdict("林离", "通过", HEAD, "GPT（claude 代跑）"), 10)] }), /还没有林离/);
+  const byG = { branch: "codex/G-1", commits: [commit("[codex] G-1")],
+    runs: [{ ...pull().runs[0], headBranch: "codex/G-1" }] };
   assert.ok(run({ ...byG, comments: [said(verdict("C酱"), 10)] }).ok);
-  blocked(run({ ...byG, comments: [said(verdict("C酱", "通过", HEAD, "Gemini"), 10)] }), /还没有C酱/);
+  blocked(run({ ...byG, comments: [said(verdict("C酱", "通过", HEAD, "GPT"), 10)] }), /还没有C酱/);
 });
 
 test("通过只对当前提交有效", () => {
-  blocked(run({ comments: [said(verdict("小G", "通过", "b".repeat(40)), 10)] }), /当前提交/);
+  blocked(run({ comments: [said(verdict("林离", "通过", "b".repeat(40)), 10)] }), /当前提交/);
 });
 
 test("通过之后再提必须改就作废，评审总评和行内评论也算", () => {
-  const objection = "**【小G · 评审】**\n第 3 行必须改";
-  blocked(run({ comments: [said(verdict("小G"), 10), said(objection, 11)] }), /又提了/);
+  const objection = "**【林离 · 评审】**\n第 3 行必须改";
+  blocked(run({ comments: [said(verdict("林离"), 10), said(objection, 11)] }), /又提了/);
   blocked(run({ reviews: [said(objection, 11)] }), /又提了/);
-  assert.ok(run({ comments: [said(objection, 9), said(verdict("小G"), 10)] }).ok);
-  assert.ok(run({ comments: [said(verdict("小G"), 10), said(objection, 11, "stranger")] }).ok);
-  assert.ok(run({ comments: [said(verdict("小G"), 10), said(objection, 11), said(verdict("小G"), 12)] }).ok);
+  assert.ok(run({ comments: [said(objection, 9), said(verdict("林离"), 10)] }).ok);
+  assert.ok(run({ comments: [said(verdict("林离"), 10), said(objection, 11, "stranger")] }).ok);
+  assert.ok(run({ comments: [said(verdict("林离"), 10), said(objection, 11), said(verdict("林离"), 12)] }).ok);
 });
 
 test("换过目标分支，旧通过和旧检查都作废", () => {
@@ -64,13 +64,13 @@ test("换过目标分支，旧通过和旧检查都作废", () => {
 });
 
 test("作者判定", () => {
-  const both = { commits: [commit("[claude] a"), commit("[gemini] b")] };
+  const both = { commits: [commit("[claude] a"), commit("[codex] b")] };
   blocked(run(both), /还没有C酱/);
-  assert.ok(run({ ...both, comments: [said(verdict("小G"), 10), said(verdict("C酱"), 11)] }).ok);
+  assert.ok(run({ ...both, comments: [said(verdict("林离"), 10), said(verdict("C酱"), 11)] }).ok);
 
-  const old = { branch: "codex/x", runs: [{ ...pull().runs[0], headBranch: "codex/x" }] };
-  blocked(run({ ...old, commits: [commit("[codex] a")] }), /认不出作者/);
-  assert.ok(run({ ...old, commits: [commit("[codex] a"), commit("[claude] 接手\n\n作者：C酱")] }).ok);
+  const old = { branch: "deepseek/x", runs: [{ ...pull().runs[0], headBranch: "deepseek/x" }] };
+  blocked(run({ ...old, commits: [commit("[deepseek] a")] }), /认不出作者/);
+  assert.ok(run({ ...old, commits: [commit("[deepseek] a"), commit("[claude] 接手\n\n作者：C酱")] }).ok);
   // 合并提交按父提交数量认，标题写成 Merge 骗不过去。
   assert.equal(findAuthors("claude/x", [commit("Merge branch main", 2)], config).unclaimed.length, 0);
   assert.equal(findAuthors("claude/x", [commit("Merge branch main", 1)], config).unclaimed.length, 1);
@@ -79,34 +79,34 @@ test("作者判定", () => {
 });
 
 test("危险改动要两遍，第二遍要晚于第一遍、格式齐全", () => {
-  const pass = said(verdict("小G"), 10);
+  const pass = said(verdict("林离"), 10);
   blocked(run({ ...contract, comments: [pass] }), /第二遍/);
-  const ok = run({ ...contract, comments: [pass, said(secondPass("小G"), 11)] });
+  const ok = run({ ...contract, comments: [pass, said(secondPass("林离"), 11)] });
   assert.ok(ok.ok, ok.missing.join());
   assert.equal(ok.approvals[0].passes.length, 2);
-  blocked(run({ ...contract, comments: [said(secondPass("小G"), 9), pass] }), /第二遍/);
-  blocked(run({ ...contract, comments: [said(secondPass("小G"), 11)] }), /还没有小G/);
+  blocked(run({ ...contract, comments: [said(secondPass("林离"), 9), pass] }), /第二遍/);
+  blocked(run({ ...contract, comments: [said(secondPass("林离"), 11)] }), /还没有林离/);
   blocked(run({ ...contract, comments: [pass, said(secondPass("C酱"), 11)] }), /第二遍/);
-  blocked(run({ ...contract, comments: [pass, said(secondPass("小G", { sha: "b".repeat(40) }), 11)] }), /第二遍/);
-  blocked(run({ ...contract, comments: [pass, said(secondPass("小G", { result: "必须改" }), 11)] }), /又提了/);
-  blocked(run({ ...contract, comments: [pass, said(secondPass("小G"), 11), said("**【小G · 第二遍】**\n还是必须改", 12)] }), /又提了/);
+  blocked(run({ ...contract, comments: [pass, said(secondPass("林离", { sha: "b".repeat(40) }), 11)] }), /第二遍/);
+  blocked(run({ ...contract, comments: [pass, said(secondPass("林离", { result: "必须改" }), 11)] }), /又提了/);
+  blocked(run({ ...contract, comments: [pass, said(secondPass("林离"), 11), said("**【林离 · 第二遍】**\n还是必须改", 12)] }), /又提了/);
 });
 
 test("两人都写的危险改动，两人各要看两遍", () => {
-  const both = { ...contract, commits: [commit("[claude] a"), commit("[gemini] b")] };
-  const first = [said(verdict("小G"), 10), said(verdict("C酱"), 10)];
-  blocked(run({ ...both, comments: [...first, said(secondPass("小G"), 11)] }), /还缺C酱的第二遍/);
-  assert.ok(run({ ...both, comments: [...first, said(secondPass("小G"), 11), said(secondPass("C酱"), 11)] }).ok);
+  const both = { ...contract, commits: [commit("[claude] a"), commit("[codex] b")] };
+  const first = [said(verdict("林离"), 10), said(verdict("C酱"), 10)];
+  blocked(run({ ...both, comments: [...first, said(secondPass("林离"), 11)] }), /还缺C酱的第二遍/);
+  assert.ok(run({ ...both, comments: [...first, said(secondPass("林离"), 11), said(secondPass("C酱"), 11)] }).ok);
 });
 
 test("第二遍四件事都要写查了哪些文件，而且是这个 PR 改到的", () => {
-  const rest = secondPass("小G").split("\n").slice(5);
-  const withFirst = text => run({ ...contract, comments: [said(verdict("小G"), 10),
-    said(secondPass("小G", { items: [`未说明的删除：${text}`, ...rest] }), 11)] });
-  assert.ok(parseVerdict(secondPass("小G")).second);
-  assert.ok(parseVerdict(secondPass("小G").replace("测试被改松：", "测试被改松 :")));
-  assert.equal(parseVerdict(secondPass("小G", { items: rest })), null);
-  assert.equal(parseVerdict(secondPass("小G", { items: ["未说明的删除：", ...rest] })), null);
+  const rest = secondPass("林离").split("\n").slice(5);
+  const withFirst = text => run({ ...contract, comments: [said(verdict("林离"), 10),
+    said(secondPass("林离", { items: [`未说明的删除：${text}`, ...rest] }), 11)] });
+  assert.ok(parseVerdict(secondPass("林离")).second);
+  assert.ok(parseVerdict(secondPass("林离").replace("测试被改松：", "测试被改松 :")));
+  assert.equal(parseVerdict(secondPass("林离", { items: rest })), null);
+  assert.equal(parseVerdict(secondPass("林离", { items: ["未说明的删除：", ...rest] })), null);
   for (const good of ["全部文件，没有", "packages/schemas/src/a.ts 没有", "a.ts 没有", "packages/schemas/ 没有"])
     assert.ok(withFirst(good).ok, good);
   for (const bad of ["没问题", "N/A", "e.g. 无", "src/other.ts 没有", "docs/ 没有"]) blocked(withFirst(bad), /没写查了哪些文件/);
@@ -156,7 +156,7 @@ test("看不全就按危险算", () => {
 });
 
 test("改检查脚本的 PR 不能夹带业务代码，并且要提醒", () => {
-  const extra = { comments: [said(verdict("小G"), 10), said(secondPass("小G"), 11)] };
+  const extra = { comments: [said(verdict("林离"), 10), said(secondPass("林离"), 11)] };
   const mixed = run({ ...extra, files: [file(".github/workflows/verify.yml"), file("apps/desktop/src/renderer/a.ts")] });
   blocked(mixed, /夹带/);
   const clean = run({ ...extra, files: [file("scripts/verify.mjs"), file("docs/a.md")] });
@@ -181,7 +181,7 @@ test("检查：没跑、在跑、红、同名顶替、其他检查红", () => {
 });
 
 test("监工 issue 挡危险改动，处理它的 PR 除外", () => {
-  const comments = [said(verdict("小G"), 10), said(secondPass("小G"), 11)];
+  const comments = [said(verdict("林离"), 10), said(secondPass("林离"), 11)];
   const more = { supervisorIssues: [40, 41] };
   assert.ok(run({}, more).ok);
   blocked(run({ ...contract, comments }, more), /#40、#41/);
@@ -218,4 +218,24 @@ test("不归门禁管的 PR", () => {
   blocked(run({ draft: true }), /草稿/);
   blocked(run({ mergeable: false }), /冲突/);
   blocked(run({ mergeable: null }), /没算出/);
+});
+
+test("小G 停工后：他留下的提交由 C酱 审，C酱 写的不再认小G 的通过", () => {
+  const left = { branch: "gemini/G-1", commits: [commit("[gemini] G-1")],
+    runs: [{ ...pull().runs[0], headBranch: "gemini/G-1" }] };
+  assert.ok(run({ ...left, comments: [said(verdict("C酱"), 10)] }).ok);
+  blocked(run({ ...left, comments: [said(verdict("林离"), 10)] }), /还没有C酱/);
+  const old = "**【小G · 评审】**\n结论：通过\n提交：" + HEAD + "\n模型：Gemini";
+  assert.equal(parseVerdict(old), null);
+  blocked(run({ comments: [said(old, 10)] }), /还没有林离/);
+  // 接手人在小G 的分支上继续写：两位作者的评审人都是 C酱 时只要 C酱
+  const taken = { ...left, commits: [commit("[gemini] G-1"), commit("[codex] X-1")] };
+  assert.ok(run({ ...taken, comments: [said(verdict("C酱"), 10)] }).ok);
+});
+
+test("调度员【dot】的留言既不算通过也不算驳回", () => {
+  const note = "【dot】林离额度用完，恢复后继续。这条里有「必须改」三个字，引用一段：\n**【林离 · 评审】**\n结论：通过\n提交：" + HEAD + "\n模型：GPT";
+  assert.equal(parseVerdict(note), null);
+  blocked(run({ comments: [said(note, 10)] }), /还没有林离/);
+  assert.ok(run({ comments: [said(verdict("林离"), 10), said(note, 11)] }).ok);
 });
