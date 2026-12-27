@@ -232,3 +232,10 @@ test("小G 停工后：他留下的提交由 C酱 审，C酱 写的不再认小G
   const taken = { ...left, commits: [commit("[gemini] G-1"), commit("[codex] X-1")] };
   assert.ok(run({ ...taken, comments: [said(verdict("C酱"), 10)] }).ok);
 });
+
+test("调度员【dot】的留言既不算通过也不算驳回", () => {
+  const note = "【dot】林离额度用完，恢复后继续。这条里有「必须改」三个字，引用一段：\n**【林离 · 评审】**\n结论：通过\n提交：" + HEAD + "\n模型：GPT";
+  assert.equal(parseVerdict(note), null);
+  blocked(run({ comments: [said(note, 10)] }), /还没有林离/);
+  assert.ok(run({ comments: [said(verdict("林离"), 10), said(note, 11)] }).ok);
+});
