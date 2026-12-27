@@ -25,6 +25,7 @@ import {
 } from "../../lib/discussion";
 import { RECOMMENDED_NODES } from "../../lib/presets";
 import { useActions, useAppState } from "../hooks";
+import { AgentAvatar, Avatar, UserAvatar } from "../Avatar";
 import { MarkedText, ReplyBody } from "../Chart";
 import { hasMarkup } from "../../lib/markup";
 import { hasChart } from "../../lib/media";
@@ -359,7 +360,7 @@ function Entry({ entry }: { entry: TimelineEntry }) {
       return <RoundBar entry={entry} />;
     case "note":
       return (
-        <Bubble who="你" color="var(--ink)" meta={`${entry.message.roundId ? "插话" : "发言"} · ${formatClock(entry.message.createdAt)}`}>
+        <Bubble who="你" color="var(--ink)" avatar={<UserAvatar fallback="你" className="avatar" />} meta={`${entry.message.roundId ? "插话" : "发言"} · ${formatClock(entry.message.createdAt)}`}>
           <LongText id={entry.message.id} text={entry.message.content} />
         </Bubble>
       );
@@ -414,7 +415,7 @@ function TurnCard({ turn, reply }: { turn: Turn; reply: Message | null }) {
   const canRetry = roundOpen && ["timed_out", "failed", "absent_quota"].includes(turn.outcome) && !turn.supersededBy;
   const meta = [turn.onBehalfOf ? `代 ${agentName(d, turn.onBehalfOf)}` : null, label || (turn.outcome === "answered" ? "已答" : formatClock(turn.createdAt))].filter(Boolean).join(" · ");
   return (
-    <Bubble who={agentName(d, turn.agent)} color={agentColor(d, turn.agent)} meta={meta} state={turn.outcome} title={formatClock(turn.createdAt)}>
+    <Bubble who={agentName(d, turn.agent)} color={agentColor(d, turn.agent)} avatar={<AgentAvatar id={turn.agent} />} meta={meta} state={turn.outcome} title={formatClock(turn.createdAt)}>
       {text ? <LongText id={turn.id} text={text} live={live} /> : <p className="turn-empty">{live ? "正在思考…" : "（没有输出）"}</p>}
       {canRetry && (
         <button type="button" className="button-link" onClick={() => void actions.retryAgent(turn.roundId, turn.agent)}>
@@ -466,7 +467,7 @@ function SummaryCard({ entry }: { entry: Extract<TimelineEntry, { kind: "summary
   return (
     <article className="summary-card" style={{ "--agent": agentColor(d, entry.turn.agent) } as CSSProperties}>
       <div className="summary-head">
-        <span className="avatar" aria-hidden="true">{who.slice(0, 1)}</span>
+        <AgentAvatar id={entry.turn.agent} />
         <b>第 {entry.round.index} 轮汇总{plan ? ` → 方案 v${plan.version}` : ""}</b>
         <span className="summary-by">{who}{live ? " · 汇总中" : ""}</span>
         {sum && <span className="summary-count">{sum.answered}/{sum.expected} 参与</span>}
@@ -500,10 +501,10 @@ function SummaryCard({ entry }: { entry: Extract<TimelineEntry, { kind: "summary
   );
 }
 
-function Bubble(props: { who: string; color: string; meta: string; state?: string; title?: string; children: ReactNode }) {
+function Bubble(props: { who: string; color: string; meta: string; state?: string; title?: string; avatar?: ReactNode; children: ReactNode }) {
   return (
     <article className="bubble" data-state={props.state} style={{ "--agent": props.color } as CSSProperties}>
-      <div className="avatar" aria-hidden="true">{props.who.slice(0, 1)}</div>
+      {props.avatar ?? <Avatar name={props.who} />}
       <div className="bubble-body">
         <div className="bubble-meta" title={props.title}><b>{props.who}</b> · {props.meta}</div>
         <div className="bubble-content">{props.children}</div>
@@ -812,7 +813,7 @@ function Participant({ d, id, people }: { d: DiscussionState; id: string; people
   const ctx = st?.contextUsedPercent != null ? `上下文 ${Math.round(st.contextUsedPercent)}%${st.compactions ? ` · 压缩 ${st.compactions} 次` : ""}` : null;
   return (
     <li className="side-person" data-state={st?.availability ?? "unknown"} style={{ "--agent": a.color } as CSSProperties} title={[node, ctx].filter(Boolean).join(" · ")}>
-      <span className="avatar" aria-hidden="true">{a.displayName.slice(0, 1)}</span>
+      <AgentAvatar id={a.id} />
       <span className="side-person-name">
         {a.displayName}
         {a.canSummarize && <span className="side-person-role"> · 汇总</span>}

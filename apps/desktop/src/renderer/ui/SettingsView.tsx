@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { NodeInfo } from "@room/schemas";
 import { useActions, useAppState, useIsMock } from "./hooks";
+import { AppearanceSection } from "./AppearanceSection";
 import { AgentsSection, NodesSection } from "./NodesAndAgents";
 import { GithubSettings } from "./notes/GithubSettings";
 import { PacksSettings } from "./PacksSettings";
@@ -9,11 +10,11 @@ import "./settings.css";
 
 /**
  * 设置页（C-50）：左边分区、右边一页，和「秘书」页一个样子，不再套在旧的单次评审三栏里。
- * 分区：连接（节点）/ 秘书接入 / 笔记同步 / 扩展包 / 资料与维护 / 关于。
+ * 分区：连接（节点）/ 秘书接入 / 外观 / 笔记同步 / 扩展包 / 资料与维护 / 关于。
  * 「资料与维护」沿用 view = "workspace"（别处也会跳过来），其余分区记在本组件里。
  * Token 只写不读：保存后输入框清空，界面只显示"已保存"，永远拿不到已保存的值。
  */
-type SectionId = "connect" | "agents" | "sync" | "packs" | "data" | "about";
+type SectionId = "connect" | "agents" | "look" | "sync" | "packs" | "data" | "about";
 
 const SECTIONS: readonly { id: SectionId; label: string; hint: string; icon: ReactNode }[] = [
   { id: "connect", label: "连接", hint: "秘书所在的电脑", icon: <path d="M9.5 14.5l5-5M8 11l-2 2a3.5 3.5 0 0 0 5 5l2-2M16 13l2-2a3.5 3.5 0 0 0-5-5l-2 2" /> },
@@ -25,6 +26,18 @@ const SECTIONS: readonly { id: SectionId; label: string; hint: string; icon: Rea
       <>
         <circle cx="12" cy="8.5" r="3.5" />
         <path d="M5 19.5c1-3.4 3.6-5 7-5s6 1.6 7 5" />
+      </>
+    ),
+  },
+  {
+    id: "look",
+    label: "外观",
+    hint: "头像、名字、背景",
+    icon: (
+      <>
+        <rect x="4" y="5" width="16" height="14" rx="3" />
+        <circle cx="9" cy="10" r="1.6" />
+        <path d="M5 17.5l5-4.5 3.5 3 2.5-2 3.5 3.5" />
       </>
     ),
   },
@@ -138,6 +151,7 @@ export function SettingsView({ notice }: { notice?: ReactNode }) {
               </>
             )}
             {section === "agents" && <AgentsSection nodes={nodes ?? []} onNodesChanged={reloadNodes} onGoConnect={() => go("connect")} />}
+            {section === "look" && <AppearanceSection />}
             {section === "sync" && <GithubSettings />}
             {section === "packs" && <PacksSettings />}
             {section === "about" && <AboutSection />}

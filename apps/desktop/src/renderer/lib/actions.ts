@@ -5,6 +5,7 @@ import { appendEvents, applyEvent, emptyDraft, type AppState } from "./state";
 import { ControlFailure, describeFailure, type RoomClient } from "./client";
 import type { Store } from "./store";
 import { createDiscussionActions } from "./discussion-actions";
+import { createAppearanceActions } from "./appearance-actions";
 import { createChatActions } from "./chat-actions";
 import { createConsoleActions } from "./console-actions";
 import { createNotesActions } from "./notes-actions";
@@ -45,6 +46,8 @@ export function createActions(store: Store<AppState>, client: RoomClient) {
       await chat.openConversation(conversationId);
     },
   });
+
+  const appearance = createAppearanceActions(store, client, fail, disc.updateAgent);
 
   /** 防止快速切换项目时，旧项目的查询结果覆盖新项目 */
   let loadToken = 0;
@@ -109,6 +112,7 @@ export function createActions(store: Store<AppState>, client: RoomClient) {
     notes,
     packs,
     world,
+    appearance,
 
     goChat() {
       store.set((s) => ({ ...s, view: "chat" }));

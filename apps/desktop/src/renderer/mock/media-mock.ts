@@ -1,17 +1,20 @@
 import {
   CODEX_DRAW_QUOTA_THRESHOLD_PERCENT,
+  DEFAULT_APPEARANCE,
   DEFAULT_IMMERSIVE_SETTINGS,
   MEDIA_JOB_TRANSITIONS,
   canTransition,
   pickMessageMediaJobs,
   type AgentChatMessage,
   type AgentProfile,
+  type AppearanceSettings,
   type ChatAttachment,
   type CommandRequest,
   type ControlEvent,
   type DrawRequest,
   type DrawRoutePreview,
   type ImmersiveDeferral,
+  type ImageRef,
   type ImmersiveSettings,
   type MediaCancelReason,
   type MediaIntent,
@@ -32,6 +35,7 @@ import { MockError, id, now, sha256Hex } from "./util";
  * - 授权由「后端」按发起方式填：你点「画」= user_tap，你点「播放」= user_play，「用语音回」= reply_as_voice，沉浸模式 = immersive
  * - source 以存下来的消息为准（作者对不上 validation_failed），用谁的声音只看回答的作者
  * - 沉浸模式入队时按最近 60 分钟占名额，超了就退回（immersiveDeferred = hourly_limit）
+ * - 头像 / 背景（D-30b）：image.pick 记下用途，appearance.update / agent.update 用途对不上就 validation_failed（和 main 一样）
  *
  * 和其他 mock 一样只是演示和界面开发用：图片是画出来的 SVG，声音是一段提示音，转写是假的。
  * 浏览器里没有 room-image:// 和 room-audio://，所以 url() 把引用换成 data: 地址（只在 ?mock 时装进 lib/media）。
@@ -78,7 +82,17 @@ export function createMediaMock(ctx: MediaMockContext, options: MediaMockOptions
     clips: new Map<string, SpeechClip>(),
     immersive: new Map<string, ImmersiveSettings>(),
     picks: 0,
+    /** image.pick 选出来的头像 / 背景引用 → 用途 */
+    pickedImages: new Map<string, "avatar" | "background">(),
+    appearance: initialAppearance(),
   };
+
+  function requireImage(ref: ImageRef, purpose: "avatar" | "background") {
+    if (m.pickedImages.get(ref) !== purpose) {
+      const what = purpose === "avatar" ? "头像" : "背景";
+      throw new MockError("validation_failed", `这张图片不能当${what}（不存在或不是按${what}选的），请重新选一张`);
+    }
+  }
   let quotaExhaustOnce = options.quotaExhaustOnce ?? false;
 
   const agent = (aid: string) => ctx.agents().find((a) => a.id === aid);
@@ -125,6 +139,31 @@ export function createMediaMock(ctx: MediaMockContext, options: MediaMockOptions
     let bin = "";
     new Uint8Array(buf.buffer).forEach((b) => (bin += String.fromCharCode(b)));
     return `data:audio/wav;base64,${btoa(bin)}`;
+  }
+
+  /** 演示用的头像：色底上一个简笔小人 */
+  function avatarSvg(hue: number): string {
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">` +
+      `<rect width="256" height="256" fill="hsl(${hue} 60% 72%)"/>` +
+      `<circle cx="128" cy="104" r="52" fill="hsl(${(hue + 30) % 360} 45% 28%)"/>` +
+      `<path d="M36 256c6-64 46-92 92-92s86 28 92 92z" fill="hsl(${(hue + 30) % 360} 45% 28%)"/>` +
+      `</svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  /** 演示用的背景图：天、太阳、两层山，深浅都有，好看出字还读不读得清 */
+  function sceneSvg(hue: number): string {
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600" viewBox="0 0 1200 1600" preserveAspectRatio="xMidYMid slice">` +
+      `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 45%)"/>` +
+      `<stop offset="1" stop-color="hsl(${(hue + 150) % 360} 80% 82%)"/></linearGradient></defs>` +
+      `<rect width="1200" height="1600" fill="url(#s)"/>` +
+      `<circle cx="860" cy="420" r="150" fill="#fff4c4"/>` +
+      `<path d="M0 1060L320 700l300 340 220-220 360 380v400H0z" fill="hsl(${(hue + 20) % 360} 35% 34%)"/>` +
+      `<path d="M0 1300l260-200 380 260 300-190 260 180v250H0z" fill="hsl(${(hue + 40) % 360} 40% 16%)"/>` +
+      `</svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }
 
   // ------------------------------------------------------------ 任务状态机
@@ -317,6 +356,9 @@ export function createMediaMock(ctx: MediaMockContext, options: MediaMockOptions
       for (const j of m.jobs) if (j.source.kind === "chat" && messageIds.includes(j.source.messageId)) cancel(j, reason);
     },
 
+    /** agent.update 带 avatarRef 时核对用途（讨论 mock 调） */
+    requireImage,
+
     /** 演示数据：一张图、一个文件 */
     async seedAttachment(kind: "image" | "file"): Promise<ChatAttachment> {
       return pick(kind);
@@ -343,6 +385,26 @@ export function createMediaMock(ctx: MediaMockContext, options: MediaMockOptions
   // ------------------------------------------------------------ commands / queries
 
   const commands = {
+    async "image.pick"(req: CommandRequest<"image.pick">) {
+      const purpose = req.purpose;
+      if (purpose !== "avatar" && purpose !== "background") throw new MockError("validation_failed", "这种用途的选图还没上线");
+      const ref = id("img");
+      const hue = (++m.picks * 97 + 20) % 360;
+      m.urls.set(ref, purpose === "avatar" ? avatarSvg(hue) : sceneSvg(hue + 180));
+      m.pickedImages.set(ref, purpose);
+      return { ref };
+    },
+
+    async "appearance.update"(req: CommandRequest<"appearance.update">) {
+      const { userDisplayName, userAvatarRef, chatBackground } = req;
+      if (userAvatarRef) requireImage(userAvatarRef, "avatar");
+      if (chatBackground?.kind === "image") requireImage(chatBackground.ref, "background");
+      if (userDisplayName !== undefined) m.appearance.userDisplayName = userDisplayName;
+      if (userAvatarRef !== undefined) m.appearance.userAvatarRef = userAvatarRef;
+      if (chatBackground !== undefined) m.appearance.chatBackground = clone(chatBackground);
+      return clone(m.appearance);
+    },
+
     async "chat.attachment.pick"(req: CommandRequest<"chat.attachment.pick">) {
       return pick(req.kind);
     },
@@ -449,6 +511,9 @@ export function createMediaMock(ctx: MediaMockContext, options: MediaMockOptions
   };
 
   const queries = {
+    async "appearance.get"() {
+      return clone(m.appearance);
+    },
     async "chat.stickers.list"() {
       return clone(m.stickers);
     },
@@ -499,9 +564,14 @@ export function createMediaMock(ctx: MediaMockContext, options: MediaMockOptions
       m.stickers.length = 0;
       m.clips.clear();
       m.immersive.clear();
+      m.pickedImages.clear();
+      m.appearance = initialAppearance();
     },
   };
 }
+
+/** 演示数据里你叫「江浩」；头像和背景没设过 */
+const initialAppearance = (): AppearanceSettings => ({ ...structuredClone(DEFAULT_APPEARANCE), userDisplayName: "江浩" });
 
 function quotaTextShort(q: SubscriptionQuota | null): string {
   if (!q || !q.fiveHour || !q.weekly) return "读不到";

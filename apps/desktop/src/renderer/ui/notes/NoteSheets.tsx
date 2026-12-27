@@ -15,6 +15,7 @@ import {
 import { conversationTitle, previewText, shortTime } from "../../lib/chat";
 import { agentColor, agentName } from "../../lib/discussion";
 import { useActions, useAppState } from "../hooks";
+import { AgentAvatar } from "../Avatar";
 import { useDialog } from "../dialog";
 
 /**
@@ -121,7 +122,7 @@ function NoteSheet({ sheet }: { sheet: Extract<NonNullable<NotesSheet>, { kind: 
               style={{ "--agent": agentColor(disc, a) } as CSSProperties}
               onClick={() => a !== agent && actions.notes.openNote(scope, a, agents)}
             >
-              <span className="avatar" aria-hidden="true">{name(a).slice(0, 1)}</span>
+              <AgentAvatar id={a} />
               {name(a)}
             </button>
           ))}

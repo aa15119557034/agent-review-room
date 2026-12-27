@@ -131,6 +131,8 @@ export interface DiscussionContext {
   tickMs: number;
   /** C-47：这位秘书在这个议题的最新笔记（拼进发给他的那份，Snapshot 记版本）；写汇总不带 */
   topicNote?(projectId: string, agent: string): { id: string; version: number; content: string } | null;
+  /** D-30b：agent.update 带 avatarRef 时核对这张图是按头像选的，不是就抛 validation_failed */
+  requireAvatar?(ref: string): void;
 }
 
 const SEED_AGENTS: AgentProfile[] = [
@@ -580,6 +582,7 @@ export function createDiscussionMock(ctx: DiscussionContext, options: Discussion
 
     async "agent.update"(req: any) {
       const { type: _t, id: _i, ...patch } = req;
+      if (patch.avatarRef) ctx.requireAvatar?.(patch.avatarRef);
       // 和 D-22e 一致：不存在就新建，新建必须给名字和颜色
       if (!d.agents.some((x) => x.id === req.id)) {
         if (!req.displayName || !req.color) throw new MockError("validation_failed", "新建参与者需要名字和颜色");
