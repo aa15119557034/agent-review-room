@@ -82,11 +82,40 @@ def patch_kaldifst_paths():
     kaldifst._room_patched = True
 
 
+def patch_sentencepiece_paths():
+    """Windows：SentencePiece 的 C++ 代码打不开含中文的路径（bpe.model 报「文件不存在」）。
+
+    路径含非 ASCII 字符时改由 Python 读文件，把字节交给它；ASCII 路径原样传，行为不变。
+    构造参数 model_file=、位置参数、Init、Load、load 最后都走 LoadFromFile，接这一处就够；
+    load_from_file 是它的别名（指着原函数），要一起换。
+    """
+    try:
+        import sentencepiece
+    except ImportError:
+        return
+    if getattr(sentencepiece, "_room_patched", False):
+        return
+    processor = sentencepiece.SentencePieceProcessor
+    load_from_file = processor.LoadFromFile
+
+    def load(self, arg):
+        if not isinstance(arg, str) or arg.isascii():
+            return load_from_file(self, arg)
+        with open(arg, "rb") as handle:
+            return self.LoadFromSerializedProto(handle.read())
+
+    processor.LoadFromFile = load
+    processor.load_from_file = load
+    sentencepiece._room_patched = True
+
+
 def load_model():
     sys.path.insert(0, INDEXTTS_ROOT)
     if os.name == "nt":
         patch_kaldifst_paths()
     import torch  # noqa: F401  (让日志里能看到用的是 cpu 还是 cuda)
+    if os.name == "nt":
+        patch_sentencepiece_paths()  # 放在 import torch 之后，两个库的加载先后和原来一样
     from indextts.infer_v2 import IndexTTS2
 
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
