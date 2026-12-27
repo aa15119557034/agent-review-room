@@ -1155,6 +1155,13 @@ select {
     background: rgb(247 247 249 / 0.96);
   }
 
+  @media (prefers-color-scheme: dark) {
+    .chat-composer {
+      border-top-color: var(--rule);
+      background: color-mix(in srgb, var(--paper) 96%, transparent);
+    }
+  }
+
   .chat-compose-main {
     min-height: 0;
     padding: 0;
