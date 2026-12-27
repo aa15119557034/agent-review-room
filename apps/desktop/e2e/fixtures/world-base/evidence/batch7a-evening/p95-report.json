@@ -95,8 +95,8 @@
     ],
     "fov": 55
   },
-  "base": "625a4944a6ecdd3867c8a37f6d518b430614d5b2",
-  "candidate": "b446335005ef6373e55f0b80f8a13edd2f11d8ef",
+  "base": "20c72608c64a4657b7c0a1d8f27fbd93af2d490f",
+  "candidate": "146abc1663ef028a78427c2ed234a9205b457e6a",
   "evening": true,
   "width": 1440,
   "height": 900,
@@ -121,32 +121,32 @@
     {
       "round": 1,
       "side": "base",
-      "ratioToReference": 1.0317
+      "ratioToReference": 1.0245
     },
     {
       "round": 1,
       "side": "candidate",
-      "ratioToReference": 1.025
+      "ratioToReference": 1
     },
     {
       "round": 2,
       "side": "candidate",
-      "ratioToReference": 1.0034
+      "ratioToReference": 0.9941
     },
     {
       "round": 2,
       "side": "base",
-      "ratioToReference": 0.9966
+      "ratioToReference": 1
     },
     {
       "round": 3,
       "side": "base",
-      "ratioToReference": 1.0014
+      "ratioToReference": 1.0057
     },
     {
       "round": 3,
       "side": "candidate",
-      "ratioToReference": 0.9899
+      "ratioToReference": 0.9943
     }
   ],
   "views": [
@@ -154,167 +154,167 @@
       "name": "art-a-street",
       "base": {
         "roundsMs": [
-          9.488,
-          10.066,
-          9.553
+          13.021,
+          10.875,
+          10.497
         ],
-        "medianMs": 9.553
+        "medianMs": 10.875
       },
       "candidate": {
         "roundsMs": [
-          10.461,
-          10.47,
-          11.404
+          10.313,
+          10.352,
+          10.739
         ],
-        "medianMs": 10.47
+        "medianMs": 10.352
       }
     },
     {
       "name": "art-b-konbini",
       "base": {
         "roundsMs": [
-          10.549,
-          10.332,
-          10.697
+          11.493,
+          10.748,
+          10.963
         ],
-        "medianMs": 10.549
+        "medianMs": 10.963
       },
       "candidate": {
         "roundsMs": [
-          10.51,
-          10.748,
-          10.405
+          10.666,
+          11.002,
+          10.787
         ],
-        "medianMs": 10.51
+        "medianMs": 10.787
       }
     },
     {
       "name": "art-c-alley",
       "base": {
         "roundsMs": [
-          9.654,
-          9.626,
-          9.715
+          11.273,
+          10.17,
+          10.35
         ],
-        "medianMs": 9.654
+        "medianMs": 10.35
       },
       "candidate": {
         "roundsMs": [
-          9.949,
-          9.66,
-          9.814
+          10.207,
+          10.083,
+          10.306
         ],
-        "medianMs": 9.814
+        "medianMs": 10.207
       }
     },
     {
       "name": "art-d-laundry",
       "base": {
         "roundsMs": [
-          7.233,
-          7.368,
-          7.298
+          8,
+          7.619,
+          7.909
         ],
-        "medianMs": 7.298
+        "medianMs": 7.909
       },
       "candidate": {
         "roundsMs": [
-          7.279,
-          7.643,
-          7.341
+          7.691,
+          7.671,
+          7.75
         ],
-        "medianMs": 7.341
+        "medianMs": 7.691
       }
     },
     {
       "name": "sample-e-harbour",
       "base": {
         "roundsMs": [
-          11.263,
-          10.599,
-          10.793
+          12.648,
+          11.914,
+          11.521
         ],
-        "medianMs": 10.793
+        "medianMs": 11.914
       },
       "candidate": {
         "roundsMs": [
-          11.337,
-          10.896,
-          11.049
+          11.322,
+          11.269,
+          11.341
         ],
-        "medianMs": 11.049
+        "medianMs": 11.322
       }
     },
     {
       "name": "sample-f-hillside",
       "base": {
         "roundsMs": [
-          7.149,
-          7.195,
-          7.211
+          7.636,
+          7.613,
+          7.601
         ],
-        "medianMs": 7.195
+        "medianMs": 7.613
       },
       "candidate": {
         "roundsMs": [
-          7.291,
-          7.357,
-          7.338
+          7.574,
+          7.48,
+          7.722
         ],
-        "medianMs": 7.338
+        "medianMs": 7.574
       }
     },
     {
       "name": "sample-g-rail",
       "base": {
         "roundsMs": [
-          11.902,
-          11.292,
-          11.414
+          13.722,
+          12.056,
+          12.342
         ],
-        "medianMs": 11.414
+        "medianMs": 12.342
       },
       "candidate": {
         "roundsMs": [
-          12.129,
-          11.118,
-          11.639
+          13.253,
+          12.471,
+          11.83
         ],
-        "medianMs": 11.639
+        "medianMs": 12.471
       }
     },
     {
       "name": "sample-h-north",
       "base": {
         "roundsMs": [
-          5.058,
-          5.195,
-          5.346
+          5.481,
+          5.548,
+          5.446
         ],
-        "medianMs": 5.195
+        "medianMs": 5.481
       },
       "candidate": {
         "roundsMs": [
-          5.359,
-          5.346,
-          5.334
+          5.516,
+          5.52,
+          5.416
         ],
-        "medianMs": 5.346
+        "medianMs": 5.516
       }
     }
   ],
-  "maxCandidateRoundMs": 12.129,
+  "maxCandidateRoundMs": 13.253,
   "allRoundsWithin15ms": true,
   "walks": [
     {
       "test": "walking",
       "view": "first",
-      "metres": 13.5
+      "metres": 13.42
     },
     {
       "test": "walking",
       "view": "third",
-      "metres": 13.43
+      "metres": 13.45
     },
     {
       "test": "walking-20s",
