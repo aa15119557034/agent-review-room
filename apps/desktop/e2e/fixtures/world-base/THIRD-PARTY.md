@@ -103,3 +103,7 @@ Pillow. Run with `--check` to compare the palette and texels without writing.
 ### X-51 · 5e hillside and lighthouse
 
 Original placement and scale data for the two stands, outcrops and flower drifts. Reuses the existing canopy-grove broadleaf models, procedural grove-floor vegetation and stone, and Petalwake meadow flowers under their existing terms. No new external assets.
+
+### X-51 · 6a station cherry crowns
+
+Original procedural twig, folded leaf and five-petal blossom cutouts drawn at runtime in `src/sakura-canopy-5c.js`. Reuses the existing Sakuragaoka crown meshes, material helpers and GeoBuilder under their existing terms. No new external assets. Project reference 03 appears only in the comparison sheets.
