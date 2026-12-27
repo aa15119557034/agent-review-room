@@ -25,10 +25,10 @@ const STREET_BEAM = /* glsl */`
               * (1.0 - smoothstep(farEdge - 0.4, farEdge + 0.57, across));
     float strength = smoothstep(-6.1, -3.0, along)
                    * (1.0 - smoothstep(4.9, 6.3, along))
-                   * mix(0.40, 1.0, smoothstep(-5.15, 4.7, along));
-    // The shopfronts occlude the centre of the street. Keep the low sun
-    // on the east paving and let it die away just inside the parking lane.
-    float beam = gap * strength * smoothstep(1.45, 3.85, along);
+                   * mix(0.85, 1.0, smoothstep(-5.15, 4.7, along));
+    // The higher evening ray clears the opposite kerb. Carry the pole
+    // and sign shadows through the lit strip across both lanes.
+    float beam = gap * strength;
     if (beam < 0.001) return 0.0;
 
     // Project the east curb pole and the shop's A-board along the same light ray.
@@ -332,7 +332,7 @@ export function applyWetRoad({ root, ctx, reflections, zones = null, streetSunli
         ${zones ? '}' : ''}
       }
       ${streetSunlight ? `
-        outgoingLight += diffuseColor.rgb * vec3(0.54, 0.255, 0.10) * streetBeam(vWetLocal) * (1.0 - 0.42 * wetMask.g);
+        outgoingLight += diffuseColor.rgb * vec3(1.42, 0.66, 0.23) * streetBeam(vWetLocal) * (1.0 - 0.42 * wetMask.g);
       ` : ''}
       #include <opaque_fragment>`);
   };

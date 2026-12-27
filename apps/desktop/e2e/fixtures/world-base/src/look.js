@@ -36,6 +36,48 @@ vec3 wbNormal(vec2 uv, vec3 P) {
   vec3 n = normalize(cross(dx, dy));
   return dot(n, P) > 0.0 ? -n : n;
 }
+uniform highp sampler2DShadow tStreetShadow;
+uniform mat4 uViewToShadow;
+uniform float uDusk;
+uniform mat4 uViewToStreet;
+
+// The authored gap in wet-road.js is absent from the shadow map.
+// Intersect the view ray with its sloping shaft in station space.
+float shopShaft(vec3 viewRay, float range) {
+  vec3 origin = uViewToStreet[3].xyz - vec3(.05, 0., 22.12);
+  vec3 dir = mat3(uViewToStreet) * viewRay;
+  vec2 side = vec2(-.3511, .9363);
+  float crossRate = dot(dir.xz, side);
+  if (abs(crossRate) < .05) return 0.;
+  float t = -dot(origin.xz, side) / crossRate;
+  vec3 hit = origin + t * dir;
+  float along = dot(hit.xz, vec2(.9363, .3511));
+  float height = hit.y + .344 * along;
+  float width = 1.4 / abs(crossRate);
+  float visible = smoothstep(-width, width, t) * smoothstep(-width, width, range - t);
+  return visible * smoothstep(.05, .3, abs(crossRate)) * (1. - smoothstep(4., 6., abs(along)))
+       * smoothstep(-.8, .35, height) * (1. - smoothstep(1.3, 2.7, height));
+}
+
+// Integrate only sunlit air between the eye and the first surface.
+// The orthographic light projection makes the step constant in shadow space.
+vec3 streetShafts(vec3 viewRay, float range) {
+  float span = min(range, 32.);
+  vec3 stepDir = mat3(uViewToShadow) * viewRay * (span / 16.);
+  float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  vec3 p = uViewToShadow[3].xyz + jitter * stepDir;
+  float lit = 0.;
+  for (int i = 0; i < 16; ++i) {
+    vec3 margin = min(p, 1. - p);
+    float coverage = smoothstep(0., .025, min(min(margin.x, margin.y), margin.z));
+    lit += coverage * texture(tStreetShadow, p);
+    p += stepDir;
+  }
+  float forward = max(0., -normalize(stepDir).z);
+  float air = (lit / 16.) * (span / 32.) * (.085 + .105 * pow(forward, 4.));
+  return vec3(1., .56, .235) * (air + .13 * shopShaft(viewRay, range));
+}
+
 // Crease AO by distance to the occluding plane. A sample on another surface
 // occludes when it rises above the centre's plane (up) and the centre lies in
 // front of the sample's own plane; the amount depends only on h, the centre's
@@ -47,7 +89,8 @@ vec3 wbNormal(vec2 uv, vec3 P) {
 // and the weight rose again: the second band on the shop's back wall.)
 // A mailbox or hedge standing in front of a wall shows the camera its front
 // face; the wall behind it is behind that plane (h < 0) and gets nothing.
-float wbAO(vec2 uv, float d0) {
+float wbAO(vec2 uv, float d0, out vec3 bounce) {
+  bounce = vec3(0.);
   if (d0 > 90.0 || d0 >= uFar*0.9) return 1.0;
   const float R = 0.8;
   vec3 P = wbPos(uv), n = wbNormal(uv, P);
@@ -67,6 +110,12 @@ float wbAO(vec2 uv, float d0) {
       float up = smoothstep(0.06, 0.25, rise/max(L, 1e-4))*smoothstep(0.03, 0.12, rise);
       if (up <= 0.0 || L > 2.5*R) continue;
       float h = dot(wbNormal(s, S), P - S);   // centre's height above the sample's plane
+      // Diffuse return from visible neighbours facing this surface.
+      // Reuse the crease taps and reject backfaces and distant silhouettes.
+      if (uDusk > 0. && k == 1 && h > 0.) {
+        float facing = clamp(rise * h / max(L * L, .001), 0., 1.);
+        bounce += min(texture(tColor, s).rgb, vec3(1.5)) * facing * up * (1. - smoothstep(.5, 1.6, L));
+      }
       float near = smoothstep(-0.04, 0.0, h)*(1.0 - smoothstep(0.0, 0.6*R, h));
       // Loose range cut only for occluders far beyond the radius (no effect near a crease).
       occ += up*near*(1.0 - smoothstep(1.5*R, 2.5*R, L));
@@ -230,6 +279,8 @@ export function createLook(renderer, camera) {
     return THREE.MathUtils.smoothstep(d, 0, shFade);
   };
   Object.assign(mat.uniforms, {
+    uViewToStreet: { value: new THREE.Matrix4() }, uViewToShadow: { value: new THREE.Matrix4() },
+    tStreetShadow: { value: null }, uDusk: { value: 0 },
     tWorldDepth: pipeline.uDepth, uNear: { value: camera.near }, uFar: { value: camera.far },
     uProjScale: { value: 1 }, uAO: { value: 0.55 },
     uLandHaze: { value: new THREE.Vector4(.8, .83, .88, .55) },
@@ -272,7 +323,9 @@ export function createLook(renderer, camera) {
     float wbCrown = wbCrownMask(wbSurfaceMask);
     // Contact shadows (ZZZ refs: crates, benches, eaves all sit in soft dark creases).
     if (uAO*uToon > 0.0) {
-      float wbA = wbAO(uv, wbDepth(uv)), wbAk = uAO*uToon*mix(1.0, 0.12, wbCrown);
+      vec3 bounce;
+      float wbA = wbAO(uv, wbDepth(uv), bounce), wbAk = uAO*uToon*mix(1.0, 0.12, wbCrown);
+      col += min(col, vec3(.5)) * bounce * (.58 * uDusk * wbAk) * (1. - smoothstep(45., 90., wbDepth(uv)));
       col *= mix(1.0, wbA, wbAk);
       col *= mix(vec3(1.0), uShAO, (1.0 - wbA)*wbAk*uShOn); // creases fall into blue-violet, not grey
     }
@@ -316,6 +369,10 @@ export function createLook(renderer, camera) {
     vec3 air = uLandHaze.rgb * max(hazeY * 1.15, uLandHaze.a);
     col = mix(col, air, .68 * wbHaze);
     col = mix(col, air * vec3(.68, .78, .95), scatter);
+    if (uDusk > 0. && land > 0.) {
+      vec3 shafts = streetShafts(normalize(vec3(ray, -1.)), range);
+      col += (shafts * (1. - smoothstep(.18, .9, hazeY)) + .24 * bloom) * uDusk * land;
+    }
     col *= uExposure;`, 'outline stage');
   // Station soft clip below the knee keeps anime mid-tones bright and saturated;
   // ACES stays for the high aerial view (whole-island HDR) and the toon-off comparison.
@@ -1349,8 +1406,19 @@ ${shingleSlope}
       // only a full-screen quad, so only sceneRT needs a depth attachment.
       pipeline.compRT.depthBuffer = false;
     },
-    render(scene, dt) {
-      mat.uniforms.uShOn.value = shBase * camIndoor();
+    render(scene, dt, key) {
+      const outside = camIndoor();
+      if (key?.shadow.map) {
+        const u = mat.uniforms;
+        camera.updateMatrixWorld();
+        u.tStreetShadow.value = key.shadow.map.depthTexture;
+        u.uViewToShadow.value.multiplyMatrices(key.shadow.matrix, camera.matrixWorld);
+        u.uViewToStreet.value.copy(camera.matrixWorld).setPosition(camera.position.x - key.target.position.x,
+          camera.position.y - key.target.position.y, camera.position.z - key.target.position.z);
+        const distance = camera.position.distanceTo(key.target.position);
+        u.uDusk.value = outside * key.color.r * (1 - THREE.MathUtils.smoothstep(distance, 160, 185));
+      }
+      mat.uniforms.uShOn.value = shBase * outside;
       mat.uniforms.uNear.value = camera.near;
       mat.uniforms.uFar.value = camera.far;
       mat.uniforms.uProjScale.value = 0.5 * mat.uniforms.uRes.value.y / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
