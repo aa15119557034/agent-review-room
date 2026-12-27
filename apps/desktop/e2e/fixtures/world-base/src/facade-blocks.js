@@ -399,8 +399,13 @@ function paintDisplays(ctx, ectx, cell, evening) {
       rect(ink, 164, 105, 55, 57); rect('#2f514e', 167, 108, 49, 51);
       for (let j = 0; j < 5; j++) rect(paper, 175, 115 + j * 8, j ? 19 + j * 4 : 26, j ? 2 : 4);
     } else {
-      rect('#34453f', 10, 61, 236, 154);
-      for (const [x, y] of [[37, 128], [94, 137], [155, 126], [215, 137], [58, 203], [132, 196], [199, 206]]) {
+      rect(evening ? '#ffbb69' : '#708783', 10, 61, 236, 154);
+      for (const x of [47, 208]) {
+        rect(ink, x - 1, 58, 2, 17);
+        oval(paper, x, 79, 14, 6);
+        oval('#fff9da', x, 81, 10, 4);
+      }
+      for (const [x, y] of [[42, 151], [215, 151], [58, 212], [199, 212]]) {
         for (let i = 0; i < 22; i++) {
           const a = (rng() - .5) * 2.2;
           oval(pick(rng, ['#39726a', '#75945a', '#a7ae64']), x + 17 * Math.sin(a), y - 33 - rng() * 18, 6, 21, a);
@@ -419,11 +424,17 @@ function paintDisplays(ctx, ectx, cell, evening) {
       rect('#2b364581', 87, 60, 82, 144);
     } else {
       const door = ctx.createLinearGradient(90, 66, 165, 204);
-      door.addColorStop(0, '#162432e8'); door.addColorStop(1, '#2e424df0');
+      door.addColorStop(0, evening ? '#ca6537' : '#162432e8');
+      door.addColorStop(1, evening ? '#ffda8c' : '#2e424df0');
       rect(door, 87, 60, 82, 144);
+      if (evening) {
+        for (let x = 94; x < 165; x += 6) rect('#ffeb9766', x, 67, 2, 133);
+        for (const y of [87, 147, 175]) rect(ink, 87, y, 82, 4);
+        for (const x of [104, 148]) rect(ink, x, 66, 3, 137);
+      }
       rect('#0f1725', 92, 65, 69, 4);
       rect('#edba712e', 117, 69, 31, 125);
-      rect('#17223587', 98, 161, 58, 31);
+      if (!evening) rect('#17223587', 98, 161, 58, 31);
       ctx.strokeStyle = '#d3ae77'; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(107, 113); ctx.lineTo(128, 86); ctx.lineTo(149, 113); ctx.stroke();
       rect(paper, 105, 110, 46, 25); rect(frame, 107, 112, 42, 21);
@@ -477,7 +488,8 @@ function paintDisplays(ctx, ectx, cell, evening) {
       const w = .9 * width * cell, h = .52 * rows * cell;
       ectx.save();
       ectx.fillStyle = '#000'; ectx.fillRect(x, y, w, h);
-      ectx.globalAlpha = col === 3 ? .63 : .48;
+      // Retain the silhouettes of the merchandise against the lit glass.
+      ectx.globalAlpha = .76;
       ectx.drawImage(ctx.canvas, x, y, w, h, x, y, w, h); ectx.restore();
     }
   }
@@ -502,6 +514,14 @@ function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
   rail(reveal, .5, .244, w * .94, .033, .15);
   rail(paint, .5, .799, w * .96, .063, .193);
   rail(paint, .5, .954, w, .11, .198);
+  for (const u of [.336, .666]) {
+    rail(reveal, u, .56, .126, .78 * h, .085, .18);
+    rail(brass, u, .56, .027, .75 * h, .02, .26);
+    for (const v of [.263, .798]) rail(edge, u, v, .175, .049, .115, .17);
+  }
+  if (display.col === 5) {
+    for (const u of [.185, .814]) rail(oak, u, .591, .292 * w, .049, .16);
+  }
   // Depth between the merchandise and the front rail is visible down the street.
   const rows = display.col === 0 ? 1 : 2;
   const levels = display.col === 0 ? [136, 200] : display.col === 3 ? [173]
@@ -527,8 +547,8 @@ function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
     rail(stone, .5, 1 + (min.y - (top + bottom) / 2) / h, .43 * w, top - bottom, depth);
     rail(trim, .5, 1 + (min.y - top) / h, .445 * w, .043, depth + .021);
   }
-  rail(brass, .661, .65, .043, .36, .042, .21);
-  for (const v of [.593, .707]) rail(brass, .661, v, .043, .036, .069, .167);
+  rail(brass, .63, .65, .043, .36, .042, .31);
+  for (const v of [.593, .707]) rail(brass, .63, v, .043, .036, .32, .01);
 }
 
 // 5a: Continuous paved sidewalk apron + raised stone curb + gutter in front of
@@ -729,18 +749,39 @@ function dressShopOutdoor(bucket, F, cube, pos, display, heightAt, y0, seed, eve
       box(wood, chx + cs * 0.15, floorY + 0.64, tz, 0.05, 0.38, 0.34);
     }
   } else if (display.col === 5) {
-    // 花: pair of wooden barrel flower planters with lush foliage & blooms
-    const leaf = new THREE.Color('#4d7a4f'), leafLt = new THREE.Color('#7ca356');
-    const bloom = new THREE.Color((seed & 2) ? '#e58692' : '#f0b856');
-    for (const dx of [-0.34, 0.34]) {
-      const fx = px + dx, fz = pz + (dx > 0 ? 0.14 : -0.06);
-      box(wood, fx, floorY + 0.28, fz, 0.46, 0.56, 0.46);
-      box(iron, fx, floorY + 0.16, fz, 0.48, 0.05, 0.48);
-      box(iron, fx, floorY + 0.42, fz, 0.48, 0.05, 0.48);
-      box(leaf, fx, floorY + 0.68, fz, 0.52, 0.30, 0.52);
-      box(leafLt, fx + 0.04, floorY + 0.84, fz, 0.38, 0.18, 0.38);
-      box(bloom, fx - 0.08, floorY + 0.90, fz + 0.06, 0.22, 0.14, 0.22);
-      box(cream, fx + 0.10, floorY + 0.86, fz - 0.06, 0.16, 0.12, 0.16);
+    // Tapered tubs and faceted sprays share the existing flat batch.
+    const tub = new THREE.CylinderGeometry(1, .81, 1, 12);
+    const bud = new THREE.IcosahedronGeometry(1);
+    const part = g => ({ pos: g.attributes.position.array, nrm: g.attributes.normal.array,
+      idx: g.index ? g.index.array : Array.from({ length: g.attributes.position.count }, (_, i) => i) });
+    const barrel = part(tub), petal = part(bud);
+    tub.dispose(); bud.dispose();
+    const leaf = new THREE.Color('#79af58'), jade = new THREE.Color('#389477');
+    const pink = new THREE.Color('#ff7391'), gold = new THREE.Color('#ffba39');
+    for (const dx of [-.29, .29]) {
+      const fx = px + dx, fz = pz + (dx > 0 ? .14 : -.06);
+      const { top } = sidewalkTopAt(F, fx, 5.38, 3.60, .24, heightAt, y0);
+      const h = dx > 0 ? .52 : .66;
+      const ring = (tint, y, r, height) => addPart(bucket, F, barrel, () => tint, null,
+        (a, b, c) => [fx + r * a, top + y + height * b, fz + r * c]);
+      ring(wood, h / 2 - .03, .245, h + .06);
+      ring(iron, h * .22, .239, .05);
+      ring(iron, h * .83, .269, .05);
+      ring(woodLt, h, .275, .066);
+      const spray = (tint, x, y, z, w, length, tilt) => addPart(bucket, F, petal, () => tint, null,
+        (a, b, c) => [fx + x + a * w + b * tilt, top + h + y + b * length, fz + z + c * w * .72]);
+      for (let j = 0; j < 9; j++) {
+        const x = .16 * Math.sin(j * 2.4), z = .15 * Math.cos(j * 2.4);
+        spray(j % 2 ? jade : leaf, x, .125, z, .104, .21, x * .95);
+      }
+      for (const [x, y, z] of [[0, .51, 0], [-.18, .36, .03], [.185, .4, .02], [.06, .28, .18], [-.12, .21, .2]]) {
+        spray(jade, x, y / 2, z, .021, y / 2, 0);
+        for (let j = 0; j < 5; j++) {
+          const a = j * Math.PI * .4;
+          spray(z > .19 ? cream : dx > 0 ? pink : gold, x + .063 * Math.sin(a), y + .063 * Math.cos(a), z, .063, .064, 0);
+        }
+        spray(dx > 0 ? gold : cream, x, y, z + .042, .049, .049, 0);
+      }
     }
   } else if (display.col === 1) {
     // 本/文具: outdoor bargain book rack + small sign
@@ -1470,7 +1511,15 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       t.slots.forEach((sl, i) => {
         const { cell } = shops[i];
         const w = sl.box.max.x - sl.box.min.x, h = sl.box.max.y - sl.box.min.y, z = sl.box.max.z + B.signLift;
-        quad(cl.sign, cell, [mir * (sl.box.min.x + sl.box.max.x) / 2, (sl.box.min.y + sl.box.max.y) / 2, z], [0, 1], w, h);
+        const x = mir * (sl.box.min.x + sl.box.max.x) / 2, y = (sl.box.min.y + sl.box.max.y) / 2 - .065;
+        const rim = (dy, width, height, depth, tint) => addPart(cl.flat, F0, solid, () => tint, null,
+          (a, b, c) => [x + a * width, y + dy + b * height, z + depth * (.5 + c)]);
+        rim(0, w + .14, h + .1, .21, roleColors.core);
+        for (const side of [-1, 1]) {
+          rim(side * (h / 2 + .035), w + .18, .075, .31, color('#d9aa66'));
+          rim(side * (h / 2 + .09), w + .24, .05, .34, roleColors.trim);
+        }
+        quad(cl.sign, cell, [x, y, z + .22], [0, 1], w, h);
         stats.signsH++; stats.words[cell.word] = (stats.words[cell.word] || 0) + 1;
       });
       t.vslots.forEach(sl => {
