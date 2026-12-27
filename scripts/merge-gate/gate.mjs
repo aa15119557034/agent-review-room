@@ -167,7 +167,8 @@ export async function runGate({ api, repo, config, mode, login, rulesets = [], l
       const base = bases.get(ref);
       if (!base) return;
       const pr = await readPull(api, root, number);
-      if (outOfScope(pr, config) || pr.draft) return;
+      // 列出之后可能刚被合并或关掉；这时 GitHub 不再给出能否合并，别往上面写过时的结论。
+      if (pr.state !== "open" || outOfScope(pr, config) || pr.draft) return;
       const result = decide(pr, contextFor(ref, base), config);
       results.push({ number, ...result });
       log(`#${number} ${result.ok ? "可以合" : `缺：${result.missing.join("；")}`}`);
