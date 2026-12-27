@@ -360,8 +360,13 @@ export function createMockBridge(options: MockOptions = {}): RoomBridge & {
   // 笔记（C-47）要查聊天的会话和议题，讨论和聊天拼 Prompt / 收回答要用笔记：晚绑定
   // eslint-disable-next-line prefer-const
   let notes: ReturnType<typeof createNotesMock>;
+  // 换秘书头像要核对图片用途（图片在多模态 mock 里）：同样晚绑定
   const discussion = createDiscussionMock(
-    { db, emit, find, setApproval, setRun, pushEvent, isTerminal, timers, tickMs, topicNote: (p, a) => notes.latestTopic(p, a) },
+    {
+      db, emit, find, setApproval, setRun, pushEvent, isTerminal, timers, tickMs,
+      topicNote: (p, a) => notes.latestTopic(p, a),
+      requireAvatar: (ref) => media.hooks.requireImage(ref, "avatar"),
+    },
     options.discussion,
   );
   Object.assign(commands, discussion.commands);
@@ -438,9 +443,6 @@ export function createMockBridge(options: MockOptions = {}): RoomBridge & {
     },
     async "runs.get"(req) {
       return find(db.runs, req.runId, "Run");
-    },
-    async "appearance.get"() {
-      return { userDisplayName: "江浩", userAvatarRef: null, chatBackground: { kind: "preset" as const, id: "plain" as const } };
     },
     async "settings.get"() {
       return { reviewerNode: node };

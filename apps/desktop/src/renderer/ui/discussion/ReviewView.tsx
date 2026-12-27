@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import type { PlanVersion } from "@room/schemas";
 import { STANCE_LABEL, agentColor, agentName, canDerive, diffLines } from "../../lib/discussion";
 import { useActions, useAppState } from "../hooks";
+import { AgentAvatar } from "../Avatar";
 import { HoldButton } from "../HoldButton";
 import { formatClock } from "../labels";
 import { FirstPlan } from "./FirstPlan";
@@ -263,7 +264,7 @@ function PlanTab({ plan, roundIndex, agents }: { plan: PlanVersion | undefined; 
           <ul>
             {tally.map((t) => (
               <li key={t.agent} style={{ "--agent": agentColor(d, t.agent) } as CSSProperties}>
-                <span className="avatar" aria-hidden="true">{agentName(d, t.agent).slice(0, 1)}</span>
+                <AgentAvatar id={t.agent} />
                 <span>{agentName(d, t.agent)}</span>
                 <span className="tally" data-kind={t.agree && !t.oppose ? "agree" : t.oppose ? "oppose" : "none"}>
                   {[t.agree ? `同意 ${t.agree}` : null, t.oppose ? `反对 ${t.oppose}` : null, t.none ? `没表态 ${t.none}` : null].filter(Boolean).join(" · ") || "没表态"}

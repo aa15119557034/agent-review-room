@@ -5,6 +5,7 @@ import { ModelSettings } from "./ModelSettings";
 import { VoiceSettings } from "./VoiceSettings";
 import { AgentEditor } from "./NodesAndAgents";
 import { useActions, useAppState } from "./hooks";
+import { AgentAvatar } from "./Avatar";
 import { formatTime } from "./labels";
 import { RECOMMENDED_NODES } from "../lib/presets";
 import { NodeWhy } from "./NodeWhy";
@@ -65,7 +66,7 @@ export function ConsoleView({ notice }: { notice: ReactNode }) {
                   style={agentStyle(a.color)}
                   onClick={() => void actions.agentConsole.selectAgent(a.id)}
                 >
-                  <span className="avatar" aria-hidden="true">{a.displayName.slice(0, 1)}</span>
+                  <AgentAvatar id={a.id} />
                   <span className="console-list-name">{a.displayName}</span>
                   <span className="console-list-state">{st ? AVAILABILITY_LABEL[st.availability] : "未知"}</span>
                 </button>
@@ -144,7 +145,7 @@ function AgentPage({ agent, st }: { agent: AgentProfile; st: AgentStatus | undef
   return (
     <article className="console-agent profile" style={agentStyle(agent.color)} aria-label={`${agent.displayName} 的资料`}>
       <header className="profile-head">
-        <span className="avatar profile-avatar" aria-hidden="true">{agent.displayName.slice(0, 1)}</span>
+        <AgentAvatar id={agent.id} className="avatar profile-avatar" />
         <h2>{agent.displayName}</h2>
         <p className="side-note">{[title, node].filter(Boolean).join(" · ")}</p>
         <div className="profile-buttons">
@@ -208,6 +209,7 @@ function AgentPage({ agent, st }: { agent: AgentProfile; st: AgentStatus | undef
 
       <h3 className="sheet-label">外观</h3>
       <section className="sheet-group profile-rows" aria-label="外观">
+        <AvatarRow agent={agent} />
         <ColorRow agent={agent} />
         <RowButton label="节点和权限" value={agent.profileId ?? "未配置"} onClick={() => setSheet("advanced")} />
       </section>
@@ -233,6 +235,29 @@ function RowButton({ label, value, onClick }: { label: string; value: string; on
       <span>{label}</span>
       <span className="profile-value">{value} ›</span>
     </button>
+  );
+}
+
+function AvatarRow({ agent }: { agent: AgentProfile }) {
+  const actions = useActions();
+  const [busy, setBusy] = useState(false);
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    await action();
+    setBusy(false);
+  };
+  return (
+    <div className="profile-row">
+      <span>头像</span>
+      {agent.avatarRef && (
+        <button type="button" className="button-link" disabled={busy} onClick={() => void run(() => actions.appearance.removeAgentAvatar(agent.id))}>
+          去掉
+        </button>
+      )}
+      <button type="button" className="button-pill" disabled={busy} onClick={() => void run(() => actions.appearance.changeAgentAvatar(agent.id))}>
+        更换
+      </button>
+    </div>
   );
 }
 

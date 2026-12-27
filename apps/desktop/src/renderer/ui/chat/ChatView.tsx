@@ -1,4 +1,7 @@
 import { ContextDetails } from "../WorkspaceView";
+import { AgentAvatar, UserAvatar } from "../Avatar";
+import { paneBackground } from "../../lib/appearance";
+import { imageSrc } from "../../lib/media";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect } from "react";
 import { CHAT_LIMITS, type AgentChatMessage, type ChatMessage, type ChatReplySlot, type ChatRun, type Conversation, type UserChatMessage } from "@room/schemas";
 import {
@@ -72,6 +75,9 @@ export function ChatView({ notice }: { notice: ReactNode }) {
   const available = useAppState((s) => s.chat.available);
   const open = useAppState((s) => s.chat.currentId !== null);
   const sheet = useAppState((s) => s.chat.sheet);
+  // 聊天背景（D-30b）只作用于右边这一栏，而且只在打开了会话时；默认底什么都不加
+  const appearance = useAppState((s) => s.appearance);
+  const bg = open ? paneBackground(appearance) : null;
   if (!available) {
     return (
       <main className="chat-unavailable">
@@ -84,7 +90,11 @@ export function ChatView({ notice }: { notice: ReactNode }) {
   return (
     <div className="chat" data-open={open ? "conversation" : "list"}>
       <ConversationList />
-      <main className="chat-pane">
+      <main
+        className="chat-pane"
+        data-bg={bg?.kind}
+        style={bg?.kind === "image" ? ({ "--chat-bg": `url("${imageSrc(bg.ref)}")` } as CSSProperties) : undefined}
+      >
         {notice}
         {open ? <ConversationPane /> : <ChatEmpty />}
       </main>
@@ -145,27 +155,13 @@ function useNames() {
 
 const agentStyle = (color: string) => ({ "--agent": color }) as CSSProperties;
 
-function Avatar({ label, color }: { label: string; color: string }) {
-  return (
-    <span className="avatar" aria-hidden="true" style={agentStyle(color)}>
-      {label.slice(0, 1)}
-    </span>
-  );
-}
-
 /** 群头像（画布草案）：成员的头像拼成 2×2 小方格，最多 4 格，不够的空着 */
-function GroupAvatar({ members, name, color }: { members: readonly string[]; name: (id: string) => string; color: (id: string) => string }) {
+function GroupAvatar({ members }: { members: readonly string[] }) {
   const cells = members.slice(0, 4);
   return (
     <span className="avatar avatar-group" aria-hidden="true">
       {[0, 1, 2, 3].map((i) =>
-        cells[i] === undefined ? (
-          <span key={i} className="avatar-cell avatar-cell-empty" />
-        ) : (
-          <span key={i} className="avatar-cell" style={agentStyle(color(cells[i]!))}>
-            {name(cells[i]!).slice(0, 1)}
-          </span>
-        ),
+        cells[i] === undefined ? <span key={i} className="avatar-cell avatar-cell-empty" /> : <AgentAvatar key={i} id={cells[i]!} className="avatar-cell" />,
       )}
     </span>
   );
@@ -236,9 +232,9 @@ function ConversationList() {
                   onClick={() => void actions.chat.openConversation(conv.id)}
                 >
                   {conv.kind === "group" ? (
-                    <GroupAvatar members={conv.members} name={name} color={color} />
+                    <GroupAvatar members={conv.members} />
                   ) : (
-                    <Avatar label={name(conv.members[0]!)} color={color(conv.members[0]!)} />
+                    <AgentAvatar id={conv.members[0]!} />
                   )}
                   <span className="chat-list-main">
                     <span className="chat-list-title">
@@ -517,7 +513,7 @@ function Timeline({ conv }: { conv: Conversation }) {
           const text = partialReplyText(liveText[i] ?? "");
           return (
             <li key={sl.id} className="chat-row" data-side="agent">
-              <Avatar label={name(sl.agent)} color={color(sl.agent)} />
+              <AgentAvatar id={sl.agent} />
               <div className="chat-bubble-wrap" style={agentStyle(color(sl.agent))}>
                 <div className="chat-meta">
                   <b>{nameWithTitle(sl.agent)}</b> · 回答中
@@ -586,7 +582,7 @@ function Entry({ entry, now, conv }: { entry: TimelineEntry; now: number; conv: 
     return (
       <li className="chat-row" data-side="agent" data-excluded={entry.excluded || undefined}>
         {check}
-        <Avatar label={name(am.agent)} color={color(am.agent)} />
+        <AgentAvatar id={am.agent} />
         <div className="chat-bubble-wrap" style={agentStyle(color(am.agent))}>
           <div className="chat-meta">
             <b>{nameWithTitle(am.agent)}</b>
@@ -663,16 +659,6 @@ function NoteLine({ conv, agent, runId }: { conv: Conversation; agent: string; r
   }
   if (rejected) return <p className="chat-note">笔记没存上：{REJECT_LABEL[rejected.reason]}（回答照常）</p>;
   return null;
-}
-
-/** 你的头像：草案里在你的气泡右边，名字的第一个字（appearance.userDisplayName；读不到写「我」） */
-function UserAvatar() {
-  const label = useAppState((s) => s.appearance?.userDisplayName ?? "我");
-  return (
-    <span className="avatar avatar-me" aria-hidden="true">
-      {[...label][0]}
-    </span>
-  );
 }
 
 function QuoteLine({ message, prefix }: { message: ChatMessage; prefix: string }) {
@@ -1087,9 +1073,7 @@ function Composer({ conv }: { conv: Conversation }) {
                   aria-selected={draft.mentions.kind === "agents" && draft.mentions.agents.includes(a)}
                   onClick={() => pick(a)}
                 >
-                  <span className="avatar avatar-sm" style={{ background: color(a) }} aria-hidden="true">
-                    {[...name(a)][0]}
-                  </span>
+                  <AgentAvatar id={a} className="avatar avatar-sm" />
                   {name(a)}
                 </button>
               ))}
@@ -1200,7 +1184,7 @@ function NewConversationSheet() {
                 checked={picked.includes(a.id)}
                 onChange={() => setPicked((p) => (p.includes(a.id) ? p.filter((x) => x !== a.id) : [...p, a.id]))}
               />
-              <Avatar label={a.displayName} color={a.color} />
+              <AgentAvatar id={a.id} />
               {a.displayName}
             </label>
           ))}
@@ -1269,7 +1253,7 @@ function SettingsSheet() {
                   checked={members.includes(a.id)}
                   onChange={() => setMembers((p) => (p.includes(a.id) ? p.filter((x) => x !== a.id) : [...p, a.id]))}
                 />
-                <Avatar label={a.displayName} color={a.color} />
+                <AgentAvatar id={a.id} />
                 {a.displayName}
               </label>
             ))}
@@ -1314,7 +1298,7 @@ function WindowsSection({ conv }: { conv: Conversation }) {
         const note = latest?.find((n) => n.agent === w.agent);
         return (
           <div key={w.agent} className="chat-window-row" style={agentStyle(color(w.agent))}>
-            <Avatar label={name(w.agent)} color={color(w.agent)} />
+            <AgentAvatar id={w.agent} />
             <div className="chat-window-info">
               <b>{name(w.agent)}</b>
               <span className="chat-note" data-warn={w.suggestSwitch || undefined}>

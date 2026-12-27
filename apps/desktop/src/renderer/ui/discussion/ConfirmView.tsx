@@ -5,6 +5,7 @@ import { noteKey, scopeKey } from "../../lib/notes";
 import { effortLabel, modelLabel } from "../../lib/models";
 import { useActions, useAppState } from "../hooks";
 import { imageSrc } from "../../lib/media";
+import { AgentAvatar } from "../Avatar";
 import { HoldButton } from "../HoldButton";
 import { CurrentSourceReferences } from "../CurrentSourceReferences";
 
@@ -88,7 +89,7 @@ export function ConfirmView() {
                     style={{ "--agent": agentColor(d, i.recipient) } as CSSProperties}
                     onClick={() => setSelected(i.recipient)}
                   >
-                    <span className="avatar" aria-hidden="true">{agentName(d, i.recipient).slice(0, 1)}</span>
+                    <AgentAvatar id={i.recipient} />
                     <span className="confirm-person-body">
                       <span className="confirm-person-line">
                         <b>{agentName(d, i.recipient)}{i.onBehalfOf ? `（代 ${agentName(d, i.onBehalfOf)}）` : ""}</b>

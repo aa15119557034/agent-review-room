@@ -1155,6 +1155,13 @@ select {
     background: rgb(247 247 249 / 0.96);
   }
 
+  @media (prefers-color-scheme: dark) {
+    .chat-composer {
+      border-top-color: var(--rule);
+      background: color-mix(in srgb, var(--paper) 96%, transparent);
+    }
+  }
+
   .chat-compose-main {
     min-height: 0;
     padding: 0;
@@ -3606,4 +3613,278 @@ select {
   font-size: 0.86em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* ================================================================ 头像图片（D-30b） */
+
+/* 首字照旧留在里面撑大小，有图时图盖满整格、首字藏起来；加载失败 React 会把图拿掉，首字就回来了 */
+.avatar,
+.avatar-cell {
+  position: relative;
+  overflow: hidden;
+}
+
+.avatar > img,
+.avatar-cell > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar[data-image],
+.avatar-cell[data-image] {
+  color: transparent;
+}
+
+/* @ 名单和笔记弹窗里的小头像固定成正方形（.avatar 的 flex-basis 会把它撑宽，图会被裁扁） */
+.avatar-sm,
+.note-people .avatar {
+  flex: none;
+}
+
+/* ================================================================ 设置 › 外观（D-30b） */
+
+.look {
+  display: grid;
+  gap: 10px;
+}
+
+.look-avatar-row,
+.look-name-row {
+  min-height: 60px;
+}
+
+.look-avatar-row .avatar {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 18px;
+}
+
+.profile-row > .button-pill,
+.profile-row > .button-link {
+  flex: none;
+  align-self: center;
+}
+
+.profile-row > label {
+  flex: 1 0 auto;
+}
+
+.look-name-row input {
+  flex: 0 1 15rem;
+  min-width: 0;
+}
+
+.look-backgrounds {
+  justify-items: start;
+}
+
+.look-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.look-choice {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  min-width: 0;
+  padding: 3px 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.look-choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.look-choice[aria-checked="true"] {
+  font-weight: 600;
+}
+
+.look-swatch {
+  display: grid;
+  place-items: center;
+  width: calc(100% - 6px);
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  color: var(--ink-soft);
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.look-swatch[data-bg="plain"] {
+  background: var(--paper);
+}
+
+.look-swatch[data-bg="paper"] {
+  background: var(--chat-paper);
+}
+
+.look-swatch[data-bg="night"] {
+  background: #14161d;
+}
+
+.look-swatch[data-bg="image"] {
+  background: var(--fill) var(--chat-bg, none) center / cover;
+}
+
+.look-choice[aria-checked="true"] .look-swatch {
+  box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink);
+}
+
+/* ================================================================ 聊天背景（D-30b）：只作用于右边的会话栏；默认底什么都不加 */
+
+:root {
+  --chat-paper: #f4eddf;
+  --chat-paper-pill: #eae1ce;
+  --chat-paper-rule: #e2d8c3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chat-paper: #221e18;
+    --chat-paper-pill: #302a22;
+    --chat-paper-rule: #383127;
+  }
+}
+
+.chat-pane[data-bg="paper"] {
+  --paper: var(--chat-paper);
+  --pill: var(--chat-paper-pill);
+  --fill: var(--chat-paper-pill);
+  --rule: var(--chat-paper-rule);
+}
+
+/* 夜色：浅色模式下也用一套深色变量。color 要显式写，不然继承的是外面算好的深色字 */
+.chat-pane[data-bg="night"] {
+  --paper: #14161d;
+  --sheet: #20222a;
+  --ink: #f2f2f5;
+  --ink-soft: #9a9aa2;
+  --rule: #2e3039;
+  --fill: #2e3039;
+  --selected: rgb(255 255 255 / 0.08);
+  --pill: #282a33;
+  --bubble-me: #22385a;
+  --seal: #e0574c;
+  --shadow-float: 0 6px 20px rgb(0 0 0 / 0.35);
+  --shadow-pop: 0 12px 36px rgb(0 0 0 / 0.5);
+  --active: #6fb3b5;
+  --good: #84b58b;
+  --bad: #e07a66;
+  --wait: #d7a64c;
+  --focus: #6fb3b5;
+  --chart-1: #6fb3b5;
+  --chart-2: #d7a64c;
+  --chart-3: #8fa0e0;
+  --chart-4: #9cc17a;
+  --chart-5: #c08fc2;
+  --chart-6: #72bde0;
+  --chart-7: #cf9a80;
+  --chart-8: #9fb0b6;
+  --immersive: #b59ae6;
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+/* 下面几处在深色模式里是单独写死的颜色，夜色底上照搬一遍 */
+.chat-pane[data-bg="night"] .chat-head {
+  background: rgb(255 255 255 / 0.03);
+}
+
+.chat-pane[data-bg="night"] .avatar-group {
+  background: #2c2c30;
+}
+
+.chat-pane[data-bg="night"] .avatar-cell-empty {
+  background: #3a3a3f;
+}
+
+.chat-pane[data-bg="night"] .chat-send:not(:disabled),
+.chat-pane[data-bg="night"] .chat-selectbar-go {
+  background: #f2f2f5;
+  color: #1c1c1e;
+}
+
+.chat-pane[data-bg="night"] .chat-menu {
+  background: rgb(40 40 44 / 0.95);
+}
+
+.chat-pane[data-bg="night"] .chat-picker {
+  background: rgb(40 40 44 / 0.97) !important;
+}
+
+.chat-pane[data-bg="night"] :is(.chat-bar-chip[data-tone="warn"], .chat-note-line[data-warn], .note-warn) {
+  background: #3a2a12;
+  color: #f2b765;
+}
+
+.chat-pane[data-bg="night"] .chat-bar-chip[data-tone="active"] {
+  background: #1d2a40;
+  color: #9dbdf0;
+}
+
+/* 我的图片：铺满裁切，上面蒙一层半透明的纸色；不在气泡里的小字再垫一块浅底，什么图上都读得清 */
+.chat-pane[data-bg="image"] {
+  background-image: linear-gradient(color-mix(in srgb, var(--paper) 60%, transparent), color-mix(in srgb, var(--paper) 60%, transparent)), var(--chat-bg);
+  background-position: center;
+  background-size: cover;
+}
+
+.chat-pane[data-bg="image"] :is(.chat-time, .chat-system, .chat-meta, .chat-note, .chat-memory, .chat-quote, .chat-older, .chat-timeline-empty, .chat-hint, .chat-selectbar-count, .source-usage, .field-error) {
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--paper) 88%, transparent);
+}
+
+.chat-pane[data-bg="image"] .speech-line {
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--paper) 88%, transparent);
+}
+
+.chat-pane[data-bg="image"] :is(.draw-offer, .source-references) {
+  background-color: color-mix(in srgb, var(--paper) 92%, transparent);
+}
+
+.chat-pane[data-bg="image"] .chat-timeline-empty {
+  margin-inline: auto;
+}
+
+.chat-pane[data-bg="image"] .chat-head {
+  background: color-mix(in srgb, var(--sheet) 88%, transparent);
+}
+
+.chat-pane[data-bg="image"] .chat-selectbar {
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+}
+
+@media (max-width: 720px) {
+  /* 手机的输入条自带一层浅灰底，换了背景时跟着背景走 */
+  .chat-pane[data-bg] .chat-composer {
+    border-top-color: var(--rule);
+    background: color-mix(in srgb, var(--paper) 96%, transparent);
+  }
+
+  .look-choices {
+    gap: 8px;
+  }
 }
