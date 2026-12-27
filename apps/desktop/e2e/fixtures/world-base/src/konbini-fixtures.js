@@ -410,7 +410,8 @@ function finishInterior(scene, ctx) {
 export async function loadKonbiniFixtures(ctx) {
   const { scene } = await new GLTFLoader().loadAsync('/konbini-interior/konbini-interior.glb');
   const warmInterior = new URLSearchParams(location.search).get('time') !== 'afternoon';
-  const areaFill = warmInterior ? '0.32, 0.31, 0.29' : '0.32, 0.36, 0.44';
+  // 5b: Distinct warm amber interior fill in evening (without blowing out) vs cool exterior twilight.
+  const areaFill = warmInterior ? '0.39, 0.27, 0.14' : '0.32, 0.36, 0.44';
   const materials = new Map();
   const toToon = (source) => {
     if (materials.has(source)) return materials.get(source);
@@ -509,7 +510,7 @@ export function shadeKonbiniFloor(floor, fixtures) {
   });
 
   const original = floor.material, material = original.clone();
-  const tileGrade = fixtures.userData.warmInterior ? 'vec3(0.96, 0.92, 0.84)' : 'vec3(1.0)';
+  const tileGrade = fixtures.userData.warmInterior ? 'vec3(0.98, 0.86, 0.68)' : 'vec3(1.0)';
   material.onBeforeCompile = (shader, renderer) => {
     original.onBeforeCompile.call(material, shader, renderer);
     shader.uniforms.uW1FloorToLot = { value: floorToLot };
@@ -551,7 +552,7 @@ export function shadeKonbiniFloor(floor, fixtures) {
         float slipW1 = smoothstep(-.17, .21, washW1 + .29 * (vW1Tile.z - .5));
         vec3 enamelW1 = mix(vec3(.90, .93, .98), vec3(1.03, 1.02, .99), vW1Tile.z);
         enamelW1 *= .956 + .080 * slipW1;
-        outgoingLight *= ${tileGrade} * shadeW1 * enamelW1 * (.96 + .215 * poolW1);
+        outgoingLight *= ${tileGrade} * shadeW1 * enamelW1 * (.95 + .15 * poolW1);
         #include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => `${original.customProgramCacheKey()}|w1-porcelain:${tileGrade}`;
@@ -577,9 +578,9 @@ export function softenKonbiniGlazing({ material, fixtures, front, corner, bottom
       vec3 w1Glass = (uW1GlassToLot * vec4(vW, 1.0)).xyz;
       bool w1Pane = w1Glass.y >= uW1GlassHeight.x && w1Glass.y <= uW1GlassHeight.y &&
         (wbW1Pane(w1Glass.xz, uW1GlassFront) || wbW1Pane(w1Glass.xz, uW1GlassCorner));
-      if (w1Pane) streak *= 0.16;
+      if (w1Pane) streak *= 0.10;
       col += vec3(1.0) * streak * 0.55;`)
     .replace('float a = uOpacity + fres * 0.35 + streak * 0.35;',
-      'float a = (w1Pane ? 0.13 : uOpacity) + fres * 0.35 + streak * 0.35;');
+      'float a = (w1Pane ? 0.09 : uOpacity) + fres * 0.35 + streak * 0.35;');
   material.needsUpdate = true;
 }
