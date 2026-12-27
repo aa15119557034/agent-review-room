@@ -111,3 +111,7 @@ Original procedural twig, folded leaf and five-petal blossom cutouts drawn at ru
 ### X-51 · 6b storefronts
 
 Original shop glazing, joinery, sign cases and flower tubs in `src/facade-blocks.js`, drawn and assembled procedurally with the existing Three.js (MIT) and facade assets under their existing terms. No new third-party materials. Project style reference 09 (282c5dbb, images/9.jpg) appears only in comparison sheets.
+
+### X-51 · 6c rear passage and laundry approach
+
+Original procedural pennants, cable runs, enamel signs, stonework and lamps using existing Three.js and Sakuragaoka builders (MIT). No new third-party assets. Project references 05 and 11 (282c5dbb) appear only in comparison sheets.
