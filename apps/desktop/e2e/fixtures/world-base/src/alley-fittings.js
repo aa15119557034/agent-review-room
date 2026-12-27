@@ -289,6 +289,58 @@ export function buildAlleyFittings(root, ctx, material, baseY, parcels, riser) {
     for (const y of [.24, 1.04, 1.86]) tube(f, '#8f9484', .016, .112, -.44, y, -.14);
   }
 
+  // Two service drops below the supply pipe, carried on porcelain stand-offs.
+  // Keep the low fabric and blades inside the existing 26 cm wall strip.
+  for (const [left, right] of [[-2.72, -.68], [.99, 3.35]]) {
+    for (const x of [left, right]) {
+      box(rear, deep, .074, .19, .06, x, 2.42, .03);
+      tube(rear, bronze, .016, .184, x, 2.45, .129, alongZ);
+      for (const z of [.135, .19]) tube(rear, enamel, .031, .027, x, 2.45, z, alongZ);
+    }
+    for (const [z, sag] of [[.135, .106], [.19, .164]]) {
+      const point = t => [left + (right - left) * t, 2.45 - 4 * sag * t * (1 - t), z];
+      for (let i = 0; i < 16; i++) {
+        rear.beam(material, seal, point(i / 16), point((i + 1) / 16), .014, .016, { uv: plain, extend: .002 });
+      }
+      if (z === .135) continue;
+      // Fold each pennant down a raised central seam. Tilt alternate tips.
+      for (const [j, ink] of ['#d58c38', '#348587', '#fff1c2', '#ca5841', '#418c99'].entries()) {
+        const t = .29 + j * .145, [x, y] = point(t);
+        const tip = [x + .026 * Math.sin(j * 4), y - .193 - .024 * (j % 2), .216];
+        const fold = [x, y, .197];
+        for (const side of [-1, 1]) {
+          const end = point(t + side * .054);
+          const g = new THREE.BufferGeometry().setFromPoints([fold, end, tip].map(v => new THREE.Vector3(...v)));
+          g.setIndex(side < 0 ? [0, 1, 2] : [0, 2, 1]);
+          g.computeVertexNormals();
+          for (let face = 0; face < 2; face++) {
+            rear.raw(material, ink, { p: g.attributes.position.array, n: g.attributes.normal.array,
+              u: new Float32Array(6), i: g.index.array }, 0, 0, 0, { uvx });
+            g.index.array.reverse();
+            g.computeVertexNormals();
+          }
+          g.dispose();
+        }
+      }
+    }
+    // Enamel washer symbol on a returned brass bracket, readable along the lane.
+    const blade = rear.sub(left + .16, 2.05, .135, -Math.PI / 2);
+    for (const y of [-.139, .139]) box(blade, bronze, .26, .025, .042, -.01, y, 0);
+    box(blade, deep, .225, .299, .046, 0, 0, 0);
+    for (const side of [-1, 1]) {
+      const face = blade.sub(0, 0, 0, side < 0 ? Math.PI : 0);
+      box(face, '#f2bf72', .206, .278, .009, 0, 0, .025);
+      box(face, '#286568', .184, .255, .008, 0, 0, .033);
+      tube(face, '#fff0c2', .073, .008, 0, .019, .04, alongZ);
+      tube(face, '#32858b', .052, .008, 0, .019, .045, alongZ);
+      for (const dx of [-.021, .021]) {
+        tube(face, enamel, .009, .008, dx, .004, .05, alongZ);
+      }
+      tube(face, enamel, .013, .008, 0, .031, .05, alongZ);
+      box(face, enamel, .116, .012, .009, 0, -.088, .04);
+    }
+  }
+
   // A shallow concrete base between entrances, with a small drip edge.
   for (const [a, b] of [[-5.99, -4.58], [-3.42, -.58], [.58, 3.42], [4.58, 5.99]]) {
     const n = Math.round((b - a) / 1.42), span = (b - a) / n;

@@ -212,6 +212,7 @@ export async function createCity({ scene, station, island, skyline }) {
     addUtilityPoles(H, frame, visibleGround, stats);
     vegetationClearAreas.push(...addLotPlanting(plants, placements, heightAt, ctx, stats));
     const shop = placements.find(p => p.name === 'town-apartment-4f');
+    laundryMasonry(root, H, shop, connections.report.stairs.find(s => s.name === shop.name + '-entry'));
     const stationArt = await addStationArt({ root, gb, concrete: M.concrete, heightAt, placements, vegetationClearAreas,
       skyline, connections, shop, materials: ownedMaterials, geometries });
     stats.stationArt = { buildings: stationArt.grounds.map(site => site.name), laundry: stationArt.portal.name };
@@ -434,6 +435,66 @@ function getLaundrySigns(C) {
     regions: requests.map(([key, w, h]) => ({ key, w, h, uv: [regions[key].u0, regions[key].v0, regions[key].u1, regions[key].v1] })) } };
   laundryAtlasRegions.set(atlas, result);
   return { ...result, reused: false };
+}
+
+// Follow the surveyed stair pitch. The retaining wall is set back from
+// the first riser, with a projecting coping over the two planted beds.
+function laundryMasonry(root, H, shop, stair) {
+  const gb = new GB(H.ctx), F = Frame.at(gb, stair.x, stair.top, stair.highZ);
+  const { width, rise, tread, steps } = stair;
+  function stone(color, w, h, d, x, y, z, contact) {
+    F.box(H.M.plain, color, w, h, d, x, y, z, { shadow: false, skip: 'bd', contact });
+  }
+  for (let k = 0; k < steps; k++) {
+    const z = (k + 1) * tread, y = -k * rise;
+    const cuts = k % 2 ? [0, .17, .50, .83, 1] : [0, .33, .67, 1];
+    for (let j = 1; j < cuts.length; j++) {
+      const x = (cuts[j] + cuts[j - 1] - 1) * width / 2;
+      const span = (cuts[j] - cuts[j - 1]) * width - .009;
+      stone('#b4a296', span, rise - .032, .014,
+        x, y - rise / 2 - .013, z + .005, [1, .83, .44]);
+      stone('#dfc59b', span, .031, tread - .009,
+        x, y - .012, z - tread / 2 + .014, [2, .58, 1.12]);
+      stone('#576668', span - .016, .006, .032, x, y + .004, z - .039);
+      stone('#eac787', span, .009, .012, x, y - .006, z + .02);
+    }
+  }
+
+  const wall = shop.footprint.maxZ - stair.highZ;
+  const cap = shop.baseY + .025 - stair.top;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const x = side * (width / 2 + (i + .5) * .61);
+      stone('#dcc5a3', .602, .073, .207, x, cap - .033, wall - .046, [1, .69, 1]);
+      stone('#514b52', .607, .034, .05, x, cap - .086, wall + .021);
+      for (let j = 0; j < 5; j++) {
+        stone(['#a57659', '#bc8e70', '#936859'][(i + j) % 3], .598, .139, .038,
+          x, cap - .181 - j * .15, wall + .016, [1, .72, j ? .94 : .51]);
+      }
+    }
+    // Hooded path lamp recessed beneath the coping, with a brass grille.
+    const x = side * (width / 2 + .305);
+    stone('#344c52', .324, .129, .074, x, cap - .178, wall + .047);
+    F.box(H.signLight, null, .268, .058, .012, x, cap - .19, wall + .085, { shadow: false });
+    stone('#cb985e', .353, .026, .111, x, cap - .137, wall + .064);
+    for (const dx of [-.092, .092]) stone('#997355', .011, .076, .014, x + dx, cap - .19, wall + .095);
+  }
+  for (const mesh of gb.flush(root, 'laundry-masonry')) {
+    mesh.userData.noDecal = true;
+    if (mesh.material !== H.M.plain) continue;
+    // Bake the shop spill and the two short pools under the lamp hoods
+    // into the stone vertices, so light continues across grout lines.
+    const { position, color } = mesh.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = Math.abs(position.getX(i) - stair.x);
+      const z = position.getZ(i) - stair.highZ;
+      const dy = stair.top + cap - .18 - position.getY(i);
+      const spill = Math.exp(-x * x - .42 * z * z);
+      const lamp = Math.exp(-5 * (x - width / 2 - .305) ** 2 - 8 * dy * dy - 2 * (z - wall) ** 2);
+      const light = 1.6 * spill + 2.5 * lamp;
+      color.setXYZ(i, color.getX(i) * (1 + light), color.getY(i) * (1 + .61 * light), color.getZ(i) * (1 + .24 * light));
+    }
+  }
 }
 
 function addConnections(H, frame, placements, ground, worldY) {
