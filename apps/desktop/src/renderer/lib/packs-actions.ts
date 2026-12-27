@@ -8,7 +8,8 @@ export const PACK_ERROR_TEXT: Record<PackErrorCode, string> = {
   PACK_NOT_FOUND: "选的位置里没有找到这个包。",
   PACK_INCOMPLETE: "包不完整，或者选的不是这个包。",
   PACK_VERSION_MISMATCH: "包的版本和程序要的不一致，请换对应版本的包。",
-  PACK_ARCHIVE_INVALID: "压缩包打不开或内容不对，请重新下载后再试。",
+  // main 把认不出原因的失败也归到这个码，包括装好的旧文件被占用（#319），所以两种可能都说
+  PACK_ARCHIVE_INVALID: "导入没成功。如果是在换已经装好的包，可能是旧文件正被占用，请重启应用后再导一次；还不行就是压缩包打不开或内容不对，请重新下载。",
   PACK_BUSY: "已经有一个包在导入，请等它完成。",
   PACK_NO_SPACE: "磁盘空间不够，请清理后再导入。",
   PACK_UNKNOWN: "认不出这是哪个包（里面没有 pack.json，或不是这里登记过的包）。什么都没有改。",

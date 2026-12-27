@@ -99,6 +99,8 @@ export interface PacksServiceDeps {
   resourcesPath: string;
   localAppData: string | undefined;
   emit: (event: ControlEvent) => void;
+  /** 覆盖装好的文件前调：停掉占着这个目录的后台进程（#319） */
+  release?: (dir: PackDefinition["dir"]) => Promise<void>;
   /** 不给时只登记语音合成的两个包；应用传 PACK_REGISTRY */
   registry?: readonly PackDefinition[];
 }
@@ -314,6 +316,7 @@ export class PacksService {
       this.#progress.set(definition.id, { phase: "checking", doneBytes: staged.bytes, totalBytes: staged.bytes, error: null });
       this.#publish();
       this.#validate(definition, staged.root);
+      await this.deps.release?.(definition.dir);
       this.#install(staged.root, this.#targetBase(definition.dir));
       this.#progress.delete(definition.id);
       this.#publish();
@@ -322,6 +325,12 @@ export class PacksService {
       const code: PackErrorCode =
         error instanceof PackImportError ? error.code : (error as { code?: string }).code === "ENOSPC" ? "PACK_NO_SPACE" : "PACK_ARCHIVE_INVALID";
       const packId = error instanceof PackImportError ? error.packId : command.id;
+      if (!(error instanceof PackImportError)) {
+        // 只记错误代号：原始 message 带本机路径
+        const cause = (error as { code?: string }).code;
+        const hint = cause === "EBUSY" || cause === "EPERM" ? "：装好的文件可能正被占用，重启应用后再导一次" : "";
+        console.warn(`[packs] 导入失败（${cause ?? "无错误代号"}）${hint}`);
+      }
       if (packId !== null) this.#progress.set(packId, { phase: "failed", doneBytes: 0, totalBytes: null, error: code });
       this.#publish();
       return { cancelled: false, packId, error: code, packs: this.list() };

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { waitChildExit } from "./tts";
 
 /**
  * 本地转写 sidecar（D-34b 第二段，ADR-004 转写一节）。
@@ -135,6 +136,15 @@ export class SidecarTranscriber implements Transcriber {
     const language = typeof reply["language"] === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(reply["language"]) ? reply["language"] : null;
     const durationMs = typeof reply["durationMs"] === "number" && reply["durationMs"] > 0 ? Math.round(reply["durationMs"]) : 0;
     return { text: text.trim(), language, durationMs };
+  }
+
+  /** 换转写包前停掉空闲的 sidecar 并等它退出（#319）；手头有请求时不动。下一次请求会重新拉起 */
+  async release(): Promise<void> {
+    const child = this.#child;
+    if (child === null || this.#pending.size > 0) return;
+    this.#clearIdle();
+    this.#killChild();
+    await waitChildExit(child, 5_000);
   }
 
   dispose(): void {
@@ -303,6 +313,10 @@ export class ReloadableTranscriber implements Transcriber {
 
   async transcribe(path: string): Promise<{ text: string; language: string | null; durationMs: number }> {
     return this.#sidecar().transcribe(path);
+  }
+
+  async release(): Promise<void> {
+    await this.#current?.sidecar.release();
   }
 
   dispose(): void {

@@ -435,6 +435,17 @@ export class TtsRunner {
     }
   }
 
+  /**
+   * 换语音包前停掉空闲的引擎进程并等它退出（#319）：它占着包里的 python 和依赖，工作目录也在模型目录里，
+   * Windows 上不退出就改不了名。正在加载或合成时不动，不打断手头的活。
+   */
+  async release(): Promise<void> {
+    const child = this.#child;
+    if (child === null || this.#loading !== null || this.#pending !== null) return;
+    this.#kill();
+    await waitChildExit(child, KILL_WAIT_MS);
+  }
+
   /** 合成一段话。串行：上一段没结束，这一段排队等着（上层本来也只有一个队列） */
   async synthesize(input: {
     text: string;
