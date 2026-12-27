@@ -1,74 +1,235 @@
 {
- "resolution": "1440x900",
- "dpr": 1,
- "rounds": 3,
- "measured_frames_per_round": 118,
- "max_round_p95_ms": 12.97,
- "all_under_15ms": true,
- "views": {
-  "art-a-street": {
-   "base_p95_ms": 11.33,
-   "candidate_p95_ms": 9.76,
-   "delta_ms": -1.57,
-   "est_fps": 102.5,
-   "max_round_p95_ms": 10.48,
-   "pass_15ms": true
-  },
-  "art-b-konbini": {
-   "base_p95_ms": 10.62,
-   "candidate_p95_ms": 10.54,
-   "delta_ms": -0.08,
-   "est_fps": 94.9,
-   "max_round_p95_ms": 10.76,
-   "pass_15ms": true
-  },
-  "art-c-alley": {
-   "base_p95_ms": 9.78,
-   "candidate_p95_ms": 9.79,
-   "delta_ms": 0.01,
-   "est_fps": 102.1,
-   "max_round_p95_ms": 10.03,
-   "pass_15ms": true
-  },
-  "art-d-laundry": {
-   "base_p95_ms": 7.43,
-   "candidate_p95_ms": 7.72,
-   "delta_ms": 0.29,
-   "est_fps": 129.5,
-   "max_round_p95_ms": 7.82,
-   "pass_15ms": true
-  },
-  "sample-e-harbour": {
-   "base_p95_ms": 11.3,
-   "candidate_p95_ms": 11.34,
-   "delta_ms": 0.04,
-   "est_fps": 88.2,
-   "max_round_p95_ms": 11.62,
-   "pass_15ms": true
-  },
-  "sample-f-hillside": {
-   "base_p95_ms": 7.33,
-   "candidate_p95_ms": 7.37,
-   "delta_ms": 0.04,
-   "est_fps": 135.7,
-   "max_round_p95_ms": 7.37,
-   "pass_15ms": true
-  },
-  "sample-g-rail": {
-   "base_p95_ms": 11.66,
-   "candidate_p95_ms": 11.53,
-   "delta_ms": -0.13,
-   "est_fps": 86.7,
-   "max_round_p95_ms": 12.97,
-   "pass_15ms": true
-  },
-  "sample-h-north": {
-   "base_p95_ms": 5.34,
-   "candidate_p95_ms": 5.28,
-   "delta_ms": -0.06,
-   "est_fps": 189.4,
-   "max_round_p95_ms": 5.3,
-   "pass_15ms": true
-  }
- }
+  "base": "75f2e24016e2499c2217fe7661c603a25f6890dd",
+  "candidate": "c5ed7cdbaf92adf8faae60c6196d72d042f4ab5c",
+  "evening": true,
+  "width": 1440,
+  "height": 900,
+  "dpr": 1,
+  "framesPerView": 118,
+  "order": [
+    [
+      "base",
+      "candidate"
+    ],
+    [
+      "candidate",
+      "base"
+    ],
+    [
+      "base",
+      "candidate"
+    ]
+  ],
+  "clockTolerance": 0.1,
+  "referenceMHz": 1932,
+  "clocks": [
+    {
+      "round": 1,
+      "side": "base",
+      "medianMHz": 1998.5
+    },
+    {
+      "round": 1,
+      "side": "candidate",
+      "medianMHz": 1955.5
+    },
+    {
+      "round": 2,
+      "side": "candidate",
+      "medianMHz": 1918
+    },
+    {
+      "round": 2,
+      "side": "base",
+      "medianMHz": 1946
+    },
+    {
+      "round": 3,
+      "side": "base",
+      "medianMHz": 1931
+    },
+    {
+      "round": 3,
+      "side": "candidate",
+      "medianMHz": 1914.25
+    }
+  ],
+  "views": [
+    {
+      "name": "art-a-street",
+      "base": {
+        "roundsMs": [
+          11.196,
+          9.413,
+          9.79
+        ],
+        "medianMs": 9.79
+      },
+      "candidate": {
+        "roundsMs": [
+          9.668,
+          9.47,
+          9.828
+        ],
+        "medianMs": 9.668
+      }
+    },
+    {
+      "name": "art-b-konbini",
+      "base": {
+        "roundsMs": [
+          10.074,
+          10.43,
+          10.233
+        ],
+        "medianMs": 10.233
+      },
+      "candidate": {
+        "roundsMs": [
+          10.578,
+          10.686,
+          10.583
+        ],
+        "medianMs": 10.583
+      }
+    },
+    {
+      "name": "art-c-alley",
+      "base": {
+        "roundsMs": [
+          9.766,
+          10.074,
+          9.571
+        ],
+        "medianMs": 9.766
+      },
+      "candidate": {
+        "roundsMs": [
+          10.025,
+          9.539,
+          9.553
+        ],
+        "medianMs": 9.553
+      }
+    },
+    {
+      "name": "art-d-laundry",
+      "base": {
+        "roundsMs": [
+          7.221,
+          7.441,
+          7.508
+        ],
+        "medianMs": 7.441
+      },
+      "candidate": {
+        "roundsMs": [
+          7.674,
+          7.303,
+          7.325
+        ],
+        "medianMs": 7.325
+      }
+    },
+    {
+      "name": "sample-e-harbour",
+      "base": {
+        "roundsMs": [
+          11.386,
+          12.214,
+          10.855
+        ],
+        "medianMs": 11.386
+      },
+      "candidate": {
+        "roundsMs": [
+          10.848,
+          10.639,
+          11.268
+        ],
+        "medianMs": 10.848
+      }
+    },
+    {
+      "name": "sample-f-hillside",
+      "base": {
+        "roundsMs": [
+          7.466,
+          7.167,
+          7.038
+        ],
+        "medianMs": 7.167
+      },
+      "candidate": {
+        "roundsMs": [
+          7.257,
+          7.086,
+          7.128
+        ],
+        "medianMs": 7.128
+      }
+    },
+    {
+      "name": "sample-g-rail",
+      "base": {
+        "roundsMs": [
+          12.662,
+          11.753,
+          11.527
+        ],
+        "medianMs": 11.753
+      },
+      "candidate": {
+        "roundsMs": [
+          11.934,
+          11.812,
+          11.634
+        ],
+        "medianMs": 11.812
+      }
+    },
+    {
+      "name": "sample-h-north",
+      "base": {
+        "roundsMs": [
+          4.918,
+          5.586,
+          5.16
+        ],
+        "medianMs": 5.16
+      },
+      "candidate": {
+        "roundsMs": [
+          5.332,
+          5.082,
+          5.103
+        ],
+        "medianMs": 5.103
+      }
+    }
+  ],
+  "maxCandidateRoundMs": 11.934,
+  "allRoundsWithin15ms": true,
+  "walks": [
+    {
+      "test": "walking",
+      "view": "first",
+      "metres": 13.43
+    },
+    {
+      "test": "walking",
+      "view": "third",
+      "metres": 13.46
+    },
+    {
+      "test": "walking-20s",
+      "view": "first",
+      "metres": 56.04
+    },
+    {
+      "test": "walking-20s",
+      "view": "third",
+      "metres": 56.04
+    }
+  ]
 }
