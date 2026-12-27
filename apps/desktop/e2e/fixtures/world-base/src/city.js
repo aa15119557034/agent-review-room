@@ -212,7 +212,7 @@ export async function createCity({ scene, station, island, skyline }) {
     addUtilityPoles(H, frame, visibleGround, stats);
     vegetationClearAreas.push(...addLotPlanting(plants, placements, heightAt, ctx, stats));
     const shop = placements.find(p => p.name === 'town-apartment-4f');
-    laundryMasonry(root, H, shop, connections.report.stairs.find(s => s.name === shop.name + '-entry'));
+    laundryMasonry(root, H, shop, connections.report.stairs.find(s => s.name === shop.name + '-entry'), island.timeOfDay === 'evening');
     const stationArt = await addStationArt({ root, gb, concrete: M.concrete, heightAt, placements, vegetationClearAreas,
       skyline, connections, shop, materials: ownedMaterials, geometries });
     stats.stationArt = { buildings: stationArt.grounds.map(site => site.name), laundry: stationArt.portal.name };
@@ -439,7 +439,7 @@ function getLaundrySigns(C) {
 
 // Follow the surveyed stair pitch. The retaining wall is set back from
 // the first riser, with a projecting coping over the two planted beds.
-function laundryMasonry(root, H, shop, stair) {
+function laundryMasonry(root, H, shop, stair, evening) {
   const gb = new GB(H.ctx), F = Frame.at(gb, stair.x, stair.top, stair.highZ);
   const { width, rise, tread, steps } = stair;
   function stone(color, w, h, d, x, y, z, contact) {
@@ -489,9 +489,9 @@ function laundryMasonry(root, H, shop, stair) {
       const x = Math.abs(position.getX(i) - stair.x);
       const z = position.getZ(i) - stair.highZ;
       const dy = stair.top + cap - .18 - position.getY(i);
-      const spill = Math.exp(-x * x - .42 * z * z);
+      const spill = evening ? Math.exp(-.48 * x * x - .21 * z * z) : Math.exp(-x * x - .42 * z * z);
       const lamp = Math.exp(-5 * (x - width / 2 - .305) ** 2 - 8 * dy * dy - 2 * (z - wall) ** 2);
-      const light = 1.6 * spill + 2.5 * lamp;
+      const light = evening ? 4.2 * spill + 3.4 * lamp : 1.6 * spill + 2.5 * lamp;
       color.setXYZ(i, color.getX(i) * (1 + light), color.getY(i) * (1 + .61 * light), color.getZ(i) * (1 + .24 * light));
     }
   }

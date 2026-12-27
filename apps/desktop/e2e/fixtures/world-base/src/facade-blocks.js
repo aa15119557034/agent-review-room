@@ -562,7 +562,7 @@ function sidewalkTopAt(F, x, frontZ, walkW, curbW, heightAt, y0) {
   return { top: Math.max(gIn, gOut) + 0.10 - y0, gMin: Math.min(gIn, gOut) };
 }
 
-function addShopSidewalk(bucket, F, cube, t, left, right, heightAt, baseY, y0, footings, c, s, mir, seed) {
+function addShopSidewalk(bucket, F, cube, t, left, right, heightAt, baseY, y0, footings, c, s, mir, seed, litBays) {
   // Keep outer curb aligned across mixed modules (02 only projects on its first 4 m bay).
   const frontZ = 5.38;
   const walkW = 3.60, curbW = 0.24, gutterW = 0.30;
@@ -623,7 +623,18 @@ function addShopSidewalk(bucket, F, cube, t, left, right, heightAt, baseY, y0, f
       const cx = (x + xNext) * .5;
       const { top } = sidewalkTopAt(F, cx, frontZ, walkW, curbW, heightAt, y0);
       const col = pavers[h % pavers.length];
-      box(col, cx, top - 0.012, cz, Math.max(0.2, tw - 0.04), 0.032, cd);
+      // Bake window light onto the existing stone, in module coordinates
+      // so mirrored shops and sloping pavements need no separate decals.
+      const width = Math.max(.2, tw - .04);
+      addPart(bucket, F, cube, i => {
+        const dx = cx + cube.pos[i * 3] * width;
+        const depth = cz + cube.pos[i * 3 + 2] * cd - frontZ;
+        let light = 0;
+        for (const bay of litBays) {
+          light = Math.max(light, Math.exp(-.64 * (dx - bay) ** 2 - .24 * depth * depth));
+        }
+        return new THREE.Color(col.r * (1 + 5.6 * light), col.g * (1 + 2.1 * light), col.b * (1 + .28 * light));
+      }, null, (a, b, d) => [cx + a * width, top - .012 + b * .032, cz + d * cd]);
       x = xNext;
       tileIdx++;
     }
@@ -1420,7 +1431,6 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       addPlinth(cl.flat, F, centre, .2, span, depth, gmin - B.sink, y0 + .02, plinthColor);
       const [x, , z] = F.p(centre, 0, .2);
       footings.push({ x, z, c, s, w: span / 2, d: depth / 2 });
-      addShopSidewalk(cl.flat, F, solid, t, left, right, heightAt, gmin - B.sink - y0, y0, footings, c, s, mir, hash32(params.seed, si, k, 61));
       stats.plinth.max = Math.max(stats.plinth.max, y0 - (gmin - B.sink)); stats.plinth.count++;
       const canopyTint = new THREE.Color(1, 1, 1).lerp(color(pick(mrng, palette.signs)), L.canopyTint);
       const litBase = L.litChance * (0.55 + mrng() * 0.9);
@@ -1439,6 +1449,9 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
         return { cell, display: DISPLAYS.find(d => d.words.includes(cell.word)) };
       });
       if (mir < 0) shops.reverse();
+      const litBays = timeOfDay === 'evening' ? t.slots.filter((_, i) => shops[i].display)
+        .map(({ box }) => (box.min.x + box.max.x) * .5) : [];
+      addShopSidewalk(cl.flat, F, solid, t, left, right, heightAt, gmin - B.sink - y0, y0, footings, c, s, mir, hash32(params.seed, si, k, 61), litBays);
       let wBox = 0;
       for (const part of t.parts) {
         if (part.kind === 'flat') {

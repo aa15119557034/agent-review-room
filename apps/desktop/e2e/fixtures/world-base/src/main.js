@@ -208,9 +208,16 @@ async function init() {
   if (shadowTint) worldBase.shadowTint = { island: patchIslandShadowTint(island, shadowTint) };
   if (timeOfDay === 'evening') applyHarbourEvening(island, look.pipeline.finalMat, camera);
   const sun = night ? new THREE.DirectionalLight(0x9abaff, 0.38)
-    : new THREE.DirectionalLight(evening ? 0xffb569 : 0xffe4c4, evening ? 4.0 : 2.1);
-  sun.position.copy(island.U.uSunDir.value).multiplyScalar(160).add(new THREE.Vector3(...island.stationPlacement.position));
+    : new THREE.DirectionalLight(evening ? 0xffb367 : 0xffe4c4, evening ? 4.45 : 2.1);
   sun.target.position.set(...island.stationPlacement.position);
+  // Let the street key clear the roofline while keeping the azimuth of
+  // the baked sunset. Leave the terrain, sky and cloud uniforms untouched.
+  sun.position.copy(island.U.uSunDir.value);
+  if (timeOfDay === 'evening') {
+    sun.position.y = Math.hypot(sun.position.x, sun.position.z) * Math.tan(THREE.MathUtils.degToRad(19));
+    sun.position.normalize();
+  }
+  sun.position.multiplyScalar(160).add(sun.target.position);
   sun.castShadow = true;
   // One cascade covers the station and the town edge behind it (local z≈-140);
   // 4096 over ±150 m keeps the street at ~7 cm/texel (was ~10 cm at 2048/±105).
@@ -218,9 +225,11 @@ async function init() {
   sun.shadow.camera.layers.enableAll();
   Object.assign(sun.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 1, far: 400 });
   sun.shadow.bias = -0.0002;
-  sun.shadow.normalBias = 0.035;
+  // At grazing incidence the W-beam folds shadow each other within the
+  // PCF footprint. Offset evening receivers by one shadow texel.
+  sun.shadow.normalBias = timeOfDay === 'evening' ? (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x : 0.035;
   skyFill = night ? new THREE.HemisphereLight(0x789bdf, 0x3b405c, 0.62)
-    : evening ? new THREE.HemisphereLight(0xa6b4e8, 0x74688f, 1.18) : new THREE.HemisphereLight(0xcfe0ff, 0xa89c94, 1.05);
+    : evening ? new THREE.HemisphereLight(0xa6b4e8, 0x80758e, 1.42) : new THREE.HemisphereLight(0xcfe0ff, 0xa89c94, 1.05);
   scene.add(sun, sun.target, skyFill);
   stage('正在安放车站、店铺与碰撞体…');
   // Art round 22: zoned street cubes + vertical neon streaks on the wet road. toon.json "refl" (absent / on:0 = off);
@@ -446,7 +455,7 @@ async function init() {
   }
   // Art round 9: warm fake light pools under the apartment corridor lamps.
   if (evening && new URLSearchParams(location.search).get('doorglow') !== 'off') {
-    const params = await loadDoorGlow();
+    const params = await loadDoorGlow(night);
     // Apartment corridor lamps (city-apartments.js) plus the upstream generators' registrations (house porch lamps, shop back doors, station lanterns).
     const lamps = resolveDoorLamps(worldBase.city.root, [...worldBase.city.placements.filter(p => p.type === 'apartment').flatMap(p => p.model.lamps ?? []),
       ...(station.ctx.services.doorLamps ?? [])]);
@@ -639,7 +648,7 @@ async function init() {
         renderer.shadowMap.needsUpdate = true;
         shadowDue = false;
       }
-      look.render(scene, dt);
+      look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
       drainPendingPrograms();
       if (!worldBase.ready) {
         stage('场景已就绪');

@@ -25,10 +25,10 @@ const STREET_BEAM = /* glsl */`
               * (1.0 - smoothstep(farEdge - 0.4, farEdge + 0.57, across));
     float strength = smoothstep(-6.1, -3.0, along)
                    * (1.0 - smoothstep(4.9, 6.3, along))
-                   * mix(0.40, 1.0, smoothstep(-5.15, 4.7, along));
-    // The shopfronts occlude the centre of the street. Keep the low sun
-    // on the east paving and let it die away just inside the parking lane.
-    float beam = gap * strength * smoothstep(1.45, 3.85, along);
+                   * mix(0.85, 1.0, smoothstep(-5.15, 4.7, along));
+    // The higher evening ray clears the opposite kerb. Carry the pole
+    // and sign shadows through the lit strip across both lanes.
+    float beam = gap * strength;
     if (beam < 0.001) return 0.0;
 
     // Project the east curb pole and the shop's A-board along the same light ray.
@@ -310,6 +310,21 @@ export function applyWetRoad({ root, ctx, reflections, zones = null, streetSunli
         diffuseColor.rgb *= 1.0 + 0.24*relief*(1.0 - wetMask.g);
       #endif
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.54, 0.57, 0.61), wetMask.r);`);
+    // Across the sun azimuth, equal-height road samples share shadow
+    // depth. Filter only direct sunlight, keeping narrow contact detail
+    // from the original toon pass and the wet reflection above it.
+    if (streetSunlight) shader.fragmentShader = insert(shader.fragmentShader, '#include <lights_fragment_end>', `#include <lights_fragment_end>
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && defined(SHADOWMAP_TYPE_PCF)
+        vec3 sc = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+        sc.z += directionalLightShadows[0].shadowBias;
+        float sunlit = 0.;
+        for (int tap = -4; tap <= 4; ++tap) {
+          float dx = 1.55 * float(tap) / directionalLightShadows[0].shadowMapSize.x;
+          sunlit += texture(directionalShadowMap[0], sc + vec3(dx, 0., 0.)) * (5. - abs(float(tap)));
+        }
+        vec3 softSun = directionalLights[0].color * diffuseColor.rgb * (sunlit / 25.) * RECIPROCAL_PI;
+        reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, softSun * .52, .95);
+      #endif`);
     shader.fragmentShader = insert(shader.fragmentShader, '#include <opaque_fragment>', `
       if (wetMask.r > 0.002) {
         vec3 N = inverseTransformDirection(normal, viewMatrix);
@@ -332,7 +347,7 @@ export function applyWetRoad({ root, ctx, reflections, zones = null, streetSunli
         ${zones ? '}' : ''}
       }
       ${streetSunlight ? `
-        outgoingLight += diffuseColor.rgb * vec3(0.54, 0.255, 0.10) * streetBeam(vWetLocal) * (1.0 - 0.42 * wetMask.g);
+        outgoingLight += diffuseColor.rgb * vec3(1.42, 0.66, 0.23) * streetBeam(vWetLocal) * (1.0 - 0.42 * wetMask.g);
       ` : ''}
       #include <opaque_fragment>`);
   };
