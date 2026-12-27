@@ -142,6 +142,8 @@ function dressCrown(mesh, ctx, material) {
   }
   if (batch.count) {
     const sprays = new THREE.Mesh(batch.build(), material);
+    // Decal rays intersect the entire quad, including its transparent margin.
+    sprays.userData.noDecal = true;
     ctx.noOutline(sprays);
     mesh.add(sprays);
   }
