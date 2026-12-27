@@ -894,6 +894,31 @@ export async function createVegetation({ scene, worldBase, island, station, flow
     ctx, trees: keptTrees, bushes: keptBushes, params: T, seed: P.seed, root,
     gradientMap: station.ctx.mat.gradientMap, aerial,
   });
+  // Plant after seeded scatter so the authored stands leave other cells unchanged.
+  // Each group steps down from the ridge towards the open meadow.
+  for (const [x, z, form, width, height, yaw] of [
+    [1025, 554, 'B', 1.62, 1.41, .4], [1029, 551, 'A', 1.32, 1.06, 2],
+    [1032, 554, 'C', .89, .72, 4], [1024, 560, 'D', 1.12, .93, 5],
+    [1068, 547, 'C', 1.1, .94, .3], [1072, 544, 'A', 1.55, 1.28, 3],
+    [1077, 546, 'D', 1.27, .93, 1], [1074, 549, 'B', .76, .69, 4],
+    [1081, 543, 'C', .95, .71, 2],
+    [1044, 514, 'A', 1.46, 1.36, 3], [1039, 516, 'C', 1.2, .98, 1],
+    [1048, 517, 'D', 1.28, 1.09, 5], [1052, 514, 'B', .96, .81, 4],
+    [1034, 511, 'B', 1.39, 1.17, 2], [1030, 515, 'C', 1.07, .82, 5],
+    [1088, 502, 'D', 1.57, 1.26, 2], [1093, 505, 'C', 1.48, 1.1, 5],
+    [1084, 505, 'B', 1.22, .95, 1], [1098, 501, 'A', 1.13, .89, 4],
+    [166, -1234, 'C', .92, .69, 4], [169, -1236, 'A', .76, .58, 2],
+    [163, -1237, 'D', 1.03, .88, 1],
+    [195, -1238, 'B', .82, .63, 5], [192, -1240, 'C', .67, .51, 2],
+    [198, -1237, 'D', .89, .72, .4],
+  ]) {
+    const kind = 'broadleaf' + form;
+    const tree = { kind, x, y: ctx.groundY(x, z) - .2, z, yaw, sx: width, sy: height, sz: width,
+      r: model[kind].radius * width, tint: .91 + .03 * yaw };
+    keptTrees.push(tree);
+    push(kind, tree);
+    grove.obstacles.push({ x, z, r: .39 * width, h: 4 * height });
+  }
   // In the cell above the south-east lawn the steep shoulder otherwise
   // selects a cedar. Change just the rendered specimen after the seeded
   // planting passes, before canopy shadows and all three LODs are built.
