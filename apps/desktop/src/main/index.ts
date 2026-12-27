@@ -29,7 +29,8 @@ import { ComfyUiClient, loadComfyUiConfigFile } from "./comfyui";
 import { MediaService } from "./media";
 import { MediaJobsService } from "./media-jobs";
 import { createAudioProtocolHandler, createImageProtocolHandler, MediaStore } from "./media-store";
-import { loadAsrConfigFile, SidecarTranscriber } from "./voice-transcriber";
+import { resolveAsrConfig } from "./asr-paths";
+import { ReloadableTranscriber } from "./voice-transcriber";
 import { MediaVoiceStore } from "./voice-store";
 import { VoiceService } from "./voice";
 import { migrateLegacyReviewerNode, NodeService, resolveRunTarget } from "./nodes";
@@ -38,7 +39,7 @@ import { ProjectResearchService } from "./project-research";
 import { Repository } from "./repository";
 import { SettingsStore } from "./settings";
 import { loadTtsConfigFile, TtsRunner, voiceOptionsOf } from "./tts";
-import { PacksService } from "./packs";
+import { PACK_REGISTRY, PacksService } from "./packs";
 import { runCliIfRequested } from "./cli";
 import { bundledTtsConfig, findTtsBundle } from "./tts-paths";
 import { WorldService } from "./world";
@@ -170,18 +171,25 @@ async function bootstrap(): Promise<void> {
   const mediaStore = new MediaStore(join(userData, "images"), join(userData, "files"), join(userData, "audio"), db);
   protocol.handle(IMAGE_URL_SCHEME, createImageProtocolHandler(mediaStore));
 
-  // D-34b：录音本体 + 本地转写（Python sidecar）。没配 asr.json 时明确说「转写不可用」，不假装成功
-  const asr = loadAsrConfigFile(join(userData, "asr.json"), app.isPackaged ? join(process.resourcesPath, "python", "transcribe.py") : join(app.getAppPath(), "python", "transcribe.py"));
-  if (asr.config === null) console.warn(`[voice] ${asr.problem}； chat.voice.import 会明确拒绝`);
-  const transcriber = asr.config === null ? null : new SidecarTranscriber(asr.config);
+  // D-34b：录音本体 + 本地转写（Python sidecar）。导入的转写包优先，其次手写的 userData/asr.json；
+  // 都没有时明确说「转写不可用」，不假装成功。每次用之前重新解析，导入包后不用重启
+  const resolveAsr = () =>
+    resolveAsrConfig({
+      configFile: join(userData, "asr.json"),
+      script: app.isPackaged ? join(process.resourcesPath, "python", "transcribe.py") : join(app.getAppPath(), "python", "transcribe.py"),
+      bundle: app.isPackaged
+        ? { execPath: process.execPath, resourcesPath: process.resourcesPath, localAppData: process.env.LOCALAPPDATA }
+        : null,
+    });
+  const asrAtStart = resolveAsr();
+  if (asrAtStart.config === null) console.warn(`[voice] ${asrAtStart.problem}； chat.voice.import 会明确拒绝`);
+  else console.info(`[voice] 本地转写：${asrAtStart.config.python}`);
+  const transcriber = new ReloadableTranscriber(() => resolveAsr().config);
   // #137 评审第 1 条：录音字节并入 MediaStore（D-37b），room-audio:// 只有底部那一个处理器
   const voiceStore = new MediaVoiceStore(
     mediaStore,
     db,
-    async (path) => {
-      if (transcriber === null) throw new Error("本地转写还没配好");
-      return transcriber.probe(path);
-    },
+    async (path) => transcriber.probe(path),
     () => new Date().toISOString(),
   );
   const voice = new VoiceService({
@@ -473,7 +481,7 @@ async function bootstrap(): Promise<void> {
       const githubState = github.status();
       return [...nodeChecks,
         {id:"comfyui",label:"本机画图",state:comfyConfig ? "configured" as const : "unconfigured" as const,detail:comfyConfig ? "已配置；这次检查没有真的画图" : "还没有配置本机画图（需要本机装有 ComfyUI）",checkedAt},
-        {id:"asr",label:"录音转写",state:asr.config ? "configured" as const : "unconfigured" as const,detail:asr.config ? "已配置；这次检查没有真的转写" : "还没有配置录音转写",checkedAt},
+        {id:"asr",label:"录音转写",state:resolveAsr().config ? "configured" as const : "unconfigured" as const,detail:resolveAsr().config ? "已配置；这次检查没有真的转写" : "还没有装录音转写，可以在「设置 › 扩展包」里导入",checkedAt},
         {id:"tts",label:"语音合成",state:ttsConfig && existsSync(ttsConfig.python) && existsSync(ttsConfig.script) ? "configured" as const : "unconfigured" as const,detail:ttsConfig ? "语音包已就绪；这次检查没有真的合成语音" : "还没有安装语音包，可以在「设置 › 扩展包」里导入",checkedAt},
         {id:"github",label:"GitHub 同步",state:githubState.lastError ? "unavailable" as const : "unknown" as const,detail:githubState.lastError ? ("同步错误："+githubState.lastError).slice(0,500) : "最近状态未报告错误；这不是本次推送成功的证明",checkedAt}];
     },
@@ -484,6 +492,7 @@ async function bootstrap(): Promise<void> {
     resourcesPath: process.resourcesPath,
     localAppData: process.env.LOCALAPPDATA,
     emit: broadcast,
+    registry: PACK_REGISTRY,
   });
 
   const dispatcher = createDispatcher({

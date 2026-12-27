@@ -20,6 +20,8 @@ export interface AsrConfig {
   python: string;
   script: string;
   modelDir: string;
+  /** 导入的包自带的 site-packages（手写 asr.json 用 venv 的 python，不需要） */
+  sitePackages?: string;
   /** 记进转写的 engine.model（默认取 modelDir 的目录名） */
   modelName: string;
   /** 单次 transcribe 的超时，默认 180 秒 */
@@ -91,6 +93,8 @@ export interface Transcriber {
   probe(path: string): Promise<number>;
   transcribe(path: string): Promise<{ text: string; language: string | null; durationMs: number }>;
   dispose(): void;
+  /** 现在能不能用；不实现 = 一直能用 */
+  available?(): boolean;
 }
 
 interface Pending {
@@ -170,6 +174,12 @@ export class SidecarTranscriber implements Transcriber {
     for (const key of ["PATH", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "HOME", "LANG"]) {
       const value = process.env[key];
       if (value !== undefined) env[key] = value;
+    }
+    if (this.config.sitePackages !== undefined) {
+      // 和语音合成同一个做法：PYTHONPATH + ROOM_SITE_PACKAGES（脚本里 addsitedir、找 CUDA DLL 用）
+      env["PYTHONPATH"] = this.config.sitePackages;
+      env["ROOM_SITE_PACKAGES"] = this.config.sitePackages;
+      env["PYTHONNOUSERSITE"] = "1";
     }
     // 江浩：只要 GPU（sidecar 已经删掉 CPU 版本）；没 CUDA 时 sidecar 会直接报错
     const device = this.config.device ?? "auto";
@@ -269,4 +279,47 @@ export class SidecarTranscriber implements Transcriber {
   }
 }
 
+/**
+ * 每次用之前重新解析配置：运行中导入了转写包，不用重启就能用。
+ * 解析结果变了就换一个 sidecar；暂时解析不出来时不动正在跑的那个。
+ */
+export class ReloadableTranscriber implements Transcriber {
+  #current: { key: string; sidecar: SidecarTranscriber } | null = null;
+  #disposed = false;
 
+  constructor(private readonly resolve: () => AsrConfig | null) {}
+
+  get modelName(): string {
+    return this.#current?.sidecar.modelName ?? "faster-whisper";
+  }
+
+  available(): boolean {
+    return !this.#disposed && this.resolve() !== null;
+  }
+
+  async probe(path: string): Promise<number> {
+    return this.#sidecar().probe(path);
+  }
+
+  async transcribe(path: string): Promise<{ text: string; language: string | null; durationMs: number }> {
+    return this.#sidecar().transcribe(path);
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#current?.sidecar.dispose();
+    this.#current = null;
+  }
+
+  #sidecar(): SidecarTranscriber {
+    if (this.#disposed) throw new Error("转写进程已关闭");
+    const config = this.resolve();
+    if (config === null) throw new Error("本地转写还没配好");
+    const key = JSON.stringify(config);
+    if (this.#current?.key !== key) {
+      this.#current?.sidecar.dispose();
+      this.#current = { key, sidecar: new SidecarTranscriber(config) };
+    }
+    return this.#current.sidecar;
+  }
+}

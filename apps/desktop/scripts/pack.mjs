@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { missingAsrSources, stageAsrPacks } from "./pack-asr.mjs";
 
 /**
  * 打包桌面端（D-39b 后续：Python + IndexTTS2 模型进安装包）。
@@ -9,8 +10,10 @@ import { spawnSync } from "node:child_process";
  *   安装包 exe（只装程序本体，200~400MB）
  *   tts-runtime-<版本>.zip    Python + site-packages + IndexTTS2 代码（约 7GB）
  *   tts-model-IndexTTS-2.zip  模型（约 10.6GB）
+ *   asr-runtime-<版本>.zip    录音转写的 Python + faster-whisper + CUDA 依赖
+ *   asr-model-faster-whisper-small.zip  录音转写模型
  *
- * 用户把两个 zip 解压到安装目录，得到 <安装目录>/tts/...，程序启动时自动用。
+ * 用户在「设置 › 扩展包」里逐个导入 zip，不用手动解压。
  *
  * 用法：
  *   node scripts/pack.mjs             # 先出两个语音包 zip，再出 NSIS 安装包
@@ -21,6 +24,7 @@ import { spawnSync } from "node:child_process";
  *   index-tts/.venv/Lib/site-packages             torch 等依赖
  *   index-tts                                     代码（不含 .venv）
  *   models/IndexTTS-2                             权重
+ * 录音转写另外要的两样见 pack-asr.mjs。
  */
 const desktop = process.cwd();
 const RUNTIME_VERSION = "1";
@@ -44,8 +48,9 @@ const required = [
   join(source, "models", "IndexTTS-2"),
 ];
 const missing = required.filter((path) => !existsSync(path));
+missing.push(...missingAsrSources(source));
 if (missing.length > 0) {
-  console.error("[pack] 缺少语音合成资源：");
+  console.error("[pack] 缺少语音资源：");
   for (const path of missing) console.error("  - " + path);
   console.error("用 TTS_BUNDLE_DIR 指到正确的目录（默认 E:\\AI\\TTS）");
   process.exit(1);
@@ -98,6 +103,10 @@ function zip(stageDir, fileName) {
 }
 zip(runtimeStage, "tts-runtime-" + RUNTIME_VERSION + ".zip");
 zip(modelStage, "tts-model-IndexTTS-2.zip");
+console.log("[pack] 暂存录音转写包");
+for (const pack of stageAsrPacks(source, join(desktop, "vendor", "zip-asr-runtime"), join(desktop, "vendor", "zip-asr-model"))) {
+  zip(pack.dir, pack.zipName);
+}
 console.log("[pack] 语音包已输出到 " + release);
 }
 
