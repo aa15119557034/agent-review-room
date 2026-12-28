@@ -73,6 +73,32 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 
 `src/main.js` 定义固定机位；`src/look.js` 是后续着色精修入口。`src/island.js`、`src/station.js` 和 `src/station-view.js` 分别负责岛屿、站区及步行镜头。未接入任何生产页面、规则、存档或契约。
 
+## 光影实验区（?lab=1）
+
+一小段站前街和旁边的水景园。不带 `?lab=1` 时画面与原来一致。启动时在 CPU 上把几何体素化，给 0.4 m 间距的探针预算两样与时间无关的量：天空可见度、灯和招牌等发光面照到哪里（带体素阴影的一次直接光，没有反弹光）。云端软件渲染机上烘焙约 9 秒，探针贴图约 4 MB。代码在 `src/light-lab.js`，时间轴在 `src/light-clock.js`。
+
+- `?lab=1&hour=21`：指定钟点；`[` `]` 每次走半小时；`B` 切换原画面和实验画面。
+- 实验区现在是站区 z 3～36 m：站前街一小段加东侧拆掉一间房后做的水景园（`src/garden.js`：平面反射水面、树草花、石灯笼、从港口复制的长桌/路牌/救生架）。固定机位 `lab-garden`。
+- 并排试的做法（`src/fx-lab.js`，`?fx=agx,gtao` 打开，都是简化版）：[AgX](https://www.github.com/MrLixm/AgXc)、[Khronos PBR Neutral](https://gamedev.net/news/khronos-pbr-neutral-tone-mapper-released-for-true-to-life-color-rendering-of-3d-objects-r2733)、[GTAO](https://research.activision.com/publications/archives/practical-real-time-strategies-for-accurate-indirect-occlusion)、[高度雾](https://iquilezles.org/articles/fog/)、[湿地面](https://www.fxguide.com/?p=43362)、明暗交界暖边（自己的近似；卡通分层背景见[罪恶装备 Xrd 分享](https://www.ggxrd.com/Motomura_Junya_GuiltyGearXrd.pdf)）。泛光没有另做，现有管线已是 [COD:AW](https://www.iryoku.com/?p=1707) 那种 13 抽头降采样。
+- 已知局限：分辨率 0.4 m，细小的接触阴影做不出来；玻璃反射和路面倒影仍是傍晚那套；实验区外的地形阴影不随时间动。
+- 真显卡帧时尚未测。
+
+做法参照的公开资料：按天空可见度和预存探针做间接光，见《全境封锁》的 [GDC 2016 分享](https://gamedeveloper.com/business/video-globally-illuminating-i-tom-clancy-s-the-division-i-)；《大表哥2》的[画面拆解](https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2/)。本实现是简化版，不是照搬。
+
+实验区默认开 `gtao` 和 `wet`（`G` / `V` 键切换，`?fx=none` 全关）。园子北侧（机位 `lab-back`）补了邻店侧墙，并搬入批 6c 的洗衣店石阶和后巷挂旗，加了一串灯泡；帧时还没有在真显卡上测过。
+
+后续补的几项（都只在实验区）：
+- 反弹光：天空、灯、太阳打在墙和地上弹一次（太阳按三个钟点预算）。`?bounce=0` 对比。
+- 反射：按当前时刻现拍一张街景给橱窗和湿路面，原来是静态图。`?glass=0` 对比。
+- 总开关：`L` 键或 `?lamps=0` 关掉所有灯和发光物，夜里应当几乎全黑。
+- 水池倒影默认用一张预先拍好的立方体贴图（换时间或天气时重拍，重拍那一帧会卡一下）。`?mirror=planar` 换回实时倒影（只画看得见的部分），`?mirror=full` 实时且画全部；`?mirrorEvery=2`、`?mirrorSize=512` 是实时倒影的试验开关。
+- 扫描材质（Poly Haven，CC0，`src/scan/`）：园子的墙、木头、石头、草地、池底直接用；街上的人行道、抹灰墙、石挡墙只叠亮度起伏和凹凸。湿路面已经用满 16 个贴图位，不叠。`?hd=0` 对比。
+- 天气（`light-weather.js`）：沿用主世界的天气面板（雨、雪、风、雾、尘、云量），实验区另画了阴天云层、水面雨点和风浪、园子积雪和打湿；天气变化明显时重拍反射。原来的积云贴图和噪声云已去掉（`?clouds=old` 看旧的），新云层还没做。
+- 材质表（`light-materials.js`）：按材质名给沥青、混凝土、石、抹灰、瓷砖、金属、木、油漆不同的粗糙度和反射率，下雨时吸水的变暗变亮。晴天路面不做镜面倒影，下雨后才有。不新增贴图位。
+- 去灰调色（`light-colour.js`）：暗部不再整体抬亮、不叠蓝紫和降饱和，樱花往暖粉拉。`?color=old` 看改之前的。
+- 园子的树、灌木、花草换成 Quaternius 的 CC0 免费包（`src/veg-q/`）；樱花是同一包的树形加程序画的花簇。
+- 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
+
 ## 街景补充
 
 按 [江浩提供的11张图与C酱拆解](https://github.com/aa15119557034/agent-review-room/issues/252#issuecomment-6924488172) 复用当前底子中的现成资源，逐项来源、许可和原文件 SHA-256 见 [streetscape-assets.json](./streetscape-assets.json)。

@@ -7,6 +7,7 @@ export const STREET_REFLECTION_GLSL = /* glsl */`
   uniform samplerCube uStreetEnvironment;
   uniform mat4 uStreetWorldToLocal;
   uniform vec3 uStreetOrigin, uStreetMin, uStreetMax;
+  uniform float uStreetScale;
   vec3 streetReflection(vec3 worldPosition, vec3 worldRay, float lod) {
     vec3 p = (uStreetWorldToLocal * vec4(worldPosition, 1.0)).xyz;
     mat3 basis = mat3(uStreetWorldToLocal);
@@ -18,8 +19,8 @@ export const STREET_REFLECTION_GLSL = /* glsl */`
     vec3 fromProbe = normalize(p + r * t - uStreetOrigin);
     // The sky is effectively at infinity above the eaves.
     vec3 dir = mix(fromProbe, r, smoothstep(0.40, 0.88, r.y)) * basis;
-    // Each sRGB PNG stores half the measured linear radiance.
-    return 2.0 * textureLod(uStreetEnvironment, dir, lod).rgb;
+    // Each sRGB PNG stores half the measured linear radiance (scale 2; a live capture uses 1).
+    return uStreetScale * textureLod(uStreetEnvironment, dir, lod).rgb;
   }`;
 
 const FRONTS = [
@@ -28,7 +29,7 @@ const FRONTS = [
   { id: 'E3', depth: -2.0, count: 5 },
 ];
 
-function glassMaterial(original, uniforms) {
+export function glassMaterial(original, uniforms) {
   const glass = original.clone();
   glass.name = 'station-street-window';
   Object.assign(glass.uniforms, uniforms);
@@ -57,6 +58,7 @@ export async function createStreetReflections(root, layout, evening = false) {
   const origin = new THREE.Vector3(x, layout.heightAt(x, z) + 1.9, z);
   const uniforms = {
     uStreetEnvironment: { value: null },
+    uStreetScale: { value: 2 },
     uStreetWorldToLocal: { value: new THREE.Matrix4() },
     uStreetOrigin: { value: origin },
     uStreetMin: { value: new THREE.Vector3(x - 9.7, -1, -7) },
