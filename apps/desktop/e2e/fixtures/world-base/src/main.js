@@ -10,6 +10,7 @@ import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { setSunBounce, tintSunBounce, labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
 import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
+import { createBeams } from './light-beams.js';
 import { createShotQueue } from './cube-shot.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
@@ -425,6 +426,7 @@ async function init() {
     // Keep their world-space poses fixed so an environment change can be compared at the same eye position.
     { name: 'lab-garden', label: '实验区 · 水景园', fov: 52, position: toWorld([-0.2, 4.6, 34.2]), target: toWorld([11.4, 0.9, 25.8]) },
     { name: 'lab-sky', label: '实验区 · 天空', fov: 62, position: toWorld([1.5, 3.2, 40]), target: toWorld([3, 14, 0]) },
+    { name: 'lab-beams', label: '实验区 · 光束', fov: 52, position: toWorld([3.2, 1.7, 20]), target: toWorld([-12, 7.4, 26]) },
     { name: 'lab-back', label: '实验区 · 园子北侧', fov: 52, position: toWorld([13.5, 3.6, 33]), target: toWorld([10.5, 1.2, 22]) },
     { name: 'sample-e-harbour', label: 'E · 拉克港码头', fov: 57, position: [-49.3148, 6.0969, 1121.5], target: [-24, 7.2, 1123.5] },
     { name: 'sample-f-hillside', label: 'F · 东部山麓草坡', fov: 57, position: [1040.6682, 61.5086, 591.5865], target: [1062, 102.7783, 490] },
@@ -763,6 +765,7 @@ async function init() {
       worldBase.lab.go();
     });
     installLabControls(worldBase.lab);
+    worldBase.lab.beams = createBeams({ look, camera, sun });
     installFx({ look, camera, island, sun, floorY: station.root.position.y });
     worldBase.lab.fx = fxUniforms;
   }

@@ -9,7 +9,7 @@ import { CLOUD_KEYS, LOOKS, easeLooks, lookWeights } from './light-looks.js';
 // 两者都只存明暗、不透明度和厚薄；颜色全部来自 light-sky.json，按天气和早晚混合。
 // 上好色的结果画进一张天空贴图，天空、海面、玻璃和水池倒影都读这一张；只在颜色、阳光或天气变了时重画。
 
-const COLOURS = ['lit', 'anti', 'shade', 'zenith', 'horizon'];
+const COLOURS = ['lit', 'anti', 'shade', 'bleed', 'zenith', 'horizon'];
 
 const LOOKUP_FROM = '  // manual gradients avoid the seam';
 const LOOKUP_TO = '  // Obliterate the hot solar disc';
@@ -46,7 +46,7 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D tA, tB;
 uniform float uMix, uTurn, uLow, uRim;
-uniform vec3 uLit, uAnti, uShade, uHorizon, uHalo, uSun;
+uniform vec3 uLit, uAnti, uShade, uBleed, uHorizon, uHalo, uSun;
 vec3 sheet(vec2 uv){ return mix(texture2D(tA, uv).rgb, texture2D(tB, uv).rgb, uMix); }
 void main(){
   float el = vUv.y * vUv.y * 1.5707963, az = (vUv.x - uTurn - 0.5) * 6.2831853;
@@ -59,7 +59,8 @@ void main(){
   float mu = max(dot(d, uSun), 0.0);
   float side = smoothstep(-0.7, 0.8, dot(normalize(d.xz + 1e-4), normalize(uSun.xz + 1e-4)));
   vec3 lit = mix(uAnti, uLit, side);
-  vec3 col = mix(uShade, lit, light);
+  // Light that has wandered through the cloud comes out coloured where lit turns to shade, most on the sun's side.
+  vec3 col = mix(uShade, lit, light) + uBleed * (4.0 * light * (1.0 - light)) * mix(0.45, 1.0, side);
   // Thin edges let the light through, brightest around the sun.
   float edge = s.g * (1.0 - smoothstep(0.35, 0.95, s.b));
   col += uHalo * uRim * (edge * (0.10 + 0.9 * pow(mu, 6.0)) + 0.25 * pow(mu, 24.0));
@@ -95,7 +96,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   const vec = () => new THREE.Vector3();
   const u = {
     tA: { value: null }, tB: { value: null }, uMix: { value: 0 }, uTurn: { value: 0 }, uLow: { value: 0 }, uRim: { value: 1 },
-    uLit: { value: vec() }, uAnti: { value: vec() }, uShade: { value: vec() }, uHorizon: { value: vec() }, uHalo: { value: vec() }, uSun: { value: vec() },
+    uLit: { value: vec() }, uAnti: { value: vec() }, uShade: { value: vec() }, uBleed: { value: vec() }, uHorizon: { value: vec() }, uHalo: { value: vec() }, uSun: { value: vec() },
   };
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: u, fragmentShader: PAINT, depthTest: false, depthWrite: false,
@@ -106,7 +107,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   let painted = null, paints = 0;
   function paint() {
     const key = [u.tA.value.id, u.tB.value.id, volume ? Math.floor(u.uMix.value * 24) / 24 : u.uMix.value, u.uLow.value, u.uRim.value, u.uTurn.value * 0.2,
-      ...['uLit', 'uAnti', 'uShade', 'uHorizon', 'uHalo', 'uSun'].flatMap((name) => u[name].value.toArray())];
+      ...['uLit', 'uAnti', 'uShade', 'uBleed', 'uHorizon', 'uHalo', 'uSun'].flatMap((name) => u[name].value.toArray())];
     if (painted && key.every((v, i) => Math.abs(v - painted[i]) < 0.0005)) return;
     painted = key;
     paints++;
@@ -123,12 +124,12 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   const tint = vec(), c = vec(), haze = worldBase.look.pipeline.finalMat.uniforms.uLandHaze.value;
   const shape = Object.fromEntries(CLOUD_KEYS.map((key) => [key, 0])), sheetSun = vec();
   let turn = 0, beam = 1;
-  const lab = { table, patched, volume, looks: null, fill: 1, period, get paints() { return paints; }, setHour(clock) { Object.assign(period, clock.period); beam = clock.beam; } };
+  const lab = { table, patched, volume, looks: null, fill: 1, air: 0, period, get paints() { return paints; }, setHour(clock) { Object.assign(period, clock.period); beam = clock.beam; } };
 
   // Runs in place of the weather's own sky tinting. clear = this hour's values without any weather.
   weather.setSkyPainter((dt, clear, air) => {
     const s = weather.state, looks = lab.looks = easeLooks(lab.looks, lookWeights(s), dt);
-    const sum = { sun: 0, fill: 0, rim: 0 };
+    const sum = { sun: 0, fill: 0, rim: 0, air: 0 };
     tint.set(0, 0, 0);
     for (const name of COLOURS) now[name].set(0, 0, 0);
     let painting = 0; // share of the looks that bring their own sky
@@ -141,12 +142,14 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
         const k = w * period[part], set = look[part];
         if (!k) continue;
         for (const colour of ['lit', 'anti', 'shade']) now[colour].addScaledVector(c.fromArray(set[colour] ?? set.lit), k);
+        if (set.bleed) now.bleed.addScaledVector(c.fromArray(set.bleed), k);
         if (!set.zenith) continue;
         now.zenith.addScaledVector(c.fromArray(set.zenith), k);
         now.horizon.addScaledVector(c.fromArray(set.horizon), k);
         painting += k;
       }
     }
+    lab.air = sum.air;
     lab.fill = sum.fill * (1 - 0.45 * period.night);
     streetBeamK.value = beam * sum.sun; // the painted sun patch on the road needs a sun
     const flash = weather.uniforms.uClimateFx.value.x;
@@ -212,7 +215,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     }
     u.uTurn.value = turn;
     u.uRim.value = sum.rim;
-    u.uLit.value.copy(now.lit); u.uAnti.value.copy(now.anti); u.uShade.value.copy(now.shade);
+    u.uLit.value.copy(now.lit); u.uAnti.value.copy(now.anti); u.uShade.value.copy(now.shade); u.uBleed.value.copy(now.bleed);
     u.uHorizon.value.copy(horizon);
     u.uHalo.value.copy(clear.base.uSunHalo);
     u.uSun.value.copy(U.uSunDir.value);

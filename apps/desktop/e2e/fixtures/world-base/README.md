@@ -95,7 +95,8 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 扫描材质（Poly Haven，CC0，`src/scan/`）：园子的墙、木头、石头、草地、池底直接用；街上的人行道、抹灰墙、石挡墙只叠亮度起伏和凹凸。湿路面已经用满 16 个贴图位，不叠。`?hd=0` 对比。
 - 天气（`light-weather.js`）：沿用主世界的天气面板（雨、雪、风、雾、尘、云量），实验区另画了水面雨点和风浪、园子积雪和打湿；天气变化明显时重拍反射。
 - 天空（`light-sky.js` + `light-sky.json`）：八种天气各一套云形、天色、阳光和环境光，白天、傍晚、夜里分开定色，换天气时几秒内渐变（权重在 `light-looks.js`，检查脚本 `scripts/check-lab-sky.cjs`）。上好色的结果画进一张 4096×1024 贴图，天空、海面和河面都读它。
-- 体积云（`light-clouds.js`）：在 3D 噪声里步进出有厚度的云，朝太阳方向算自身阴影。全景切成 256 小块，每帧只算一两块，约 4.5 秒算完一圈后和上一圈交叉淡入，所以云会慢慢翻滚；跳时间时用十几帧赶算一遍再换上。云形参数在 `light-sky.json` 各天气的 `cloud`。`?cloudres=2048` 降低分辨率；`?clouds=painted` 换成手绘底稿（`src/sky-paint/`，由 `scripts/bake-sky-paint.py <工作目录>` 从 Poly Haven 的 CC0 天空照片画成，要 numpy、opencv、numba）。
+- 体积云（`light-clouds.js`）：在 3D 噪声里步进出有厚度的云，朝太阳方向算自身阴影。全景切成 256 小块，每帧只算一两块，约 4.5 秒算完一圈后和上一圈交叉淡入，所以云会慢慢翻滚；跳时间时用十几帧赶算一遍再换上。云形参数在 `light-sky.json` 各天气的 `cloud`。晴天和海风用另一种堆积的高塔云（`heap` 为 1）：启动时用一堆球拼出距离场，再加三层细胞噪声做鼓包，参照江浩给的照片。云的颜色分亮面、背阳面和明暗交界处透出的暖色（`bleed`）。`?cloudres=2048` 降低分辨率；`?clouds=painted` 换成手绘底稿（`src/sky-paint/`，由 `scripts/bake-sky-paint.py <工作目录>` 从 Poly Haven 的 CC0 天空照片画成，要 numpy、opencv、numba）。
+- 光束（`light-beams.js`，丁达尔效应）：成图时沿视线查 16 次太阳阴影，得到整片的亮，再叠从太阳方向放射的一道道光（程序画的，不是逐片叶子算的）。雾和尘里明显，晴天很淡且不画在天空上；浓度在 `light-sky.json` 各天气的 `air`。`?beams=0` 关掉，固定机位 `lab-beams`。
 - 材质表（`light-materials.js`）：按材质名给沥青、混凝土、石、抹灰、瓷砖、金属、木、油漆不同的粗糙度和反射率，下雨时吸水的变暗变亮。晴天路面不做镜面倒影，下雨后才有。不新增贴图位。
 - 调色（`light-colour.js` + `light-grade.json`）：色调曲线之后只剩一步调色，白天、傍晚、夜里、下雨各一版参数，按时间和天气混合，替掉原来叠着的几层；樱花背光面往暖粉拉。`?color=old` 换回实验区外的那几层。
 - 园子的树、灌木、花草换成 Quaternius 的 CC0 免费包（`src/veg-q/`）；樱花是同一包的树形加程序画的花簇。
