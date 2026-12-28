@@ -10,7 +10,7 @@ import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/lay
 
 /** The cleared lot in station-local metres. */
 export const LOT = Object.freeze({ x0: 6.05, x1: 18.2, z0: 21.6, z1: 33.2 });
-const POND = { x: 11.4, z: 26.6, rx: 3.6, rz: 3.2 };
+export const POND = { x: 11.4, z: 26.6, rx: 3.6, rz: 3.2 };
 
 // Awning, banners and vending stands of the removed shop hang over the pavement: clear those above knee height too.
 // The removed house's block wall also runs a few metres past the lot along the pavement.
@@ -158,7 +158,7 @@ void main() {
 
 const WATER_FRAG = /* glsl */`
 uniform sampler2D uReflection;
-uniform float uTime;
+uniform float uTime, uRain, uWind;
 uniform vec3 uDeep, uCentre;
 varying vec4 vReflect;
 varying vec3 vWorld;
@@ -170,6 +170,19 @@ vec2 slope( vec2 p ) {
     vec2 d = w[i].xy;
     float k = w[i].z;
     s += d * ( w[i].w * k * cos( dot( d, p ) * k + uTime * sqrt( 9.8 * k ) * 0.45 ) );
+  }
+  s *= 0.7 + 2.4 * uWind;
+  // Rain: one expanding ring per cell, three offset grids (after Lagarde's ripple layers).
+  for ( int layer = 0; layer < 3; layer++ ) {
+    if ( uRain <= float( layer ) * 0.3 ) break;
+    vec2 q = p * ( 2.6 + float( layer ) * 0.7 ) + float( layer ) * 17.31;
+    vec2 cell = floor( q );
+    float h = fract( sin( dot( cell, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
+    vec2 from = fract( q ) - 0.5 - ( vec2( h, fract( h * 57.3 ) ) - 0.5 ) * 0.5;
+    float age = fract( uTime * 1.3 + h * 7.0 );
+    float r = length( from ), band = r - age * 0.48;
+    float ring = sin( band * 46.0 ) * exp( -band * band * 260.0 ) * ( 1.0 - age );
+    s += from / max( r, 0.02 ) * ring * 0.55 * min( 1.0, uRain * 1.6 );
   }
   return s;
 }
@@ -189,7 +202,7 @@ function createWater(centre, hidden) {
   const target = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType });
   const uniforms = {
     uReflection: { value: target.texture }, uTextureMatrix: { value: new THREE.Matrix4() },
-    uTime: { value: 0 }, uDeep: { value: new THREE.Color(0x0d3b44) }, uCentre: { value: centre.clone() },
+    uTime: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0 }, uDeep: { value: new THREE.Color(0x0d3b44) }, uCentre: { value: centre.clone() },
   };
   const geometry = new THREE.ShapeGeometry(pondShape(0.05)).rotateX(-Math.PI / 2);
   const water = new THREE.Mesh(geometry, new THREE.ShaderMaterial({

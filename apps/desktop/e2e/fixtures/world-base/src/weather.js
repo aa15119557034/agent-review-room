@@ -78,7 +78,8 @@ export function createWeather({ island, station, scene, worldBase, materials, ro
   const args = { island, station, scene, worldBase, uniforms, rooms };
   wind.installPlants();
   ground.installStreets();
-  const components = [ground, createWeatherSky(args)];
+  const sky = createWeatherSky(args);
+  const components = [ground, sky];
   const roofs = createWeatherRoofs(args);
   const particles = precipitation(scene, uniforms, island.timeOfDay === 'night', rooms);
   const listeners = new AbortController();
@@ -114,7 +115,7 @@ export function createWeather({ island, station, scene, worldBase, materials, ro
   }
   update(0, worldBase.walker);
   return {
-    state: s, set, reset, update, roofs: roofs.stats,
+    state: s, set, reset, update, rebaseSky: sky.rebase, roofs: roofs.stats,
     prepareParticles: particles.prepare,
     wind(dt) { wind.update(dt, s); },
     dispose() {

@@ -12,6 +12,7 @@ import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
+import { createLabWeather } from './light-weather.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -418,6 +419,7 @@ async function init() {
     // Seed 252 samples live at standing height on the quay, a hillside, the railway lane and the northern village street.
     // Keep their world-space poses fixed so an environment change can be compared at the same eye position.
     { name: 'lab-garden', label: '实验区 · 水景园', fov: 52, position: toWorld([-0.2, 4.6, 34.2]), target: toWorld([11.4, 0.9, 25.8]) },
+    { name: 'lab-sky', label: '实验区 · 天空', fov: 62, position: toWorld([1.5, 3.2, 40]), target: toWorld([3, 14, 0]) },
     { name: 'lab-back', label: '实验区 · 园子北侧', fov: 52, position: toWorld([13.5, 3.6, 33]), target: toWorld([10.5, 1.2, 22]) },
     { name: 'sample-e-harbour', label: 'E · 拉克港码头', fov: 57, position: [-49.3148, 6.0969, 1121.5], target: [-24, 7.2, 1123.5] },
     { name: 'sample-f-hillside', label: 'F · 东部山麓草坡', fov: 57, position: [1040.6682, 61.5086, 591.5865], target: [1062, 102.7783, 490] },
@@ -667,6 +669,7 @@ async function init() {
       walker.update(dt, now / 1000);
       island.update(dt, now / 1000);
       weather.update(dt, walker);
+      worldBase.lab?.weather?.update();
       audio.update(walker, walkArea, weather.state);
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       // Use the new pose, including jumps and turns. Retain a missed update
@@ -719,11 +722,16 @@ async function init() {
     worldBase.lab.lamps = lamps;
     worldBase.lab.setHour = (hour) => {
       hourNow = hour;
-      const state = setClock(hour);
-      lamps.afterClock(state.hour);
+      let state;
+      weather.rebaseSky(() => {
+        state = setClock(hour);
+        lamps.afterClock(state.hour);
+      }, hour >= 19 || hour < 6 ? 'night' : hour >= 16.5 || hour < 8 ? 'evening' : 'afternoon');
+      weather.update(0, worldBase.walker);
       live?.capture();
       return state;
     };
+    worldBase.lab.weather = createLabWeather({ scene, station, worldBase, weather, live });
     addEventListener('keydown', (event) => {
       if (event.code !== 'KeyL' || event.repeat) return;
       lamps.set(!lamps.on);

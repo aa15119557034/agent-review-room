@@ -47,13 +47,13 @@ export function createWeatherSky({ island, scene, uniforms, worldBase }) {
   const fill = scene.children.find(o => o.isHemisphereLight);
   const sunColor = sun.color.clone(), fillColor = fill.color.clone();
   const lastFill = fill.color.clone(), bounce = fill.groundColor.clone();
-  const direct = sun.intensity, ambient = fill.intensity;
+  let direct = sun.intensity, ambient = fill.intensity;
   const sky = ['uSkyZenith', 'uSkyMid', 'uSkyHorizon', 'uSkyP0', 'uSkyP1', 'uSkyP4'];
   const base = {};
   for (const key of [...sky, 'uSunColor', 'uSunHalo', 'uAmbSky', 'uAmbGround']) {
     base[key] = U[key].value.clone();
   }
-  const night = timeOfDay === 'night', dusk = timeOfDay === 'evening';
+  let night = timeOfDay === 'night', dusk = timeOfDay === 'evening';
   const resolve = installAir(worldBase.look.pipeline.finalMat, uniforms.uClimateFx);
   const deck = U.uDeckColor.value, motion = U.uDeckMotion.value, gain = U.uDeckGain.value;
   const tint = new THREE.Vector3();
@@ -159,5 +159,19 @@ export function createWeatherSky({ island, scene, uniforms, worldBase }) {
     fill.groundColor.g *= diffuse.y;
     fill.groundColor.b *= diffuse.z;
   }
-  return { update, dispose() { restore(); resolve.dispose(); } };
+  /** The experiment clock (?lab=1) changes the clear-weather values: hand them back, let it write, take the new ones. */
+  function rebase(write, period) {
+    restore();
+    write();
+    night = period === 'night';
+    dusk = period === 'evening';
+    for (const key in base) base[key].copy(U[key].value);
+    sunColor.copy(sun.color);
+    direct = sun.intensity;
+    fillColor.copy(fill.color);
+    lastFill.copy(fill.color);
+    bounce.copy(fill.groundColor);
+    ambient = fill.intensity;
+  }
+  return { update, rebase, dispose() { restore(); resolve.dispose(); } };
 }

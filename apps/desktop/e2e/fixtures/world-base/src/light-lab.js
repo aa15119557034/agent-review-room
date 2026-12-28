@@ -33,30 +33,36 @@ export const labUniforms = {
   uLbFloor: { value: 0.3 },
   // Scales the whole indirect term over the day (the shadow-tint fill is a compile-time constant).
   uLbAmb: { value: 1 },
+  // Snow and wetness on the water garden (world x0,z0,x1,z1 / pond centre and radii / ground height).
+  uLbWeather: { value: new THREE.Vector2() }, uLbLot: { value: new THREE.Vector4() },
+  uLbPond: { value: new THREE.Vector4(0, 0, 1, 1) }, uLbGroundY: { value: 0 },
   // Scales the fill inside shop rooms (the lamp switch turns it down).
   uLbRoom: { value: 1 },
 };
 
 const PARS = /* glsl */`
+float lbSat( float x ) { return clamp( x, 0.0, 1.0 ); }
 uniform highp sampler3D uLbSkyTex, uLbLampTex, uLbDirTex;
 uniform vec3 uLbMin, uLbInv;
-uniform float uLbSky, uLbLamp, uLbBounce, uLbFloor, uLbAmb, uLbHalf, uLbRoom;
+uniform float uLbSky, uLbLamp, uLbBounce, uLbFloor, uLbAmb, uLbHalf, uLbRoom, uLbGroundY;
+uniform vec2 uLbWeather;
+uniform vec4 uLbLot, uLbPond;
 // x: indirect light multiplier, yzw: lamp irradiance (to be multiplied by albedo).
 vec4 wbLab( vec3 wp, vec3 n ) {
   vec3 uvw = ( wp + n * 0.3 - uLbMin ) * uLbInv;
   vec3 edge = min( uvw, 1.0 - uvw ) / ( uLbInv * 1.5 );
-  float inside = saturate( min( edge.x, edge.z ) ) * step( 0.0, uvw.y ) * step( uvw.y, 1.0 );
+  float inside = lbSat( min( edge.x, edge.z ) ) * step( 0.0, uvw.y ) * step( uvw.y, 1.0 );
   if ( inside <= 0.0 ) return vec4( 1.0, 0.0, 0.0, 0.0 );
   vec4 s = texture( uLbSkyTex, uvw );
   float vis = s.a + 2.0 * dot( s.rgb - 0.5, n );
-  float open = saturate( vis / max( 0.5 + 0.5 * n.y, 0.4 ) );
+  float open = lbSat( vis / max( 0.5 + 0.5 * n.y, 0.4 ) );
   float ao = mix( 1.0, mix( uLbFloor, 1.0, open ), uLbSky * inside );
   // One texture, two slabs stacked along z: lamp light below, bounced sunlight above (no extra sampler).
   float z = clamp( uvw.z, uLbHalf, 1.0 - uLbHalf ) * 0.5;
   vec3 lamp = texture( uLbLampTex, vec3( uvw.xy, z ) ).rgb;
   vec4 d = texture( uLbDirTex, uvw );
   vec3 dir = d.rgb * 2.0 - 1.0;
-  lamp *= saturate( 0.35 + 0.9 * dot( n, dir ) + 0.35 * ( 1.0 - length( dir ) ) );
+  lamp *= lbSat( 0.35 + 0.9 * dot( n, dir ) + 0.35 * ( 1.0 - length( dir ) ) );
   lamp *= uLbLamp * inside;
   // Soft shoulder on the brightest channel: surfaces right beside a vending machine keep their colour.
   lamp /= 1.0 + 0.9 * max( lamp.r, max( lamp.g, lamp.b ) );
@@ -78,13 +84,24 @@ export function installLitLightLab(extraUniforms) {
   // Shop rooms already have their own lamp fill (shadow tint's room boxes): leave them alone.
   lb = mix( lb, vec4( uLbRoom, 0.0, 0.0, 0.0 ), stIn );
   reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * lb.x * uLbAmb + diffuseColor.rgb * lb.yzw;
+  if ( ( uLbWeather.x > 0.0 || uLbWeather.y > 0.0 ) && lbW.x > uLbLot.x && lbW.x < uLbLot.z && lbW.z > uLbLot.y && lbW.z < uLbLot.w
+      && ( lbW.y > uLbGroundY + 0.16 || length( ( lbW.xz - uLbPond.xy ) / uLbPond.zw ) > 1.05 ) ) {
+    float up = ( vec4( normal, 0.0 ) * viewMatrix ).y;
+    float drift = 0.5 + 0.5 * sin( lbW.x * 3.1 + sin( lbW.z * 2.3 ) * 2.0 ) * sin( lbW.z * 2.7 );
+    float white = smoothstep( 0.35, 0.8, up ) * smoothstep( drift - 0.35, drift + 0.15, uLbWeather.x * 1.25 ) * min( 1.0, uLbWeather.x * 5.0 );
+    vec3 tone = mix( vec3( 1.0 - 0.3 * uLbWeather.y ), vec3( 0.82, 0.87, 0.95 ) / max( diffuseColor.rgb, vec3( 0.06 ) ), white );
+    reflectedLight.directDiffuse *= tone;
+    reflectedLight.indirectDiffuse *= tone;
+  }
 }
 #endif`;
 }
 
-/** Island ground / transition ShaderMaterials shade in their own code. */
+/** Island ground / transition ShaderMaterials shade in their own code. They already use all 16 fragment texture
+ *  units that WebGL2 guarantees (the Windows default backend has no more), so the lab maps are read per vertex. */
 function patchGround(scene) {
   const re = /vec3 col = (alb|m\.c) \* \(uSunColor \* dif \* (sh|sunVis|sun)([^;+]*) \+ (amb[^;]*)\);/;
+  const main = /void main\s*\(\s*\)\s*\{/;
   const seen = new Set();
   let patched = 0;
   scene.traverse((o) => {
@@ -93,13 +110,16 @@ function patchGround(scene) {
       seen.add(m);
       const hit = m.fragmentShader.match(re);
       if (!hit) continue;
-      const src = m.fragmentShader;
-      if (!src.includes('varying vec3 vWorld;') || !/\bvec3 N\b/.test(src)) continue;
+      const src = m.fragmentShader, vertex = m.vertexShader;
+      if (!src.includes('varying vec3 vWorld;') || !main.test(vertex)) continue;
       const [all, alb, sh, rest, amb] = hit;
       m.fragmentShader = src
-        .replace('void main(){', `${PARS}\nvoid main(){`)
-        .replace('void main() {', `${PARS}\nvoid main() {`)
-        .replace(all, `vec4 lb = wbLab( vWorld, N );\n  vec3 col = ${alb} * (uSunColor * dif * ${sh}${rest} + (${amb}) * lb.x * uLbAmb + lb.yzw);`);
+        .replace(main, (start) => `uniform float uLbAmb;\nvarying vec4 vLb;\n${start}`)
+        .replace(all, `vec3 col = ${alb} * (uSunColor * dif * ${sh}${rest} + (${amb}) * vLb.x * uLbAmb + vLb.yzw);`);
+      // main is the last function of these vertex shaders, so its closing brace is the last one.
+      const end = vertex.lastIndexOf('}');
+      m.vertexShader = `${vertex.slice(0, end)}  vLb = wbLab( vWorld, vec3( 0.0, 1.0, 0.0 ) );\n${vertex.slice(end)}`
+        .replace(main, (start) => `${PARS}\nvarying vec4 vLb;\n${start}`);
       Object.assign(m.uniforms, labUniforms);
       m.needsUpdate = true;
       patched++;
