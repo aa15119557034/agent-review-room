@@ -81,9 +81,9 @@ function blossomTexture(size = 512) {
   let seed = 7;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (const [count, radius, colours] of [
-    [70, 0.40, ['#e07a86', '#ea8e98']],
-    [60, 0.37, ['#f9adb6', '#ffc0c6']],
-    [34, 0.30, ['#ffdcdc', '#fff0ee']],
+    [70, 0.40, ['#d97f9e', '#e492ae']],
+    [60, 0.37, ['#f6b0c6', '#fcc4d5']],
+    [34, 0.30, ['#ffdfea', '#fff1f5']],
   ]) {
     for (let i = 0; i < count; i++) {
       const a = random() * Math.PI * 2, d = Math.sqrt(random()) * radius * size;
@@ -98,7 +98,7 @@ function blossomTexture(size = 512) {
         g.ellipse(0, -r * 0.62, r * 0.46, r * 0.66, 0, 0, Math.PI * 2);
         g.fill();
       }
-      g.fillStyle = '#c25468';
+      g.fillStyle = '#bd5580';
       g.beginPath();
       g.arc(0, 0, r * 0.2, 0, Math.PI * 2);
       g.fill();
@@ -518,7 +518,7 @@ export async function createGarden({ scene, station, island, city }) {
   // The cherry: the kit's twisted tree with painted blossom clusters instead of its leaves.
   jobs.push(plant('TwistedTree_2', 15.6, 23.4, 5.2, 0.8).then((cherry) => {
     const blossom = toon({ map: blossomTexture(), alphaTest: 0.45, side: THREE.DoubleSide,
-      emissive: 0x3c1a18, name: 'vegetation-garden' });
+      emissive: 0x3a1a18, color: 0xfff4f0, name: 'vegetation-garden' });
     cherry.scale.x *= 1.5;
     cherry.scale.z *= 1.5;
     cherry.traverse((o) => { if (o.isMesh && o.material.alphaTest > 0) o.material = blossom; });
