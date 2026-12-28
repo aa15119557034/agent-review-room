@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-// 实验区里并排试几种公开做法（只在 ?lab=1 时安装，默认全关；?fx=agx,gtao 这样打开）。
+// 实验区里并排试几种公开做法（只在 ?lab=1 时安装）。默认开 gtao 和 wet（G / V 键切换）；
+// ?fx=agx,gtao 只开列出的几项，?fx=none 全关。
 // 都是按公开资料写的简化版，不是原实现：
 //   agx      Troy Sobotka 的 AgX 色调曲线（Blender 默认视图变换），用常见的多项式近似
 //   neutral  Khronos PBR Neutral 色调曲线（公开规范）
@@ -9,6 +10,8 @@ import * as THREE from 'three';
 //   wet      雨后地面：压暗底色（Lagarde 的湿表面笔记）加屏幕空间反射
 //   ramp     卡通分层里常见的明暗交界暖边（我们自己的近似，不是某家的公式）
 export const FX_NAMES = Object.freeze(['agx', 'neutral', 'gtao', 'fog', 'wet', 'ramp']);
+
+const DEFAULT_FX = 'gtao,wet';
 
 export const fxUniforms = {
   uFxAgx: { value: 0 }, uFxNeutral: { value: 0 }, uFxGtao: { value: 0 }, uFxFog: { value: 0 }, uFxWet: { value: 0 }, uFxRamp: { value: 0 },
@@ -163,8 +166,13 @@ export function installFx({ look, camera, island, sun, floorY }) {
     render(scene, dt, key);
   };
 
-  const wanted = new Set((new URLSearchParams(location.search).get('fx') ?? '').split(',').filter(Boolean));
-  for (const name of FX_NAMES) fxUniforms[`uFx${name[0].toUpperCase()}${name.slice(1)}`].value = wanted.has(name) ? 1 : 0;
+  const uniform = (name) => fxUniforms[`uFx${name[0].toUpperCase()}${name.slice(1)}`];
+  const wanted = new Set((new URLSearchParams(location.search).get('fx') ?? DEFAULT_FX).split(',').filter(Boolean));
+  for (const name of FX_NAMES) uniform(name).value = wanted.has(name) ? 1 : 0;
+  addEventListener('keydown', (event) => {
+    const name = { KeyG: 'gtao', KeyV: 'wet' }[event.code];
+    if (name && !event.repeat) uniform(name).value = 1 - uniform(name).value;
+  });
 }
 
 /** The warm terminator lives in the lit materials; append before any lit program is compiled. */

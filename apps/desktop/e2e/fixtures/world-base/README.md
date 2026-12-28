@@ -85,6 +85,8 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 
 做法参照的公开资料：按天空可见度和预存探针做间接光，见《全境封锁》的 [GDC 2016 分享](https://gamedeveloper.com/business/video-globally-illuminating-i-tom-clancy-s-the-division-i-)；《大表哥2》的[画面拆解](https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2/)。本实现是简化版，不是照搬。
 
+实验区默认开 `gtao` 和 `wet`（`G` / `V` 键切换，`?fx=none` 全关）。园子北侧（机位 `lab-back`）补了邻店侧墙，并搬入批 6c 的洗衣店石阶和后巷挂旗，加了一串灯泡；帧时还没有在真显卡上测过。
+
 ## 街景补充
 
 按 [江浩提供的11张图与C酱拆解](https://github.com/aa15119557034/agent-review-room/issues/252#issuecomment-6924488172) 复用当前底子中的现成资源，逐项来源、许可和原文件 SHA-256 见 [streetscape-assets.json](./streetscape-assets.json)。

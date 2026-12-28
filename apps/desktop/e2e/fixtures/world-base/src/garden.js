@@ -241,7 +241,7 @@ function createWater(centre, hidden) {
 }
 
 /** Call after the town is built and before the shop-room boxes are derived. */
-export async function createGarden({ scene, station, island }) {
+export async function createGarden({ scene, station, island, city }) {
   const origin = station.root.position;
   const ground = (x, z) => origin.y + stationHeight(x, z);
   const floor = Math.max(ground(LOT.x0, LOT.z0), ground(LOT.x1, LOT.z1), ground(POND.x, POND.z)) + 0.04;
@@ -347,7 +347,7 @@ export async function createGarden({ scene, station, island }) {
   cherry.position.set(origin.x + 15.6, floor, origin.z + 23.4);
   cherry.scale.setScalar(0.62);
   root.add(cherry);
-  for (const [i, [x, z]] of [[10.6, 22.4], [12.2, 22.2], [13.9, 22.5], [17.4, 25.2], [17.3, 29.1], [15.2, 31.9], [7.2, 23.4]].entries()) {
+  for (const [i, [x, z]] of [[17.4, 25.2], [17.3, 29.1], [15.2, 31.9], [7.2, 23.4], [14.9, 22.4]].entries()) {
     jobs.push(plant(`/vegetation/veg-bush-${i % 2 ? 'a' : 'b'}.glb`, x, z, 0.62 + 0.22 * (i % 3), i * 2.3));
   }
   for (let i = 0; i < 90; i++) {
@@ -374,8 +374,8 @@ export async function createGarden({ scene, station, island }) {
   }
 
   // Stone lanterns: real emitters, so the light bake and the reflection both see them.
-  const glow = toon({ color: 0xffd9a0, emissive: 0xffa94d, emissiveIntensity: 1.6 });
-  for (const [x, z] of [[7.4, 27.4], [15.4, 25.0], [12.6, 30.9]]) {
+  const glow = toon({ color: 0xffd9a0, emissive: 0xffa94d, emissiveIntensity: 2.8 });
+  for (const [x, z] of [[7.4, 27.4], [15.4, 25.0], [12.6, 30.9], [8.7, 23.6], [16.9, 29.0]]) {
     add(new THREE.CylinderGeometry(0.11, 0.17, 0.62, 6), stones[1], x, floor + 0.31, z, 'garden-lantern');
     add(new THREE.BoxGeometry(0.3, 0.26, 0.3), glow, x, floor + 0.75, z, 'garden-lantern');
     add(new THREE.ConeGeometry(0.34, 0.2, 4), stones[0], x, floor + 0.98, z, 'garden-lantern').rotation.y = Math.PI / 4;
@@ -395,6 +395,47 @@ export async function createGarden({ scene, station, island }) {
     copied[key] = transplant(scene, root, 'port-quay-props-5c', box, new THREE.Vector3(from[0], y, from[1]),
       new THREE.Vector3(origin.x + to[0], floor, origin.z + to[1]), turn);
   }
+
+  // Town work from batch 6c: the laundromat's stone steps (with their lamp hoods) and the rear-lane pennant string.
+  const shop = city.placements.find((p) => p.name === 'town-apartment-4f');
+  const stair = city.stats.connections.stairs.find((s) => s.name === 'town-apartment-4f-entry');
+  const at = (x, y, z) => new THREE.Vector3(origin.x + x, y, origin.z + z);
+  const local = (x0, y0, z0, x1, y1, z1) => new THREE.Box3(at(x0, origin.y + y0, z0), at(x1, origin.y + y1, z1));
+  const STEPS = { x: 11.6, z: 21.75 };
+  const rise = stair.top - stair.bottom;
+  copied.steps = transplant(scene, root, 'laundry-masonry',
+    local(stair.x - 1.75, stair.bottom - 0.15, stair.highZ - 0.1, stair.x + 1.75, stair.top + 0.15, stair.highZ + stair.steps * stair.tread + 0.15),
+    at(stair.x, origin.y + stair.bottom, stair.highZ), new THREE.Vector3(origin.x + STEPS.x, floor, origin.z + STEPS.z), 0);
+  // The treads are thin slabs; give them a solid stair and a small landing underneath.
+  for (let k = 0; k < stair.steps; k++) {
+    const h = (stair.steps - k) * stair.rise - 0.035;
+    add(new THREE.BoxGeometry(stair.width, h, stair.tread), stones[1], STEPS.x, floor + h / 2, STEPS.z + (k + 0.5) * stair.tread, 'garden-stair');
+  }
+  const wood = toon({ color: 0x6d5140 });
+  // The neighbouring shop lost the house that hid its open side: close it with a plaster wall, timber foot and tiled cap.
+  const wall = { x0: 6.1, x1: 10.45, z: LOT.z0 - 0.02 };
+  const wx = (wall.x0 + wall.x1) / 2, ww = wall.x1 - wall.x0;
+  add(new THREE.BoxGeometry(ww, 2.6, 0.14), toon({ color: 0xd9cdb6 }), wx, floor + 1.3, wall.z, 'garden-wall');
+  add(new THREE.BoxGeometry(ww, 0.7, 0.18), wood, wx, floor + 0.35, wall.z, 'garden-wall');
+  add(new THREE.BoxGeometry(ww + 0.12, 0.14, 0.36), toon({ color: 0x55626a }), wx, floor + 2.67, wall.z, 'garden-wall');
+  const BUNTING = { x: 15.4, z: 29.7, y: 2.35 };
+  for (const [i, x] of [-1.02, 1.02].entries()) {
+    add(new THREE.CylinderGeometry(0.05, 0.07, BUNTING.y + 0.1, 8), wood, BUNTING.x + x * 2, floor + (BUNTING.y + 0.1) / 2, BUNTING.z, 'garden-post');
+    const line = shop.baseY + 2.45;
+    copied[`pennants${i}`] = transplant(scene, root, 'alley-door-fittings', local(2.64, line - 0.34, -131.25, 4.76, line + 0.04, -131.12),
+      at(3.7, origin.y + line, -131.19), new THREE.Vector3(origin.x + BUNTING.x + x, floor + BUNTING.y, origin.z + BUNTING.z), Math.PI);
+  }
+  // A string of bulbs under the pennants and along the back: real emitters, so the bake lights the garden at night.
+  const bulb = toon({ color: 0xffe2b0, emissive: 0xffb45e, emissiveIntensity: 2.6 });
+  const ball = new THREE.SphereGeometry(0.055, 8, 6);
+  const string = (x0, x1, z, y) => {
+    const n = Math.round((x1 - x0) / 0.45);
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      add(ball, bulb, x0 + (x1 - x0) * t, floor + y - 0.5 * t * (1 - t), z, 'garden-bulb').castShadow = false;
+    }
+  };
+  string(BUNTING.x - 2.04, BUNTING.x + 2.04, BUNTING.z + 0.05, BUNTING.y);
 
   const groundMeshes = [island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes, lawn, bed];
   const water = createWater(new THREE.Vector3(origin.x + POND.x, floor + 0.2, origin.z + POND.z), groundMeshes);
