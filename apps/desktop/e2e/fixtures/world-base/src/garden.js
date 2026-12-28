@@ -159,6 +159,7 @@ void main() {
 const WATER_FRAG = /* glsl */`
 uniform sampler2D uReflection;
 uniform float uTime, uRain, uWind;
+uniform vec2 uDistort;
 uniform vec3 uDeep, uCentre;
 varying vec4 vReflect;
 varying vec3 vWorld;
@@ -191,18 +192,57 @@ void main() {
   vec3 n = normalize( vec3( -s.x, 1.0, -s.y ) );
   vec3 v = normalize( cameraPosition - vWorld );
   float fresnel = 0.02 + 0.98 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
-  vec3 mirror = texture( uReflection, vReflect.xy / vReflect.w + n.xz * 0.06 ).rgb;
+  vec3 mirror = texture( uReflection, vReflect.xy / vReflect.w + n.xz * 0.06 * uDistort ).rgb;
   // Art choice: a little more mirror than physics, so the pond reads from standing height.
   float share = clamp( fresnel * 1.6 + 0.16, 0.0, 1.0 );
   vec3 colour = mix( uDeep, mirror, share );
   gl_FragColor = vec4( colour, mix( 0.55, 0.97, share ) );
 }`;
 
+/** Meshes the pond cannot usefully mirror: anything far away, and island-wide ground cover.
+ *  Without this the mirror redraws the whole island and doubles the frame. */
+const MIRROR_REACH = 60; // metres from the pond to the nearest point of the mesh
+const COVER = /^(vegetation-|riverbank-|env-flora|env-terrain-)/;
+
+function mirrorSkips(centre) {
+  const sphere = new THREE.Sphere();
+  // Checked every frame: the sky dome and the trains move.
+  return (mesh) => {
+    if (!mesh.frustumCulled) return false; // sky and other always-drawn layers
+    const source = mesh.isInstancedMesh ? mesh : mesh.geometry;
+    if (!source.boundingSphere) source.computeBoundingSphere();
+    sphere.copy(source.boundingSphere).applyMatrix4(mesh.matrixWorld);
+    return sphere.center.distanceTo(centre) - sphere.radius > MIRROR_REACH || (COVER.test(mesh.name) && sphere.radius > MIRROR_REACH);
+  };
+}
+
+/** Narrow the mirror's projection to the part of the screen the pond covers, so
+ *  three.js culls everything that cannot show up in it. */
+function cropToPond(mirror, outline, centre, distort) {
+  const point = new THREE.Vector4();
+  let x0 = 1, x1 = -1, y0 = 1, y1 = -1;
+  for (const p of outline) {
+    point.set(centre.x + p.x, centre.y, centre.z - p.y, 1).applyMatrix4(mirror.matrixWorldInverse).applyMatrix4(mirror.projectionMatrix);
+    if (point.w <= 0) { distort.set(1, 1); return; } // part of the pond is behind the camera: keep the full view
+    x0 = Math.min(x0, point.x / point.w); x1 = Math.max(x1, point.x / point.w);
+    y0 = Math.min(y0, point.y / point.w); y1 = Math.max(y1, point.y / point.w);
+  }
+  const PAD = 0.12; // ripples look a little past the edge
+  x0 = Math.max(-1, x0 - PAD); x1 = Math.min(1, x1 + PAD); y0 = Math.max(-1, y0 - PAD); y1 = Math.min(1, y1 + PAD);
+  if (x1 - x0 < 0.05 || y1 - y0 < 0.05) { distort.set(1, 1); return; }
+  distort.set(2 / (x1 - x0), 2 / (y1 - y0));
+  mirror.projectionMatrix.premultiply(new THREE.Matrix4().set(
+    distort.x, 0, 0, -(x1 + x0) / (x1 - x0),
+    0, distort.y, 0, -(y1 + y0) / (y1 - y0),
+    0, 0, 1, 0,
+    0, 0, 0, 1));
+}
+
 function createWater(centre, hidden) {
   const target = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType });
   const uniforms = {
     uReflection: { value: target.texture }, uTextureMatrix: { value: new THREE.Matrix4() },
-    uTime: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0 }, uDeep: { value: new THREE.Color(0x0d3b44) }, uCentre: { value: centre.clone() },
+    uTime: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0 }, uDistort: { value: new THREE.Vector2(1, 1) }, uDeep: { value: new THREE.Color(0x0d3b44) }, uCentre: { value: centre.clone() },
   };
   const geometry = new THREE.ShapeGeometry(pondShape(0.05)).rotateX(-Math.PI / 2);
   const water = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
@@ -217,6 +257,9 @@ function createWater(centre, hidden) {
   const mirror = new THREE.PerspectiveCamera();
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3(), rotation = new THREE.Matrix4();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -centre.y + 0.02);
+  const skips = mirrorSkips(centre);
+  const outline = pondShape(0.05).getPoints();
+  const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mirror') === 'full';
   water.onBeforeRender = (renderer, scene, camera) => {
     eye.setFromMatrixPosition(camera.matrixWorld);
     if (eye.y <= centre.y || eye.distanceTo(centre) > 60) return;
@@ -230,11 +273,14 @@ function createWater(centre, hidden) {
     mirror.layers.mask = camera.layers.mask;
     mirror.updateMatrixWorld();
     mirror.projectionMatrix.copy(camera.projectionMatrix);
+    if (full) uniforms.uDistort.value.set(1, 1);
+    else cropToPond(mirror, outline, centre, uniforms.uDistort.value);
     uniforms.uTextureMatrix.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(mirror.projectionMatrix).multiply(mirror.matrixWorldInverse);
 
     const saved = { target: renderer.getRenderTarget(), planes: renderer.clippingPlanes, auto: renderer.shadowMap.autoUpdate, need: renderer.shadowMap.needsUpdate };
     const shown = hidden.filter((o) => o.visible);
+    if (!full) scene.traverseVisible((o) => { if (o.isMesh && !o.children.length && skips(o)) shown.push(o); });
     water.visible = false;
     for (const o of shown) o.visible = false;
     renderer.shadowMap.autoUpdate = false;
