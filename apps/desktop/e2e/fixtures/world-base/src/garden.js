@@ -201,6 +201,11 @@ void main() {
 
 /** Meshes the pond cannot usefully mirror: anything far away, and island-wide ground cover.
  *  Without this the mirror redraws the whole island and doubles the frame. */
+// Test switches for frame-time comparisons: ?mirrorSize= (pixels), ?mirrorEvery= (frames).
+const option = (name, fallback, min, max) => {
+  const value = Number(typeof location !== 'undefined' && new URLSearchParams(location.search).get(name));
+  return value ? Math.min(max, Math.max(min, value)) : fallback;
+};
 const MIRROR_REACH = 60; // metres from the pond to the nearest point of the mesh
 const COVER = /^(vegetation-|riverbank-|env-flora|env-terrain-)/;
 
@@ -239,7 +244,7 @@ function cropToPond(mirror, outline, centre, distort) {
 }
 
 function createWater(centre, hidden) {
-  const target = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType });
+  const target = new THREE.WebGLRenderTarget(option('mirrorSize', 768, 128, 2048), option('mirrorSize', 768, 128, 2048), { type: THREE.HalfFloatType });
   const uniforms = {
     uReflection: { value: target.texture }, uTextureMatrix: { value: new THREE.Matrix4() },
     uTime: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0 }, uDistort: { value: new THREE.Vector2(1, 1) }, uDeep: { value: new THREE.Color(0x0d3b44) }, uCentre: { value: centre.clone() },
@@ -260,9 +265,17 @@ function createWater(centre, hidden) {
   const skips = mirrorSkips(centre);
   const outline = pondShape(0.05).getPoints();
   const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mirror') === 'full';
+  const every = Math.round(option('mirrorEvery', 1, 1, 8));
+  const drawnFrom = new THREE.Matrix4();
+  let age = Infinity;
   water.onBeforeRender = (renderer, scene, camera) => {
     eye.setFromMatrixPosition(camera.matrixWorld);
     if (eye.y <= centre.y || eye.distanceTo(centre) > 60) return;
+    // A skipped frame reuses the image together with the matrix it was drawn with. Redraw at once after a jump or a turn.
+    const moved = camera.matrixWorld.elements.some((v, i) => Math.abs(v - drawnFrom.elements[i]) > (i < 12 ? 0.05 : 0.4));
+    if (++age < every && !moved) { uniforms.uTime.value = performance.now() / 1000; return; }
+    age = 0;
+    drawnFrom.copy(camera.matrixWorld);
     rotation.extractRotation(camera.matrixWorld);
     look.set(0, 0, -1).applyMatrix4(rotation).add(eye);
     up.set(0, 1, 0).applyMatrix4(rotation);
