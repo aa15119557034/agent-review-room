@@ -10,6 +10,7 @@ import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
 import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
+import { createLiveReflections } from './light-reflect.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -708,7 +709,14 @@ async function init() {
   if (labEnabled()) {
     stage('正在烘焙实验区光照…');
     worldBase.lab.stats = bakeLightLab(scene, station.root);
-    worldBase.lab.setHour = await createClock({ renderer, sun, skyFill, island });
+    const setClock = await createClock({ renderer, sun, skyFill, island });
+    const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
+    worldBase.lab.glassPanes = live?.panes ?? 0;
+    worldBase.lab.setHour = (hour) => {
+      const state = setClock(hour);
+      live?.capture();
+      return state;
+    };
     installLabControls(worldBase.lab);
     installFx({ look, camera, island, sun, floorY: station.root.position.y });
     worldBase.lab.fx = fxUniforms;
