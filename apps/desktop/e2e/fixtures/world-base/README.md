@@ -100,6 +100,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 材质表（`light-materials.js`）：按材质名给沥青、混凝土、石、抹灰、瓷砖、金属、木、油漆不同的粗糙度和反射率，下雨时吸水的变暗变亮。晴天路面不做镜面倒影，下雨后才有。不新增贴图位。
 - 调色（`light-colour.js` + `light-grade.json`）：色调曲线之后只剩一步调色，白天、傍晚、夜里、下雨各一版参数，按时间和天气混合，替掉原来叠着的几层；樱花背光面往暖粉拉。`?color=old` 换回实验区外的那几层。
 - 园子的树、灌木、花草换成 Quaternius 的 CC0 免费包（`src/veg-q/`）；樱花是同一包的树形加程序画的花簇。
+- 樱花树冠（`src/sakura-canopy-5c.js` 的 `full`）：花枝盖满整个树冠，近处两棵加密，底下的实心体压暗，并和花一起随风动（`weather-wind.js`），不再露出粉色块。全岛仍是原来的做法。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ## 街景补充
