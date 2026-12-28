@@ -115,3 +115,7 @@ Original shop glazing, joinery, sign cases and flower tubs in `src/facade-blocks
 ### X-51 · 6c rear passage and laundry approach
 
 Original procedural pennants, cable runs, enamel signs, stonework and lamps using existing Three.js and Sakuragaoka builders (MIT). No new third-party assets. Project references 05 and 11 (282c5dbb) appear only in comparison sheets.
+
+### X-51 · 7b shopfront structure
+
+Original pilasters, cornices, arched door heads, striped awnings and sign ornament, assembled procedurally in `src/facade-blocks.js` with the existing Three.js (MIT). No new third-party assets. Project style reference 09 (282c5dbb, images/9.jpg) appears only in comparison sheets.
