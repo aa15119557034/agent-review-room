@@ -39,7 +39,7 @@ export async function loadShopSpill() {
 
 /** Shop rooms (lot id + [x0,y0,z0,x1,y1,z1] in lot space, +z toward the street) -> fronts in station-root space. */
 export function shopFrontsFromRooms(layout, rooms, p, night = false) {
-  return rooms.flatMap(({ lot: id, frame, name, kind: roomKind, box, glazing, lampColor }) => {
+  return rooms.flatMap(({ lot: id, frame, name, kind: roomKind, box, glazing, lampColor, entrances }) => {
     const lot = frame ? null : layout.lotById(id), f = frame ?? layout.lotFrame(lot), c = Math.cos(f.rotY), s = Math.sin(f.rotY);
     const position = (x, z) => [f.x + x * c + z * s, f.y + box[1], f.z - x * s + z * c];
     const kind = roomKind ?? lot.kind, label = name ?? id;
@@ -47,6 +47,7 @@ export function shopFrontsFromRooms(layout, rooms, p, night = false) {
       const mid = (from + to) / 2, face = out + 0.05, front = axis === 'x';
       return { center: front ? position(mid, face) : position(face, mid), normal: front ? [s, 0, c] : [c, 0, -s],
         width: to - from, kind, name: front ? label : label + '-north', depth: night ? nightDepth ?? depth : depth,
+        entrance: !night && front && id === 'W1' ? to - entrances[0].x : null,
         gain: night ? nightGain ?? gain : gain, color: night ? lampColor ?? [0.78, 0.90, 1] : [1.45, .79, .32] };
     });
     return [{ center: position((box[0] + box[3]) / 2, box[5] + (p.wallOut ?? 0.25)), normal: [s, 0, c],
@@ -179,7 +180,21 @@ export function addShopSpill({ parent, fronts, params: p }) {
     positions.set(f.positions, vo * 3); spans.set(f.span, vo * 2); vs.set(f.v, vo);
     const color = f.color ?? (/^(konbini|laundry)$/.test(f.kind) ? p.cool : p.warm);
     const col = color.map(channel => channel * (f.gain ?? 1));
-    for (let k = 0; k < f.vertexCount; k++) colors.set(col, (vo + k) * 3);
+    for (let k = 0; k < f.vertexCount; k++) {
+      const offset = (vo + k) * 3;
+      if (f.entrance == null) {
+        colors.set(col, offset);
+        continue;
+      }
+      // The grid runs right to left. The canopy lamps reach farther than
+      // the windows screened by the vending machines and delivery racks.
+      const x = f.span[k * 2] - f.entrance, d = f.v[k] * f.depth;
+      const pool = Math.exp(-((x / (1.48 + .22 * d)) ** 2 + .19 * (d - 1.15) ** 2));
+      const window = .22 + .48 * Math.exp(-.58 * d * d);
+      colors[offset] = col[0] * (window + 2.6 * pool);
+      colors[offset + 1] = col[1] * (window + 1.86 * pool);
+      colors[offset + 2] = col[2] * (window + 1.18 * pool);
+    }
     for (let k = 0; k < f.index.length; k++) index[io + k] = f.index[k] + vo;
     vo += f.vertexCount; io += f.index.length;
   }
