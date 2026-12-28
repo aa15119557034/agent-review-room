@@ -3,6 +3,7 @@ import { patchGladeBlades } from './island-ground.js';
 import { BEACH_GROUND, CURTAIN_LANDING } from './cascade-mist.js';
 import { shingleDisplacement, shingleSlope } from './shore-water.js';
 import { Pipeline } from '../upstream/petalwake/src/core/pipeline.js';
+import { installAntialias } from './antialias.js';
 import { distanceToRoom } from './shadow-tint.js';
 import { toonEnabled, gradeEnabled, setToonLit } from './toon.js';
 
@@ -269,6 +270,7 @@ export function createLook(renderer, camera) {
   // every blurred pixel. Keep the centre pixel's alpha. Rewritten only with the toon on (round 26 stays as it was).
   if (toonEnabled()) pipeline.blurMat.fragmentShader = insert(pipeline.blurMat.fragmentShader, 'gl_FragColor = vec4(acc / wsum, 1.0);', 'gl_FragColor = vec4(acc / wsum, c0.a);', 'blur keeps coverage mask');
   const mat = pipeline.finalMat;
+  const antialias = installAntialias(pipeline);
   // Round 24: composite shadow tint fades out while the camera is inside any shop box (see shadow-tint.js).
   let shBase = 0, shBox = null, shFade = 1.5;
   const camIndoor = () => {
@@ -1399,6 +1401,7 @@ ${shingleSlope}
       shBase = 1;
       for (const [k, v] of Object.entries(u)) mat.uniforms[k].value.copy ? mat.uniforms[k].value.copy(v.value) : (mat.uniforms[k].value = v.value);
     },
+    antialias,
     setFlightEffects(value) { pipeline.params.blur = value ? 1 : 0; pipeline.params.rays = value ? 0.55 : 0; pipeline.hasPrev = false; },
     setSize(width, height, ratio) {
       pipeline.setSize(width, height, ratio);

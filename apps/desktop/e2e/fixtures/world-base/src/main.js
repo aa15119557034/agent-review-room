@@ -28,6 +28,7 @@ import { applyWeathering, loadWeatheringParams } from './weathering.js';
 import { addWeatheringDecals, loadBakedDecals } from './weathering-decals.js';
 import { groundEnabled, loadGround, applyFlowerDrifts, patchGroundShader, patchPetals, applyHarbourEvening } from './island-ground.js';
 import { getMats as getVehicleMats } from '../upstream/sakuragaoka/src/world/vehicles/atlas.js';
+import { paintSurfaces } from './surface-paint.js';
 
 const canvas = document.querySelector('#world');
 const loadMessage = document.querySelector('#load-message');
@@ -487,6 +488,8 @@ async function init() {
   if (toonEnabled()) maskGlassAlpha(scene);
   // Round 19: printed signs / light boxes take the outline (?form=r18 leaves them masked out as before).
   if (toonEnabled() && signLinesEnabled(worldBase.toon27?.params)) worldBase.toonSigns = markSignMaterials(scene);
+  // Stone tones, brush patches and joints per material; before the cubes so they see them too.
+  worldBase.surfacePaint = paintSurfaces(scene);
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
   const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
@@ -499,7 +502,13 @@ async function init() {
   const pipeline = look.pipeline;
   const previousQuad = pipeline.quad.material;
   try {
+    // The final pass draws into the edge-smoothing buffer, which then draws to the screen.
+    const screen = renderer.getRenderTarget();
+    renderer.setRenderTarget(look.antialias.target);
     pipeline.quad.material = pipeline.finalMat;
+    renderer.compile(pipeline.quadScene, pipeline.quadCam);
+    renderer.setRenderTarget(screen);
+    pipeline.quad.material = look.antialias.material;
     renderer.compile(pipeline.quadScene, pipeline.quadCam);
   } finally {
     pipeline.quad.material = previousQuad;
