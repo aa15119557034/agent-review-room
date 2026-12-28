@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addCairnwickFacades } from './cairnwick-facades.js';
-import { GB, Frame } from '../upstream/sakuragaoka/src/world/houses/gb.js';
+import { GB, Frame, rawOf } from '../upstream/sakuragaoka/src/world/houses/gb.js';
 
 // Surveyed unobstructed plaster returns in the pinned Larkhaven meshes.
 // Each span is relative to the model's front-centre pivot. Signed distance
@@ -201,6 +201,92 @@ export function addHarbourQuayProps(town, terrain) {
         W.box(wood, fc, 0.32, 0.34, 0.022, cur[0], cur[1] - 0.19, cur[2], { uv });
       }
       prev = cur;
+    }
+  }
+
+  // Keep the sightline past the citrus cart open. The picnic set faces
+  // down the quay, across the long axis of the older work table.
+  {
+    const x = -41.6, z = 1119.1, y = gh(x, z);
+    const F = Frame.at(gb, x, y, z, -Math.PI / 2);
+    const mint = '#8cbfba', enamel = '#356467';
+    for (const side of [-1, 1]) {
+      const a = side * .94;
+      F.box(wood, darkMetal, .09, .08, 1.94, a, .036, 0, { uv });
+      for (const d of [-1, 1]) {
+        F.beam(wood, enamel, [a, .05, d * .55], [a, .76, d * .28], .085, .09);
+        F.box(wood, darkMetal, .08, .39, .08, a, .23, d * .84, { uv });
+        F.box(wood, enamel, .09, .065, .42, a, .4, d * .84, { uv });
+      }
+      F.box(wood, enamel, .1, .08, .94, a, .72, 0, { uv });
+      for (const offset of [-.1, .1]) {
+        F.box(wood, mint, 2.5, .068, .19, 0, .46, side * .84 + offset, { uv });
+      }
+      solid(x - side * .84, y, z, .4, 2.5, .5);
+    }
+    for (let j = -2; j <= 2; j++) {
+      F.box(wood, j % 2 ? '#77a9a7' : mint, 2.54, .074, .186, 0, .797, j * .195, { uv });
+    }
+    solid(x, y, z, .98, 2.54, .84);
+    // Lunch carrier with a bail handle, insulated flask and two cups.
+    const lunch = F.sub(-.67, .834, -.06, .18);
+    lunch.box(wood, '#cf5633', .48, .27, .35, 0, .135, 0, { uv });
+    lunch.box(wood, signWhite, .51, .06, .37, 0, .3, 0, { uv });
+    for (const a of [-.18, .18]) lunch.box(wood, darkMetal, .032, .12, .035, a, .39, 0, { uv });
+    lunch.box(wood, timberLight, .39, .04, .05, 0, .45, 0, { uv });
+    F.cyl(wood, '#da9837', .094, .35, .62, 1.009, -.09, { seg: 12 });
+    F.cyl(wood, signWhite, .096, .035, .62, 1.2, -.09, { seg: 12 });
+    F.cyl(wood, enamel, .077, .08, .62, 1.256, -.09, { seg: 12 });
+    for (const a of [.23, .87]) {
+      F.cyl(wood, signWhite, .052, .14, a, .904, .19, { rTop: .074, seg: 12 });
+      F.cyl(wood, timber, .063, .005, a, .975, .19, { seg: 12 });
+    }
+  }
+
+  // Fish market wayfinder. Raised enamel pictogram and arrow on both sides.
+  {
+    const x = -41.35, z = 1125.12, y = gh(x, z);
+    const F = Frame.at(gb, x, y, z, -Math.PI / 2);
+    solid(x, y, z, .5, .62, .18);
+    solid(x, y, z, .14, .14, 2.32);
+    solid(x, y + 1.28, z, .16, 1.26, 1.04);
+    F.box(wood, steel, .62, .18, .5, 0, .09, 0, { uv });
+    F.box(wood, timber, .14, 2.2, .14, 0, 1.13, 0, { uv });
+    F.box(wood, '#19445b', 1.26, 1.04, .15, 0, 1.8, 0, { uv });
+    F.box(wood, signWhite, 1.17, .67, .16, 0, 1.94, 0, { uv });
+    for (const s of [-1, 1]) {
+      const face = F.sub(0, 0, 0, s < 0 ? Math.PI : 0);
+      face.cyl(wood, '#197777', .21, .04, .09, 1.94, .09, { rx: Math.PI / 2, sx: 1.75, seg: 16 });
+      const tail = rawOf('quay-tail', () => new THREE.CylinderGeometry(.17, .17, .04, 3).rotateY(Math.PI / 2));
+      face.raw(wood, signRed, tail, -.38, 1.94, .09, { rx: Math.PI / 2 });
+      face.raw(wood, '#22617a', tail, .02, 2.1, .082, { rx: Math.PI / 2, sx: .88, sz: .74 });
+      face.raw(wood, warnYel, tail, .03, 1.91, .113, { rx: Math.PI / 2, sx: .61, sz: .45 });
+      face.cyl(wood, signWhite, .068, .02, .28, 1.98, .115, { rx: Math.PI / 2, seg: 12 });
+      face.cyl(wood, warnBlk, .041, .018, .29, 1.98, .13, { rx: Math.PI / 2 });
+      face.box(wood, warnYel, .78, .065, .03, 0, 1.45, .085, { uv });
+      for (const d of [-1, 1]) face.beam(wood, warnYel, [-s * .39, 1.45, .085], [-s * .24, 1.45 + d * .092, .085], .035, .06);
+    }
+  }
+
+  // Life station inside the rail, clear of the lobster pots.
+  {
+    const x = -43.58, z = 1125.1, y = gh(x, z);
+    const F = Frame.at(gb, x, y, z, -1.98);
+    solid(x, y, z, .62, 1.06, 1.54);
+    F.box(wood, darkMetal, .84, .11, .37, 0, .055, 0, { uv });
+    for (const a of [-.27, .27]) {
+      F.box(wood, steel, .077, 1.27, .08, a, .74, 0, { uv });
+      F.box(wood, warnYel, .078, .07, .32, a, .68, .11, { uv });
+    }
+    const band = rawOf('quay-band', () => new THREE.TorusGeometry(.4, .109, 10, 4, Math.PI / 8));
+    const grabLine = rawOf('quay-line', () => new THREE.TorusGeometry(.55, .018, 6, 40));
+    F.raw(wood, '#ebc98d', grabLine, 0, 1.04, .16);
+    for (const a of [-1, 1]) {
+      F.box(wood, signWhite, .05, .08, .06, a * .525, 1.04, .16, { uv });
+      F.box(wood, signWhite, .08, .05, .06, 0, 1.04 + a * .525, .16, { uv });
+    }
+    for (let j = 0; j < 16; j++) {
+      F.raw(wood, j % 4 ? '#f04a21' : signWhite, band, 0, 1.04, .16, { rz: (j - .5) * Math.PI / 8 });
     }
   }
 
