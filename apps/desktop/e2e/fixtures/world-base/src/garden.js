@@ -163,6 +163,15 @@ uniform vec2 uDistort;
 uniform vec3 uDeep, uCentre;
 varying vec4 vReflect;
 varying vec3 vWorld;
+#ifdef CUBE_MIRROR
+uniform samplerCube uCube;
+uniform vec3 uBoxMin, uBoxMax, uProbe;
+// The cube was shot from one point: aim the ray at where it leaves the garden's box instead.
+vec3 boxed( vec3 from, vec3 ray ) {
+  vec3 t = max( ( uBoxMax - from ) / ray, ( uBoxMin - from ) / ray );
+  return from + ray * max( min( min( t.x, t.y ), t.z ), 0.0 ) - uProbe;
+}
+#endif
 // Sum of directional sines; slope only (the surface stays flat).
 vec2 slope( vec2 p ) {
   vec2 s = vec2( 0.0 );
@@ -192,7 +201,13 @@ void main() {
   vec3 n = normalize( vec3( -s.x, 1.0, -s.y ) );
   vec3 v = normalize( cameraPosition - vWorld );
   float fresnel = 0.02 + 0.98 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
+#ifdef CUBE_MIRROR
+  vec3 ray = reflect( -v, n );
+  ray.y = max( ray.y, 0.02 );
+  vec3 mirror = texture( uCube, boxed( vWorld, ray ) ).rgb;
+#else
   vec3 mirror = texture( uReflection, vReflect.xy / vReflect.w + n.xz * 0.06 * uDistort ).rgb;
+#endif
   // Art choice: a little more mirror than physics, so the pond reads from standing height.
   float share = clamp( fresnel * 1.6 + 0.16, 0.0, 1.0 );
   vec3 colour = mix( uDeep, mirror, share );
@@ -243,7 +258,36 @@ function cropToPond(mirror, outline, centre, distort) {
     0, 0, 0, 1));
 }
 
-function createWater(centre, hidden) {
+function cubeMirror(water, centre, box, hidden) {
+  const target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+  const cube = new THREE.CubeCamera(0.1, 2000, target);
+  cube.position.set(centre.x, centre.y + 0.5, centre.z);
+  Object.assign(water.material.uniforms, {
+    uCube: { value: target.texture }, uBoxMin: { value: box.min }, uBoxMax: { value: box.max }, uProbe: { value: cube.position },
+  });
+  water.material.defines = { CUBE_MIRROR: '' };
+  water.userData.stale = true;
+  water.onBeforeRender = (renderer, scene, camera) => {
+    water.material.uniforms.uTime.value = performance.now() / 1000;
+    if (!water.userData.stale) return;
+    water.userData.stale = false;
+    const saved = { target: renderer.getRenderTarget(), auto: renderer.shadowMap.autoUpdate, need: renderer.shadowMap.needsUpdate };
+    const shown = hidden.filter((o) => o.visible);
+    water.visible = false;
+    for (const o of shown) o.visible = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
+    for (const face of cube.children) face.layers.mask = camera.layers.mask;
+    cube.update(renderer, scene);
+    renderer.shadowMap.autoUpdate = saved.auto;
+    renderer.shadowMap.needsUpdate = saved.need;
+    renderer.setRenderTarget(saved.target);
+    for (const o of shown) o.visible = true;
+    water.visible = true;
+  };
+}
+
+function createWater(centre, hidden, box) {
   const target = new THREE.WebGLRenderTarget(option('mirrorSize', 768, 128, 2048), option('mirrorSize', 768, 128, 2048), { type: THREE.HalfFloatType });
   const uniforms = {
     uReflection: { value: target.texture }, uTextureMatrix: { value: new THREE.Matrix4() },
@@ -258,6 +302,11 @@ function createWater(centre, hidden) {
   }));
   water.position.copy(centre);
   water.name = 'garden-water';
+  // ?mirror=cube (test): one cube map, shot again only when the hour or the weather changes, replaces the live mirror.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('mirror') === 'cube') {
+    cubeMirror(water, centre, box, hidden);
+    return water;
+  }
 
   const mirror = new THREE.PerspectiveCamera();
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3(), rotation = new THREE.Matrix4();
@@ -516,7 +565,8 @@ export async function createGarden({ scene, station, island, city }) {
   string(BUNTING.x - 2.04, BUNTING.x + 2.04, BUNTING.z + 0.05, BUNTING.y);
 
   const groundMeshes = [island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes, lawn, bed];
-  const water = createWater(new THREE.Vector3(origin.x + POND.x, floor + 0.2, origin.z + POND.z), groundMeshes);
+  const water = createWater(new THREE.Vector3(origin.x + POND.x, floor + 0.2, origin.z + POND.z), groundMeshes, new THREE.Box3(
+    new THREE.Vector3(origin.x + LOT.x0, floor, origin.z + LOT.z0), new THREE.Vector3(origin.x + LOT.x1, floor + 7, origin.z + LOT.z1)));
   root.add(water);
   return { cleared, copied, floor: +(floor - origin.y).toFixed(3), water };
 }

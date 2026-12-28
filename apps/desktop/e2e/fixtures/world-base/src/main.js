@@ -734,6 +734,7 @@ async function init() {
       }, hour >= 19 || hour < 6 ? 'night' : hour >= 16.5 || hour < 8 ? 'evening' : 'afternoon');
       weather.update(0, worldBase.walker);
       live?.capture();
+      worldBase.garden.water.userData.stale = true;
       return state;
     };
     worldBase.lab.weather = createLabWeather({ scene, station, worldBase, weather, live });

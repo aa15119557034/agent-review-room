@@ -65,7 +65,7 @@ export function createLabWeather({ scene, station, worldBase, weather, live }) {
       water.uWind.value = weather.state.wind;
       labUniforms.uLbWeather.value.set(weather.state.snow, weather.state.wet);
       const now = look();
-      if (live && now.some((v, i) => Math.abs(v - shot[i]) > 0.2)) { shot = now; live.capture(); }
+      if (now.some((v, i) => Math.abs(v - shot[i]) > 0.2)) { shot = now; live?.capture(); worldBase.garden.water.userData.stale = true; }
     },
   };
 }
