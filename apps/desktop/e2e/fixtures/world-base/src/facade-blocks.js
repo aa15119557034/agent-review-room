@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WHITE, hash32, rngFrom, pick, Bucket, frameOf, addPart, addPlinth, addSignQuad, patchAerial } from './block-common.js';
+import { SURFACE_NOISE } from './surface-paint.js';
 
 // Art round 24 / 25 (#254 X-51): the real facade modules (assets/blocks-2026-11-20/street-facade-01..04.glb) replace the r23 placeholder
 // `facade` slots. Each slot becomes a row of modules (16 / 20 / 24 m, 10 m deep, +Z towards the street) that tile end to end.
@@ -1357,7 +1358,9 @@ function dressServiceEnd(bucket, F, part, t, colors) {
 // Only the wall boxes need a local coordinate. Their fronts use the same
 // 4 m bays as the exported windows, even on the mirrored corner module.
 // End walls use negative U. Leave the fittings, trim and plinth at zero.
-function panelCoordinates(geometry, walls) {
+// The tubs, benches and crates of every shopfront share these wood tones.
+const TIMBER = ['#9c6642', '#c78d5c', '#8e5c3c', '#bd8657'].map(hex => new THREE.Color(hex));
+function panelCoordinates(geometry, walls, paving) {
   const uv = new Float32Array(geometry.attributes.position.count * 2);
   for (const { first, part, origin, mapPos } of walls) {
     const { pos, nrm } = part;
@@ -1372,6 +1375,15 @@ function panelCoordinates(geometry, walls) {
       uv[j + 1] = y;
     }
   }
+  // Paving and timber borrow the same attribute, lifted past any wall height.
+  const at = geometry.attributes.position.array, col = geometry.attributes.color.array;
+  for (const [first, end] of paving) {
+    for (let v = first; v < end; v++) { uv[v * 2] = at[v * 3]; uv[v * 2 + 1] = 1000 + at[v * 3 + 2]; }
+  }
+  for (let v = 0; v < uv.length / 2; v++) {
+    if (!TIMBER.some(c => Math.abs(c.r - col[v * 3]) + Math.abs(c.g - col[v * 3 + 1]) + Math.abs(c.b - col[v * 3 + 2]) < 1e-4)) continue;
+    uv[v * 2] = at[v * 3] + at[v * 3 + 2]; uv[v * 2 + 1] = 2000 + at[v * 3 + 1];
+  }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
@@ -1384,7 +1396,7 @@ function finishPanels(flat, stucco) {
     const common = '#include <common>\nvarying vec2 vFacade;';
     shader.vertexShader = shader.vertexShader.replace('#include <common>', common)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = uv;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', common + '\nuniform sampler2D uStucco;')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', common + '\nuniform sampler2D uStucco;\n' + SURFACE_NOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 facadePixel = fwidth(vFacade);
         float aa = max(.009, max(facadePixel.x, facadePixel.y) * .55);
@@ -1398,7 +1410,19 @@ function finishPanels(flat, stucco) {
           float rain = stucco.b * (.057 + .24 * (1. - smoothstep(.09, 1.27, vFacade.y)));
           diffuseColor.rgb *= 1. + nearby * (grain - rain * vec3(1., .83, .54));
         }
-        if (vFacade.x > 0. && vFacade.y > 4.) {
+        if (vFacade.y > 1500.) {
+          vec2 q = vec2(vFacade.x, vFacade.y - 2000.);
+          diffuseColor.rgb *= spGrain(q) * spMottle(q * 2.);
+        } else if (vFacade.y > 500.) {
+          vec2 q = vec2(vFacade.x, vFacade.y - 1000.);
+          diffuseColor.rgb *= spMottle(q) * spBlocks(q, vec2(.62, .48), .9, .8);
+        } else if (vFacade.x != 0.) {
+          vec2 q = vec2(mod(vFacade.x, 128.), vFacade.y);
+          diffuseColor.rgb *= spMottle(q) * spBlocks(q, vec2(.62, .26), 1., .85);
+        }
+        // No wall mouldings on paving or timber.
+        if (vFacade.y > 500.) {
+        } else if (vFacade.x > 0. && vFacade.y > 4.) {
           // A narrow limestone cap over a cool return. The frame starts
           // 60 cm above the slab. Keep both edges inside the 4 m bay.
           vec2 bay = vec2(mod(vFacade.x, 128.), vFacade.y) / vec2(4., 3.2) - vec2(0., 1.25);
@@ -1473,7 +1497,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
     stats.slots++;
     if (!row) { stats.kept.push({ id: slot.id, footprint: slot.footprint }); return; }
     let cl = clusters.get(slot.cluster);
-    if (!cl) { cl = { name: slot.cluster, flat: new Bucket(), walls: [], atlas: new Bucket(), sign: new Bucket(), slots: [] }; clusters.set(slot.cluster, cl); stats.perCluster[slot.cluster] = { slots: 0, modules: 0, width: 0 }; }
+    if (!cl) { cl = { name: slot.cluster, flat: new Bucket(), walls: [], paving: [], atlas: new Bucket(), sign: new Bucket(), slots: [] }; clusters.set(slot.cluster, cl); stats.perCluster[slot.cluster] = { slots: 0, modules: 0, width: 0 }; }
     cl.slots.push(slot);
     const cx = slot.center[0] - ox, cz = slot.center[2] - oz, c = Math.cos(slot.yaw), s = Math.sin(slot.yaw);
     let lx = -slot.footprint[0] / 2;
@@ -1530,7 +1554,9 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
       if (mir < 0) shops.reverse();
       const litBays = timeOfDay === 'evening' ? t.slots.filter((_, i) => shops[i].display)
         .map(({ box }) => (box.min.x + box.max.x) * .5) : [];
+      const paved = cl.flat.vertices;
       addShopSidewalk(cl.flat, F, solid, t, left, right, heightAt, gmin - B.sink - y0, y0, footings, c, s, mir, hash32(params.seed, si, k, 61), litBays);
+      cl.paving.push([paved, cl.flat.vertices]);
       let wBox = 0;
       for (const part of t.parts) {
         if (part.kind === 'flat') {
@@ -1675,7 +1701,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
     for (const [key, bucket, material] of [['flat', cl.flat, flat], ['atlas', cl.atlas, atlasMat], ['sign', cl.sign, signMat]]) {
       if (!bucket.vertices) continue;
       const mesh = new THREE.Mesh(bucket.geometry(key !== 'sign'), material);
-      if (key === 'flat') panelCoordinates(mesh.geometry, cl.walls);
+      if (key === 'flat') panelCoordinates(mesh.geometry, cl.walls, cl.paving);
       mesh.name = `massing-blocks-${key}-${cl.name}`; mesh.castShadow = false; mesh.receiveShadow = false; mesh.userData.walkable = false;
       massing.root.add(mesh); meshes.push(mesh); stats.triangles += bucket.triangles;
     }
