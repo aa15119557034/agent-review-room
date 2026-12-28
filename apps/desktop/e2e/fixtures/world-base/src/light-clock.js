@@ -90,6 +90,7 @@ export function installLabControls(lab) {
     uLbBounce.value = 1;
     show();
   };
+  lab.go = () => go(hour);
   go(hour);
   const requested = new URLSearchParams(location.search).get('hour');
   if (requested !== null && Number.isFinite(Number(requested))) go(Number(requested));

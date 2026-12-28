@@ -33,12 +33,14 @@ export const labUniforms = {
   uLbFloor: { value: 0.3 },
   // Scales the whole indirect term over the day (the shadow-tint fill is a compile-time constant).
   uLbAmb: { value: 1 },
+  // Scales the fill inside shop rooms (the lamp switch turns it down).
+  uLbRoom: { value: 1 },
 };
 
 const PARS = /* glsl */`
 uniform highp sampler3D uLbSkyTex, uLbLampTex, uLbDirTex;
 uniform vec3 uLbMin, uLbInv;
-uniform float uLbSky, uLbLamp, uLbBounce, uLbFloor, uLbAmb, uLbHalf;
+uniform float uLbSky, uLbLamp, uLbBounce, uLbFloor, uLbAmb, uLbHalf, uLbRoom;
 // x: indirect light multiplier, yzw: lamp irradiance (to be multiplied by albedo).
 vec4 wbLab( vec3 wp, vec3 n ) {
   vec3 uvw = ( wp + n * 0.3 - uLbMin ) * uLbInv;
@@ -74,7 +76,7 @@ export function installLitLightLab(extraUniforms) {
   vec3 lbW = cameraPosition + geometryPosition * mat3( viewMatrix );
   vec4 lb = wbLab( lbW, normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ) );
   // Shop rooms already have their own lamp fill (shadow tint's room boxes): leave them alone.
-  lb = mix( lb, vec4( 1.0, 0.0, 0.0, 0.0 ), stIn );
+  lb = mix( lb, vec4( uLbRoom, 0.0, 0.0, 0.0 ), stIn );
   reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * lb.x * uLbAmb + diffuseColor.rgb * lb.yzw;
 }
 #endif`;

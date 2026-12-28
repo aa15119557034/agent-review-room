@@ -11,6 +11,7 @@ import { labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './lig
 import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
 import { createLiveReflections } from './light-reflect.js';
+import { createLampSwitch } from './light-switch.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -712,11 +713,23 @@ async function init() {
     const setClock = await createClock({ renderer, sun, skyFill, island });
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
+    const lamps = createLampSwitch({ scene, sun, skyFill, island });
+    lamps.set(new URLSearchParams(location.search).get('lamps') !== '0');
+    let hourNow = 17.3;
+    worldBase.lab.lamps = lamps;
     worldBase.lab.setHour = (hour) => {
+      hourNow = hour;
       const state = setClock(hour);
+      lamps.afterClock(state.hour);
       live?.capture();
       return state;
     };
+    addEventListener('keydown', (event) => {
+      if (event.code !== 'KeyL' || event.repeat) return;
+      lamps.set(!lamps.on);
+      // Re-run the current hour so lamp strength, fill and reflections follow the switch.
+      worldBase.lab.go();
+    });
     installLabControls(worldBase.lab);
     installFx({ look, camera, island, sun, floorY: station.root.position.y });
     worldBase.lab.fx = fxUniforms;
