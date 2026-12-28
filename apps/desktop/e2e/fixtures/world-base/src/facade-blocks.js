@@ -498,6 +498,85 @@ function paintDisplays(ctx, ectx, cell, evening) {
 
 // Place the rails on the actual GLB face, including the projecting corner.
 // They share the existing flat bucket and follow the shell when mirrored.
+// 7b: the parts of a shopfront that stand proud of the wall (reference 09):
+// stone-footed pilasters, a moulded cornice over the sign, and either an arched
+// door head or a striped awning, so the row does not read as flat boards.
+const ARCHED = new Set([1, 3, 5]);
+function shopStructure(bucket, F, cube, pos, display, heightAt, base) {
+  const { min, max } = new THREE.Box3().setFromArray(pos);
+  const mid = (min.x + max.x) / 2, w = max.x - min.x, h = max.y - min.y, front = max.z;
+  const paint = new THREE.Color(display.frame), stone = new THREE.Color('#b9a99a');
+  const shade = paint.clone().multiplyScalar(.6), brass = new THREE.Color('#d9aa66');
+  // Centre x/y/z and size, in module coordinates.
+  const block = (c, x, y, z, sx, sy, sz) => addPart(bucket, F, cube, () => c, null,
+    (a, b, d) => [x + a * sx, y + b * sy, z + d * sz]);
+
+  for (const side of [-1, 1]) {
+    const x = mid + side * 1.86;
+    const [gx, sill, gz] = F.p(x, min.y, front + .5);
+    const foot = Math.max(base, min.y - Math.max(0, sill - heightAt(gx, gz)));
+    const top = 3.56;
+    block(stone, x, (foot + min.y + .42) / 2, front + .24, .3, min.y + .42 - foot, .48);
+    block(brass, x, min.y + .45, front + .24, .33, .06, .5);
+    block(paint, x, (min.y + .45 + top) / 2, front + .2, .22, top - min.y - .45, .4);
+    block(shade, x, (min.y + .7 + top - .3) / 2, front + .41, .09, top - min.y - 1, .03);
+    block(brass, x, top - .12, front + .24, .3, .07, .48);
+    block(stone, x, top + .02, front + .27, .36, .2, .54);
+  }
+  // Cornice: bed mould, dentils, then the projecting crown.
+  block(shade, mid, 3.62, front + .22, 3.5, .09, .44);
+  for (let i = -8; i <= 8; i++) block(stone, mid + i * .2, 3.7, front + .28, .1, .08, .52);
+  block(stone, mid, 3.79, front + .32, 3.96, .11, .64);
+  block(brass, mid, 3.855, front + .33, 4.0, .03, .66);
+
+  if (ARCHED.has(display.col)) {
+    // Door opening is the middle third of the bay.
+    const radius = .165 * w, spring = min.y + h * .756 - radius;
+    // One extrusion per band: separate blocks would each get their own outline.
+    const solid = (c, shape, depth, x = mid) => {
+      const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 16 });
+      const part = { pos: g.attributes.position.array, nrm: g.attributes.normal.array,
+        idx: Array.from({ length: g.attributes.position.count }, (_, i) => i) };
+      addPart(bucket, F, part, () => c, null, (a, b, d) => [x + a, spring + b, front + d]);
+      g.dispose();
+    };
+    const band = (outer, inner) => {
+      const shape = new THREE.Shape();
+      shape.absarc(0, 0, outer, 0, Math.PI, false);
+      shape.lineTo(-inner, 0);
+      shape.absarc(0, 0, inner, Math.PI, 0, true);
+      return shape;
+    };
+    solid(stone, band(radius + .15, radius + .02), .36);
+    solid(brass, band(radius + .03, radius - .035), .39);
+    // Spandrels square the rectangular opening off outside the arch.
+    const head = radius + .06;
+    for (const side of [-1, 1]) {
+      const shape = new THREE.Shape(), from = side > 0 ? 0 : Math.PI;
+      shape.moveTo(side * radius, 0);
+      shape.lineTo(side * radius, head);
+      shape.lineTo(0, head);
+      shape.lineTo(0, radius);
+      shape.absarc(0, 0, radius, Math.PI / 2, from, side < 0 ? false : true);
+      solid(shade, shape, .3);
+    }
+    block(brass, mid, spring + radius + .1, front + .22, .17, .2, .44);
+    for (const side of [-1, 1]) block(brass, mid + side * (radius + .075), spring, front + .2, .2, .09, .4);
+  } else {
+    // Sloped canvas with alternating stripes and a hanging scalloped hem.
+    const cream = new THREE.Color('#ead9b8'), span = w * .98, stripes = 10;
+    const top = min.y + h * .803, reach = .82, fall = .34;
+    for (let i = 0; i < stripes; i++) {
+      const x = mid - span / 2 + span * (i + .5) / stripes, c = i % 2 ? cream : paint;
+      addPart(bucket, F, cube, () => c, null, (a, b, d) =>
+        [x + a * span / stripes, top + b * .045 - (d + .5) * fall, front + .06 + (d + .5) * reach]);
+      block(c, x, top - fall - .07, front + .06 + reach, span / stripes, .11, .025);
+      block(c, x, top - fall - .15, front + .06 + reach, span / stripes * .6, .06, .025);
+    }
+    for (const side of [-1, 1]) block(shade, mid + side * span * .47, top - fall - .03, front + .06 + reach / 2, .035, .035, reach);
+  }
+}
+
 function shopFrame(bucket, F, cube, pos, display, heightAt, base) {
   const { min, max } = new THREE.Box3().setFromArray(pos);
   const w = max.x - min.x, h = max.y - min.y;
@@ -1493,6 +1572,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
             const baySeed = hash32(params.seed, si, k, bay, 51);
             if (display) {
               shopFrame(cl.flat, F, solid, bayPos, display, heightAt, gmin - B.sink - y0);
+              shopStructure(cl.flat, F, solid, bayPos, display, heightAt, gmin - B.sink - y0);
               dressShopOutdoor(cl.flat, F, solid, bayPos, display, heightAt, y0, baySeed, evening);
             } else {
               dressShutterOutdoor(cl.flat, F, solid, bayPos, heightAt, y0, baySeed, evening);
@@ -1533,6 +1613,30 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
           rim(side * (h / 2 + .09), w + .24, .05, .34, roleColors.trim);
         }
         quad(cl.sign, cell, [x, y, z + .22], [0, 1], w, h);
+        if (shops[i].display) {
+          // Carved end pieces and a crest, so the sign reads as joinery.
+          const brass = color('#d9aa66'), dark = roleColors.core;
+          const at = (tint, dx, dy, sx, sy, depth) => addPart(cl.flat, F0, solid, () => tint, null,
+            (a, b, c) => [x + dx + a * sx, y + dy + b * sy, z + .22 + depth * (.5 + c)]);
+          for (const side of [-1, 1]) {
+            at(dark, side * (w / 2 - .1), 0, .2, h, .025);
+            at(brass, side * (w / 2 - .21), 0, .035, h, .05);
+            at(brass, side * (w / 2 - .09), 0, .08, .34, .045);
+            for (const v of [-1, 1]) at(brass, side * (w / 2 - .09), v * (h / 2 - .1), .09, .09, .06);
+          }
+          const crest = (tint, r, depth) => {
+            for (let k = 0; k < 8; k++) {
+              const a0 = Math.PI * k / 8, cos = Math.cos(a0), sin = Math.sin(a0);
+              addPart(cl.flat, F0, solid, () => tint, null, (a, b, c) => {
+                const u = a * 2 * r * Math.cos(Math.PI / 16), v = b * 2 * r * Math.sin(Math.PI / 16);
+                return [x + u * cos - v * sin, y + h / 2 - .045 + u * sin + v * cos, z + .22 + depth * (.5 + c)];
+              });
+            }
+          };
+          crest(brass, .15, .15);
+          crest(dark, .11, .17);
+          crest(brass, .05, .19);
+        }
         stats.signsH++; stats.words[cell.word] = (stats.words[cell.word] || 0) + 1;
       });
       t.vslots.forEach(sl => {
