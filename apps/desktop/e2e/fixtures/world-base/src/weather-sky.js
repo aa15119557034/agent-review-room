@@ -74,9 +74,23 @@ export function createWeatherSky({ island, scene, uniforms, worldBase }) {
     resolve.air.set(0, 0, 0, 0);
   }
 
+  let painter = null;
+  const clear = { base, sunColor, fillColor, bounce };
+  function setAir(r, g, b, density, scaleHeight) {
+    const m = worldBase.camera.matrixWorld.elements;
+    const inv = 1 / scaleHeight;
+    resolve.height.set(m[1] * inv, m[5] * inv, -m[9] * inv, (m[13] - stationPlacement.y - 3) * inv);
+    resolve.air.set(r, g, b, density);
+  }
+
   function update(dt) {
     // setToon can replace the station hemisphere colour between updates.
     if (!fill.color.equals(lastFill)) fillColor.copy(fill.color);
+    if (painter) {
+      painter(dt, clear, setAir);
+      lastFill.copy(fill.color);
+      return;
+    }
     const { x: rain, z: snow } = uniforms.uClimateWater.value;
     const { x: fog, y: dust, z: flurry, w: cloud } = uniforms.uClimateAir.value;
     const { y: summer, z: autumn, w: winter } = uniforms.uClimateSeason.value;
@@ -107,11 +121,8 @@ export function createWeatherSky({ island, scene, uniforms, worldBase }) {
     );
     if (night) { deck.x *= .55; deck.y *= .74; }
     if (dusk) { deck.x *= 1.25; deck.z *= .89; }
-    const m = worldBase.camera.matrixWorld.elements;
-    const inv = 1 / (74 - 40 * fog - 22 * dust);
-    resolve.height.set(m[1] * inv, m[5] * inv, -m[9] * inv, (m[13] - stationPlacement.y - 3) * inv);
-    resolve.air.set(deck.x + .32 * flash, deck.y + .38 * flash, deck.z + .52 * flash,
-      .018 * fog + .013 * dust + .0065 * flurry + .0034 * rain + .00028 * cover);
+    setAir(deck.x + .32 * flash, deck.y + .38 * flash, deck.z + .52 * flash,
+      .018 * fog + .013 * dust + .0065 * flurry + .0034 * rain + .00028 * cover, 74 - 40 * fog - 22 * dust);
 
     tint.set(1 + .065 * summer + .14 * autumn - .12 * winter + .18 * dust,
       1 + .026 * summer - .035 * autumn - .09 * dust,
@@ -173,5 +184,7 @@ export function createWeatherSky({ island, scene, uniforms, worldBase }) {
     bounce.copy(fill.groundColor);
     ambient = fill.intensity;
   }
-  return { update, rebase, dispose() { restore(); resolve.dispose(); } };
+  /** The experiment sky (?lab=1) sets sky, light and air itself, from the clear-weather values of the hour. */
+  function setPainter(fn) { painter = fn; }
+  return { update, rebase, setPainter, dispose() { restore(); resolve.dispose(); } };
 }

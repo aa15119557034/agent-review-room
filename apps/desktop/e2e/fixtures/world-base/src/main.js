@@ -7,7 +7,7 @@ import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandSha
 import { toonLitUniforms, loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, installToonHook, toonLineUniforms, maskGlassAlpha, signLinesEnabled, markSignMaterials, installFlatColour, toonFlatUniforms } from './toon.js';
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
-import { labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
+import { setSunBounce, labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
 import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
 import { createLiveReflections } from './light-reflect.js';
@@ -16,6 +16,7 @@ import { createLabWeather } from './light-weather.js';
 import { installStreetScans, loadScans, scansEnabled } from './light-textures.js';
 import { installMaterialTable } from './light-materials.js';
 import { installClearColour } from './light-colour.js';
+import { createLabSky } from './light-sky.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -721,36 +722,32 @@ async function init() {
       worldBase.lab.scannedMaterials = installStreetScans(scene);
     }
     worldBase.lab.materialTable = installMaterialTable(scene);
-    if (new URLSearchParams(location.search).get('color') !== 'old') {
-      worldBase.lab.warmSakura = installClearColour(look, worldBase.grade?.params, scene);
-    }
-    // The old clouds (the baked cumulus map) come out until the new sky layers are in. ?clouds=old keeps them.
-    if (new URLSearchParams(location.search).get('clouds') !== 'old') {
-      const clear = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-      clear.needsUpdate = true;
-      island.rebakeClouds = () => {};
-      island.sky.cloudTex.value = clear;
-    }
+    const clearColour = new URLSearchParams(location.search).get('color') !== 'old';
+    if (clearColour) worldBase.lab.colour = await installClearColour(look, scene);
+    const labSky = worldBase.lab.sky = await createLabSky({ renderer, scene, island, worldBase, weather, sun, fill: skyFill });
+    island.rebakeClouds = () => {}; // the painted sky follows the sun by itself
     const setClock = await createClock({ renderer, sun, skyFill, island });
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
     const lamps = createLampSwitch({ scene, sun, skyFill, island });
     lamps.set(new URLSearchParams(location.search).get('lamps') !== '0');
-    let hourNow = 17.3;
+    worldBase.lab.hour = 17.3;
     worldBase.lab.lamps = lamps;
     worldBase.lab.setHour = (hour) => {
-      hourNow = hour;
+      worldBase.lab.hour = hour;
       let state;
       weather.rebaseSky(() => {
         state = setClock(hour);
         lamps.afterClock(state.hour);
+        labSky.setHour(state);
       }, hour >= 19 || hour < 6 ? 'night' : hour >= 16.5 || hour < 8 ? 'evening' : 'afternoon');
       weather.update(0, worldBase.walker);
+      setSunBounce(state.hour, sun.color, sun.intensity);
       live?.capture();
       worldBase.garden.water.userData.stale = true;
       return state;
     };
-    worldBase.lab.weather = createLabWeather({ scene, station, worldBase, weather, live });
+    worldBase.lab.weather = createLabWeather({ station, worldBase, weather, live, sun });
     addEventListener('keydown', (event) => {
       if (event.code !== 'KeyL' || event.repeat) return;
       lamps.set(!lamps.on);

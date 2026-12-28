@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { U, ENV, applyEnv } from '../upstream/petalwake/src/core/ctx.js';
 import { applySkyLook } from './island.js';
-import { labUniforms, setSunBounce } from './light-lab.js';
-import { streetBeamK } from './wet-road.js';
+import { labUniforms } from './light-lab.js';
 
 // 实验区的时间轴：在下午、傍晚、夜里三套已有的天色和灯光参数之间按钟点插值，
 // 太阳按钟点走一条弧线（夜里换成月亮）。烘焙结果与时间无关，这里只改颜色、方向和强度。
@@ -13,6 +12,7 @@ const KEYS = [
   [0, 'night', 8, 0.62], [4.8, 'night', 8, 0.62], [6.2, 'evening', 2.5, 0.9], [9, 'afternoon', 0.4, 1],
   [15.5, 'afternoon', 0.4, 1], [17.3, 'evening', 2.5, 1], [19.2, 'night', 7, 0.7], [24, 'night', 8, 0.62],
 ];
+const PERIOD = { afternoon: 'day', evening: 'dusk', night: 'night' };
 const LIGHTS = {
   afternoon: { sun: [0xffe4c4, 2.1], fill: [0xcfe0ff, 0xa89c94, 1.05] },
   evening: { sun: [0xffb367, 4.45], fill: [0xa6b4e8, 0x80758e, 1.42] },
@@ -62,11 +62,13 @@ export async function createClock({ renderer, sun, skyFill, island }) {
     if (dir.y < Math.sin(0.33)) dir.set(dir.x, Math.hypot(dir.x, dir.z) * Math.tan(0.33), dir.z).normalize();
     sun.position.copy(dir).multiplyScalar(160).add(sun.target.position);
     renderer.shadowMap.needsUpdate = true;
-    setSunBounce(h, sun.color, sun.intensity);
     // The painted beam belongs to one sun angle: fade it out two hours either side of the evening preset.
-    streetBeamK.value = 1 - THREE.MathUtils.smoothstep(Math.abs(h - 17.3), 0.3, 1.8);
+    const beam = 1 - THREE.MathUtils.smoothstep(Math.abs(h - 17.3), 0.3, 1.8);
     island.rebakeClouds();
-    return { hour: h, from: p0, to: p1, t: +t.toFixed(2) };
+    const period = { day: 0, dusk: 0, night: 0 };
+    period[PERIOD[p0]] += 1 - t;
+    period[PERIOD[p1]] += t;
+    return { hour: h, from: p0, to: p1, t: +t.toFixed(2), period, beam };
   };
 }
 
