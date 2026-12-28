@@ -1,4 +1,4 @@
-import { labUniforms, setSunBounce } from './light-lab.js';
+import { labUniforms, tintSunBounce } from './light-lab.js';
 import { LOT, POND } from './garden.js';
 import { materialUniforms } from './light-materials.js';
 import { fxUniforms } from './fx-lab.js';
@@ -6,9 +6,9 @@ import { fxUniforms } from './fx-lab.js';
 // 实验区的天气（只在 ?lab=1 时安装）。风云雨雾尘雪和强度滑条沿用主世界的那套，云和天色在 light-sky.js，这里补三样：
 //   1 水池：雨点涟漪和风浪（涟漪分层参考 Lagarde 的雨天系列）；
 //   2 园子里朝上的面积雪、淋雨后变暗（主世界那套只管原有的街道和屋顶）；
-//   3 天气变了就重拍一次玻璃和路面反射。
+//   3 天气变了就重拍玻璃、路面和水池的反射，每帧拍一个面。
 
-export function createLabWeather({ station, worldBase, weather, live, sun }) {
+export function createLabWeather({ station, worldBase, weather, shots, sun }) {
   const at = station.root.position;
   labUniforms.uLbLot.value.set(at.x + LOT.x0, at.z + LOT.z0, at.x + LOT.x1, at.z + LOT.z1);
   labUniforms.uLbPond.value.set(at.x + POND.x, at.z + POND.z, POND.rx, POND.rz);
@@ -33,8 +33,10 @@ export function createLabWeather({ station, worldBase, weather, live, sun }) {
       if (fxWet === undefined) fxWet = fxUniforms.uFxWet.value;
       else if (fxUniforms.uFxWet.value !== applied) fxWet = fxUniforms.uFxWet.value > 0 ? 1 : 0; // V key
       applied = fxUniforms.uFxWet.value = fxWet * wet;
+      tintSunBounce(sun.color, sun.intensity);
       const now = look();
-      if (now.some((v, i) => Math.abs(v - shot[i]) > 0.2)) { shot = now; setSunBounce(worldBase.lab.hour, sun.color, sun.intensity); live?.capture(); worldBase.garden.water.userData.stale = true; }
+      if (now.some((v, i) => Math.abs(v - shot[i]) > 0.2)) { shot = now; shots.start(); }
+      if (!worldBase.lab.sky.volume?.rushing) shots.step(); // reflect the new sky, and not in the same frames
     },
   };
 }

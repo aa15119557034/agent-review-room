@@ -89,13 +89,13 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 
 后续补的几项（都只在实验区）：
 - 反弹光：天空、灯、太阳打在墙和地上弹三次（太阳按三个钟点预算）。`?bounce=0` 对比。
-- 反射：按当前时刻现拍一张街景给橱窗和湿路面，原来是静态图。`?glass=0` 对比。
+- 反射：按当前时刻现拍一张街景给橱窗和湿路面，原来是静态图；和水池倒影一起排队重拍，每帧一个面（`src/cube-shot.js`）。`?glass=0` 对比。
 - 总开关：`L` 键或 `?lamps=0` 关掉所有灯和发光物，夜里应当几乎全黑。
-- 水池倒影默认用一张预先拍好的立方体贴图（换时间或天气时重拍，重拍那一帧会卡一下）。`?mirror=planar` 换回实时倒影（只画看得见的部分），`?mirror=full` 实时且画全部；`?mirrorEvery=2`、`?mirrorSize=512` 是实时倒影的试验开关。
+- 水池倒影默认用一张预先拍好的立方体贴图（换时间或天气时重拍，分摊到多帧）。`?mirror=planar` 换回实时倒影（只画看得见的部分），`?mirror=full` 实时且画全部；`?mirrorEvery=2`、`?mirrorSize=512` 是实时倒影的试验开关。
 - 扫描材质（Poly Haven，CC0，`src/scan/`）：园子的墙、木头、石头、草地、池底直接用；街上的人行道、抹灰墙、石挡墙只叠亮度起伏和凹凸。湿路面已经用满 16 个贴图位，不叠。`?hd=0` 对比。
 - 天气（`light-weather.js`）：沿用主世界的天气面板（雨、雪、风、雾、尘、云量），实验区另画了水面雨点和风浪、园子积雪和打湿；天气变化明显时重拍反射。
 - 天空（`light-sky.js` + `light-sky.json`）：八种天气各一套云形、天色、阳光和环境光，白天、傍晚、夜里分开定色，换天气时几秒内渐变（权重在 `light-looks.js`，检查脚本 `scripts/check-lab-sky.cjs`）。上好色的结果画进一张 4096×1024 贴图，天空、海面和河面都读它。
-- 体积云（`light-clouds.js`）：在 3D 噪声里步进出有厚度的云，朝太阳方向算自身阴影。全景切成 256 小块，每帧只算一两块，约 4.5 秒算完一圈后和上一圈交叉淡入，所以云会慢慢翻滚；跳时间或直接切预设时一次算完，会卡一下。云形参数在 `light-sky.json` 各天气的 `cloud`。`?cloudres=2048` 降低分辨率；`?clouds=painted` 换成手绘底稿（`src/sky-paint/`，由 `scripts/bake-sky-paint.py <工作目录>` 从 Poly Haven 的 CC0 天空照片画成，要 numpy、opencv、numba）。
+- 体积云（`light-clouds.js`）：在 3D 噪声里步进出有厚度的云，朝太阳方向算自身阴影。全景切成 256 小块，每帧只算一两块，约 4.5 秒算完一圈后和上一圈交叉淡入，所以云会慢慢翻滚；跳时间时用十几帧赶算一遍再换上。云形参数在 `light-sky.json` 各天气的 `cloud`。`?cloudres=2048` 降低分辨率；`?clouds=painted` 换成手绘底稿（`src/sky-paint/`，由 `scripts/bake-sky-paint.py <工作目录>` 从 Poly Haven 的 CC0 天空照片画成，要 numpy、opencv、numba）。
 - 材质表（`light-materials.js`）：按材质名给沥青、混凝土、石、抹灰、瓷砖、金属、木、油漆不同的粗糙度和反射率，下雨时吸水的变暗变亮。晴天路面不做镜面倒影，下雨后才有。不新增贴图位。
 - 调色（`light-colour.js` + `light-grade.json`）：色调曲线之后只剩一步调色，白天、傍晚、夜里、下雨各一版参数，按时间和天气混合，替掉原来叠着的几层；樱花背光面往暖粉拉。`?color=old` 换回实验区外的那几层。
 - 园子的树、灌木、花草换成 Quaternius 的 CC0 免费包（`src/veg-q/`）；樱花是同一包的树形加程序画的花簇。

@@ -1,3 +1,4 @@
+import { shootFace } from './cube-shot.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadScans, scanned, scansEnabled } from './light-textures.js';
@@ -304,24 +305,19 @@ function cubeMirror(water, centre, box, hidden) {
     uCube: { value: target.texture }, uBoxMin: { value: box.min }, uBoxMax: { value: box.max }, uProbe: { value: cube.position },
   });
   water.material.defines = { CUBE_MIRROR: '' };
-  water.userData.stale = true;
-  water.onBeforeRender = (renderer, scene, camera) => {
-    water.material.uniforms.uTime.value = performance.now() / 1000;
-    if (!water.userData.stale) return;
-    water.userData.stale = false;
-    const saved = { target: renderer.getRenderTarget(), auto: renderer.shadowMap.autoUpdate, need: renderer.shadowMap.needsUpdate };
-    const shown = hidden.filter((o) => o.visible);
-    water.visible = false;
+  water.onBeforeRender = () => { water.material.uniforms.uTime.value = performance.now() / 1000; };
+  /** One of the six faces; the lab decides when (light-weather.js). */
+  water.userData.shoot = (renderer, scene, camera, face) => {
+    const saved = { auto: renderer.shadowMap.autoUpdate, need: renderer.shadowMap.needsUpdate };
+    const shown = [water, ...hidden].filter((o) => o.visible);
     for (const o of shown) o.visible = false;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = false;
-    for (const face of cube.children) face.layers.mask = camera.layers.mask;
-    cube.update(renderer, scene);
+    cube.children[face].layers.mask = camera.layers.mask;
+    shootFace(cube, renderer, scene, face);
     renderer.shadowMap.autoUpdate = saved.auto;
     renderer.shadowMap.needsUpdate = saved.need;
-    renderer.setRenderTarget(saved.target);
     for (const o of shown) o.visible = true;
-    water.visible = true;
   };
 }
 

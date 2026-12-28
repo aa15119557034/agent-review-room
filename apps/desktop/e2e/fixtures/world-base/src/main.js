@@ -7,9 +7,10 @@ import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandSha
 import { toonLitUniforms, loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, installToonHook, toonLineUniforms, maskGlassAlpha, signLinesEnabled, markSignMaterials, installFlatColour, toonFlatUniforms } from './toon.js';
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
-import { setSunBounce, labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
+import { setSunBounce, tintSunBounce, labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
 import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
+import { createShotQueue } from './cube-shot.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
@@ -729,6 +730,11 @@ async function init() {
     const setClock = await createClock({ renderer, sun, skyFill, island });
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
+    const faces = [0, 1, 2, 3, 4, 5], shoot = worldBase.garden.water.userData.shoot;
+    const shots = createShotQueue([
+      ...(live ? faces.map((face) => () => live.capture(face)) : []),
+      ...(shoot ? faces.map((face) => () => shoot(renderer, scene, camera, face)) : []),
+    ]);
     const lamps = createLampSwitch({ scene, sun, skyFill, island });
     lamps.set(new URLSearchParams(location.search).get('lamps') !== '0');
     worldBase.lab.hour = 17.3;
@@ -742,12 +748,14 @@ async function init() {
         labSky.setHour(state);
       }, hour >= 19 || hour < 6 ? 'night' : hour >= 16.5 || hour < 8 ? 'evening' : 'afternoon');
       weather.update(0, worldBase.walker);
-      setSunBounce(state.hour, sun.color, sun.intensity);
-      live?.capture();
-      worldBase.garden.water.userData.stale = true;
+      setSunBounce(state.hour);
+      tintSunBounce(sun.color, sun.intensity);
+      shots.start();
       return state;
     };
-    worldBase.lab.weather = createLabWeather({ station, worldBase, weather, live, sun });
+    // For still pictures: finish what is normally spread over the next frames.
+    worldBase.lab.settle = () => { labSky.volume?.finish(); weather.update(0, worldBase.walker); shots.start(); shots.finish(); };
+    worldBase.lab.weather = createLabWeather({ station, worldBase, weather, shots, sun });
     addEventListener('keydown', (event) => {
       if (event.code !== 'KeyL' || event.repeat) return;
       lamps.set(!lamps.on);

@@ -195,7 +195,7 @@ export function createCloudVolume(renderer, WIDTH = 4096) {
   const u = { tNoise: { value: noise.texture }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uTime: { value: 0 } };
   for (const key of CLOUD_KEYS) u[key] = { value: 0 };
   const march = shader(MARCH, u);
-  let done = 0, clock = 0, ready = false, still = true, passes = 0, credit = 0;
+  let done = 0, clock = 0, ready = false, still = true, rush = false, passes = 0, credit = 0;
 
   const begin = (params, sun) => {
     for (const key of CLOUD_KEYS) u[key].value = params[key];
@@ -214,14 +214,26 @@ export function createCloudVolume(renderer, WIDTH = 4096) {
   const drift = (params, sun) => CLOUD_KEYS.reduce((m, key) => Math.max(m, Math.abs(params[key] - u[key].value) / Math.max(0.3, Math.abs(params[key]))), 0)
     + u.uSun.value.distanceTo(sun);
 
+  const finish = (params, sun) => { rotate(); still = true; rush = false; begin(params, sun); };
+
   return {
     get from() { return (still ? to : from).texture; }, get to() { return to.texture; }, get mix() { return done / TILES; }, get passes() { return passes; },
-    /** dt = 0 (a preset, a new hour) finishes the whole sky at once. */
+    get rushing() { return rush; },
+    /** Finish a rushed sky now, for still pictures. */
+    finish() { while (rush) this.update(0, this.wanted, u.uSun.value); },
+    wanted: null,
+    /** The first sky is marched at once; dt = 0 (a new hour) starts a rushed one. */
     update(dt, params, sun) {
       dt = Math.max(dt, 0); // the first animation frame can carry a time from before the page's own clock
       clock += dt;
+      this.wanted = params;
       const gap = ready ? drift(params, sun) : 1;
-      if (!ready || (dt === 0 && gap > 0.02)) {
+      if (ready && dt === 0 && gap > 0.02) {
+        // A new hour: march the new sky in a quarter of a second, then show it.
+        begin(params, sun);
+        rush = true;
+      }
+      if (!ready) {
         begin(params, sun);
         next.scissor.set(0, 0, WIDTH, HEIGHT);
         pass(march, next);
@@ -229,6 +241,11 @@ export function createCloudVolume(renderer, WIDTH = 4096) {
         still = true; // nothing to fade from
         begin(params, sun);
         ready = true;
+        return;
+      }
+      if (rush) {
+        for (let k = 0; k < Math.ceil(TILES / 16) && done < TILES; k++) drawTile();
+        if (done === TILES) finish(params, sun);
         return;
       }
       // Changing weather is followed faster than a steady sky.

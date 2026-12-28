@@ -35,6 +35,8 @@ export const labUniforms = {
   uLbHalf: { value: 0.5 },
   // Metres a surface looks ahead of itself in the sky map, and how far its fine contact shadow dims lamps and bounced light.
   uLbAhead: { value: 0.3 }, uLbContact: { value: 0 }, uLbCurve: { value: 1.5 },
+  // Colour and strength of the sun behind the bounced sunlight.
+  uLbSun: { value: new THREE.Vector3() },
   // How dark a fully enclosed surface gets (share of the old indirect light that survives).
   uLbFloor: { value: 0.3 },
   // Scales the whole indirect term over the day (the shadow-tint fill is a compile-time constant).
@@ -49,7 +51,7 @@ export const labUniforms = {
 const PARS = /* glsl */`
 float lbSat( float x ) { return clamp( x, 0.0, 1.0 ); }
 uniform highp sampler3D uLbSkyTex, uLbLampTex, uLbDirTex;
-uniform vec3 uLbMin, uLbInv;
+uniform vec3 uLbMin, uLbInv, uLbSun;
 uniform float uLbSky, uLbLamp, uLbBounce, uLbFloor, uLbAmb, uLbHalf, uLbRoom, uLbGroundY, uLbAhead, uLbContact, uLbCurve;
 uniform vec2 uLbWeather;
 uniform vec4 uLbLot, uLbPond;
@@ -75,7 +77,7 @@ vec4 wbLab( vec3 wp, vec3 n ) {
   lamp *= uLbLamp * inside;
   // Soft shoulder on the brightest channel: surfaces right beside a vending machine keep their colour.
   lamp /= 1.0 + 0.9 * max( lamp.r, max( lamp.g, lamp.b ) );
-  lamp += texture( uLbLampTex, vec3( uvw.xy, z + 0.5 ) ).rgb * uLbBounce * inside;
+  lamp += texture( uLbLampTex, vec3( uvw.xy, z + 0.5 ) ).rgb * uLbSun * uLbBounce * inside;
   // The lamp map's alpha holds the coarse openness: what the fine map lost against it is contact shadow.
   lamp *= mix( 1.0, lbSat( s.a / max( lampMap.a, 0.04 ) ), uLbContact );
   return vec4( ao, lamp );
@@ -354,8 +356,15 @@ function refineSky(renderer, sky, fine, small, size, lo, ground) {
   return target.texture;
 }
 
-/** Recolour the bounced sunlight for the current hour. Replaced by the bake. */
+/** Where the bounced sunlight falls at this hour (rewrites a texture). Replaced by the bake. */
 export let setSunBounce = () => {};
+
+/** Its colour and strength: only a uniform, so weather can change it every frame.
+ *  Directional light over pi, times a rough cosine on the lit surface. */
+export function tintSunBounce(colour, intensity) {
+  const k = intensity * 0.6 / Math.PI;
+  labUniforms.uLbSun.value.set(colour.r * k, colour.g * k, colour.b * k);
+}
 
 export function bakeLightLab(scene, stationRoot, renderer) {
   const started = performance.now();
@@ -590,19 +599,16 @@ export function bakeLightLab(scene, stationRoot, renderer) {
   labUniforms.uLbMin.value.set(...lo);
   labUniforms.uLbInv.value.set(...size.map((n, i) => 1 / (n * PROBE)));
   const ground_ = patchGround(scene);
-  setSunBounce = (hour, colour, intensity) => {
+  setSunBounce = (hour) => {
     // Blend the two nearest baked sun angles; at night there is no sun to bounce.
     const [a, b, c] = SUN_HOURS;
     const weights = hour < b ? [Math.max(0, Math.min(1, (b - hour) / (b - a))), 0, 0] : [0, 0, Math.max(0, Math.min(1, (hour - b) / (c - b)))];
     weights[1] = 1 - weights[0] - weights[2];
     const day = Math.max(0, Math.min(1, hour - 6, 18.5 - hour));
-    // Directional light over pi, times a rough cosine on the lit surface.
-    const k = day * intensity * 0.6 / Math.PI;
-    const tint = [colour.r * k, colour.g * k, colour.b * k];
     for (let q = 0; q < count; q++) for (let s = 0; s < 3; s++) {
       let v = 0;
       for (let h = 0; h < 3; h++) if (weights[h]) v += weights[h] * sunBounce[h][q * 3 + s];
-      lampData[(count + q) * 4 + s] = THREE.DataUtils.toHalfFloat(Math.min(v * tint[s], 8));
+      lampData[(count + q) * 4 + s] = THREE.DataUtils.toHalfFloat(Math.min(v * day, 8));
     }
     lampTexture.needsUpdate = true;
   };
