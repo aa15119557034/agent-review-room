@@ -3,13 +3,18 @@ import * as THREE from 'three';
 // 光影实验区（只在 ?lab=1 时安装；不带参数时画面与原来完全一致）。
 // 做法：在站前街南段划一个盒子，启动时在 CPU 上把几何体素化，然后给空间里的探针网格预算两样与时间无关的量：
 //   1 天空可见度（按方向存成一阶球谐，着色时按法线还原）——墙角、屋檐下变暗；
-//   2 发光面（灯、招牌、橱窗灯带）能照到哪里——带体素阴影的一次直接光，自发光开始照亮周围。
-// 运行时材质按世界坐标采样 3D 纹理，强度是 uniform，可随时刻改变。没有反弹光。
+//   2 发光面（灯、招牌、橱窗灯带）能照到哪里——带体素阴影的一次直接光，自发光开始照亮周围；
+//   3 反弹一次的光（天空、灯、太阳打在墙和地上再弹回来，带上表面颜色）。太阳按三个钟点预算，运行时按时刻混合。
+// 运行时材质按世界坐标采样 3D 纹理，强度是 uniform，可随时刻改变。`?bounce=0` 不算反弹，用来对比。
 
 /** Zone in station-local metres: a short stretch of the station street (konbini, florist) and the water garden. */
 export const ZONE = Object.freeze({ min: [-18, -0.4, 3], max: [20, 10.4, 36] });
 const VOXEL = 0.18, PROBE = 0.4, SKY_RAYS = 48, SKY_REACH = 9, LAMP_REACH = 7, CLUSTER = 0.7;
 const SOLID = 255, LEAF = 1;
+// Bounce light: the ground under the zone is not voxelised, so it gets one assumed colour (linear).
+const GROUND_ALBEDO = [0.3, 0.26, 0.22], BOUNCE = 1.6;
+const SUN_HOURS = [8, 12, 17.3];
+const bounceEnabled = () => new URLSearchParams(location.search).get('bounce') !== '0';
 
 export const labEnabled = () => new URLSearchParams(location.search).get('lab') === '1';
 
@@ -22,7 +27,8 @@ const blank = () => {
 export const labUniforms = {
   uLbSkyTex: { value: blank() }, uLbLampTex: { value: blank() }, uLbDirTex: { value: blank() },
   uLbMin: { value: new THREE.Vector3() }, uLbInv: { value: new THREE.Vector3(1, 1, 1) },
-  uLbSky: { value: 0 }, uLbLamp: { value: 0 },
+  uLbSky: { value: 0 }, uLbLamp: { value: 0 }, uLbBounce: { value: 0 },
+  uLbHalf: { value: 0.5 },
   // How dark a fully enclosed surface gets (share of the old indirect light that survives).
   uLbFloor: { value: 0.3 },
   // Scales the whole indirect term over the day (the shadow-tint fill is a compile-time constant).
@@ -32,7 +38,7 @@ export const labUniforms = {
 const PARS = /* glsl */`
 uniform highp sampler3D uLbSkyTex, uLbLampTex, uLbDirTex;
 uniform vec3 uLbMin, uLbInv;
-uniform float uLbSky, uLbLamp, uLbFloor, uLbAmb;
+uniform float uLbSky, uLbLamp, uLbBounce, uLbFloor, uLbAmb, uLbHalf;
 // x: indirect light multiplier, yzw: lamp irradiance (to be multiplied by albedo).
 vec4 wbLab( vec3 wp, vec3 n ) {
   vec3 uvw = ( wp + n * 0.3 - uLbMin ) * uLbInv;
@@ -43,13 +49,16 @@ vec4 wbLab( vec3 wp, vec3 n ) {
   float vis = s.a + 2.0 * dot( s.rgb - 0.5, n );
   float open = saturate( vis / max( 0.5 + 0.5 * n.y, 0.4 ) );
   float ao = mix( 1.0, mix( uLbFloor, 1.0, open ), uLbSky * inside );
-  vec3 lamp = texture( uLbLampTex, uvw ).rgb;
+  // One texture, two slabs stacked along z: lamp light below, bounced sunlight above (no extra sampler).
+  float z = clamp( uvw.z, uLbHalf, 1.0 - uLbHalf ) * 0.5;
+  vec3 lamp = texture( uLbLampTex, vec3( uvw.xy, z ) ).rgb;
   vec4 d = texture( uLbDirTex, uvw );
   vec3 dir = d.rgb * 2.0 - 1.0;
   lamp *= saturate( 0.35 + 0.9 * dot( n, dir ) + 0.35 * ( 1.0 - length( dir ) ) );
   lamp *= uLbLamp * inside;
   // Soft shoulder on the brightest channel: surfaces right beside a vending machine keep their colour.
   lamp /= 1.0 + 0.9 * max( lamp.r, max( lamp.g, lamp.b ) );
+  lamp += texture( uLbLampTex, vec3( uvw.xy, z + 0.5 ) ).rgb * uLbBounce * inside;
   return vec4( ao, lamp );
 }
 `;
@@ -135,6 +144,7 @@ const visibleInScene = (o) => { for (let v = o; v; v = v.parent) if (!v.visible)
 function voxelise(scene, lo, hi) {
   const dim = [0, 1, 2].map((i) => Math.ceil((hi[i] - lo[i]) / VOXEL));
   const occ = new Uint8Array(dim[0] * dim[1] * dim[2]);
+  const albedo = new Uint8Array(occ.length * 3);
   const clusters = new Map(), cache = new Map();
   const box = new THREE.Box3(new THREE.Vector3(...lo), new THREE.Vector3(...hi));
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
@@ -142,11 +152,11 @@ function voxelise(scene, lo, hi) {
   const world = new THREE.Matrix4(), inst = new THREE.Matrix4();
   let triangles = 0;
 
-  const put = (x, y, z, v) => {
+  const put = (x, y, z, v, tint) => {
     const i = Math.floor((x - lo[0]) / VOXEL), j = Math.floor((y - lo[1]) / VOXEL), k = Math.floor((z - lo[2]) / VOXEL);
     if (i < 0 || j < 0 || k < 0 || i >= dim[0] || j >= dim[1] || k >= dim[2]) return;
     const at = i + dim[0] * (j + dim[1] * k);
-    if (v > occ[at]) occ[at] = v;
+    if (v >= occ[at]) { occ[at] = v; albedo[at * 3] = tint[0]; albedo[at * 3 + 1] = tint[1]; albedo[at * 3 + 2] = tint[2]; }
   };
 
   scene.updateMatrixWorld(true);
@@ -167,6 +177,8 @@ function voxelise(scene, lo, hi) {
         const m = materials[group.materialIndex] || materials[0];
         if (!m || m.visible === false || m.isShaderMaterial) continue;
         const glow = emission(m, cache);
+        const mean = averageColour(m.map, cache), base = m.color ?? { r: 1, g: 1, b: 1 };
+        const tint = [base.r * mean[0], base.g * mean[1], base.b * mean[2]].map((v) => Math.min(255, Math.round(v * 255)));
         const cut = m.alphaTest > 0 || m.alphaMap || /sakura|leaf|blade|vegetation|foliage|grass/i.test(m.name);
         // Glass, decals and light pools neither block the sky nor count as solid.
         const blocks = !(m.transparent && !cut) && m.blending !== THREE.AdditiveBlending && m.depthWrite !== false;
@@ -190,7 +202,7 @@ function voxelise(scene, lo, hi) {
           const value = cut ? LEAF : SOLID;
           if (blocks) {
             for (let u = 0; u <= steps; u++) for (let v = 0; u + v <= steps; v++) {
-              put(a.x + (e1.x * u + e2.x * v) / steps, a.y + (e1.y * u + e2.y * v) / steps, a.z + (e1.z * u + e2.z * v) / steps, value);
+              put(a.x + (e1.x * u + e2.x * v) / steps, a.y + (e1.y * u + e2.y * v) / steps, a.z + (e1.z * u + e2.z * v) / steps, value, tint);
             }
           }
           if (glow) {
@@ -220,19 +232,26 @@ function voxelise(scene, lo, hi) {
     const len = Math.hypot(...s.n) || 1;
     return { p: s.p.map((v) => v / s.w), n: s.n.map((v) => v / len), e: s.e };
   }).filter((s) => Math.max(...s.e) > 0.01);
-  return { dim, occ, emitters, triangles };
+  return { dim, occ, albedo, emitters, triangles };
 }
+
+/** Recolour the bounced sunlight for the current hour. Replaced by the bake. */
+export let setSunBounce = () => {};
 
 export function bakeLightLab(scene, stationRoot) {
   const started = performance.now();
   const lo = ZONE.min.map((v, i) => v + stationRoot.position.getComponent(i));
   const hi = ZONE.max.map((v, i) => v + stationRoot.position.getComponent(i));
-  const { dim, occ, emitters, triangles } = voxelise(scene, lo, hi);
+  const { dim, occ, albedo, emitters, triangles } = voxelise(scene, lo, hi);
   const [nx, ny, nz] = dim;
   const ground = stationRoot.position.y - 0.25;
-  const cell = (x, y, z) => {
+  const voxel = (x, y, z) => {
     const i = Math.floor((x - lo[0]) / VOXEL), j = Math.floor((y - lo[1]) / VOXEL), k = Math.floor((z - lo[2]) / VOXEL);
-    return i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : occ[i + nx * (j + ny * k)];
+    return i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : i + nx * (j + ny * k);
+  };
+  const cell = (x, y, z) => {
+    const at = voxel(x, y, z);
+    return at < 0 ? -1 : occ[at];
   };
   /** Share of light surviving from `from` along the unit ray, over `reach` metres. */
   const march = (px, py, pz, dx, dy, dz, reach) => {
@@ -248,6 +267,29 @@ export function bakeLightLab(scene, stationRoot) {
     return through;
   };
 
+  const probeAt = (x, y, z) => {
+    const i = Math.floor((x - lo[0]) / PROBE), j = Math.floor((y - lo[1]) / PROBE), k = Math.floor((z - lo[2]) / PROBE);
+    return i < 0 || j < 0 || k < 0 || i >= size[0] || j >= size[1] || k >= size[2] ? -1 : i + size[0] * (j + size[1] * k);
+  };
+  /** As march(), but also notes what a blocked ray ran into: the probe just in front of the surface and its colour. */
+  const gather = (px, py, pz, dx, dy, dz, slot) => {
+    let through = 1;
+    for (let t = VOXEL * 1.4; t < SKY_REACH; t += VOXEL * 0.9) {
+      const x = px + dx * t, y = py + dy * t, z = pz + dz * t, back = t - VOXEL * 1.6;
+      const low = y < ground;
+      const at = low ? -1 : voxel(x, y, z);
+      if (!low && at < 0) break;
+      const v = low ? SOLID : occ[at];
+      if (v === SOLID) {
+        hitProbe[slot] = probeAt(px + dx * back, py + dy * back, pz + dz * back);
+        for (let c = 0; c < 3; c++) hitColour[slot * 3 + c] = low ? Math.round(GROUND_ALBEDO[c] * 255) : albedo[at * 3 + c];
+        return 0;
+      }
+      if (v === LEAF) { through *= 0.9; if (through < 0.05) return 0; }
+    }
+    return through;
+  };
+
   const rays = Array.from({ length: SKY_RAYS }, (_, i) => {
     const y = 1 - (2 * i + 1) / SKY_RAYS, r = Math.sqrt(1 - y * y), phi = i * 2.39996323;
     return [r * Math.cos(phi), y, r * Math.sin(phi)];
@@ -256,6 +298,8 @@ export function bakeLightLab(scene, stationRoot) {
   const count = size[0] * size[1] * size[2];
   const sky = new Float32Array(count * 4), lamp = new Float32Array(count * 3), dir = new Float32Array(count * 3);
   const valid = new Uint8Array(count);
+  const bounce = bounceEnabled();
+  const hitProbe = new Int32Array(count * SKY_RAYS).fill(-1), hitColour = new Uint8Array(count * SKY_RAYS * 3);
   const bins = new Map();
   for (const s of emitters) {
     const key = `${Math.floor(s.p[0] / LAMP_REACH)},${Math.floor(s.p[2] / LAMP_REACH)}`;
@@ -268,8 +312,9 @@ export function bakeLightLab(scene, stationRoot) {
     if (cell(px, py, pz) === SOLID || py < ground) continue;
     valid[at] = 1;
     let v0 = 0, vx = 0, vy = 0, vz = 0;
-    for (const [dx, dy, dz] of rays) {
-      const v = march(px, py, pz, dx, dy, dz, SKY_REACH);
+    for (let n = 0; n < SKY_RAYS; n++) {
+      const [dx, dy, dz] = rays[n];
+      const v = gather(px, py, pz, dx, dy, dz, at * SKY_RAYS + n);
       v0 += v; vx += v * dx; vy += v * dy; vz += v * dz;
     }
     sky.set([vx / SKY_RAYS, vy / SKY_RAYS, vz / SKY_RAYS, v0 / SKY_RAYS], at * 4);
@@ -296,6 +341,42 @@ export function bakeLightLab(scene, stationRoot) {
     if (sum > 0) dir.set([ax / sum, ay / sum, az / sum], at * 3);
   }
 
+  // One bounce: what each blocked ray hit is lit by what the probe in front of that surface receives.
+  const sunBounce = SUN_HOURS.map(() => new Float32Array(count * 3));
+  if (bounce) {
+    const sunlit = SUN_HOURS.map((hour) => {
+      // Same arc as the clock (light-clock.js).
+      const elev = Math.max(6, 62 * Math.sin(Math.PI * (hour - 6) / 12)) * Math.PI / 180;
+      const az = (90 - (hour - 6) * 15) * Math.PI / 180;
+      const dx = Math.sin(az) * Math.cos(elev), dy = Math.sin(elev), dz = Math.cos(az) * Math.cos(elev);
+      const out = new Float32Array(count);
+      for (let k = 0, at = 0; k < size[2]; k++) for (let j = 0; j < size[1]; j++) for (let i = 0; i < size[0]; i++, at++) {
+        if (valid[at]) out[at] = march(lo[0] + (i + 0.5) * PROBE, lo[1] + (j + 0.5) * PROBE, lo[2] + (k + 0.5) * PROBE, dx, dy, dz, 30);
+      }
+      return out;
+    });
+    const skyWas = sky.slice(), lampWas = lamp.slice(), share = BOUNCE / SKY_RAYS;
+    for (let at = 0; at < count; at++) {
+      if (!valid[at]) continue;
+      for (let n = 0; n < SKY_RAYS; n++) {
+        const slot = at * SKY_RAYS + n, q = hitProbe[slot];
+        if (q < 0 || !valid[q]) continue;
+        const r = hitColour[slot * 3] / 255, g = hitColour[slot * 3 + 1] / 255, b = hitColour[slot * 3 + 2] / 255;
+        lamp[at * 3] += share * r * lampWas[q * 3];
+        lamp[at * 3 + 1] += share * g * lampWas[q * 3 + 1];
+        lamp[at * 3 + 2] += share * b * lampWas[q * 3 + 2];
+        const light = share * (0.2126 * r + 0.7152 * g + 0.0722 * b) * skyWas[q * 4 + 3];
+        const [dx, dy, dz] = rays[n];
+        sky[at * 4] += light * dx; sky[at * 4 + 1] += light * dy; sky[at * 4 + 2] += light * dz; sky[at * 4 + 3] += light;
+        for (let h = 0; h < SUN_HOURS.length; h++) {
+          const s = share * sunlit[h][q];
+          if (!s) continue;
+          sunBounce[h][at * 3] += s * r; sunBounce[h][at * 3 + 1] += s * g; sunBounce[h][at * 3 + 2] += s * b;
+        }
+      }
+    }
+  }
+
   // Probes buried in geometry borrow from their neighbours, so filtering does not pull black through walls.
   for (let pass = 0; pass < 2; pass++) {
     const was = valid.slice();
@@ -310,7 +391,7 @@ export function bakeLightLab(scene, stationRoot) {
       if (k < size[2] - 1) near.push(at + size[0] * size[1]);
       const from = near.filter((q) => was[q]);
       if (!from.length) continue;
-      for (const [data, stride] of [[sky, 4], [lamp, 3], [dir, 3]]) for (let s = 0; s < stride; s++) {
+      for (const [data, stride] of [[sky, 4], [lamp, 3], [dir, 3], ...sunBounce.map((d) => [d, 3])]) for (let s = 0; s < stride; s++) {
         data[at * stride + s] = from.reduce((t, q) => t + data[q * stride + s], 0) / from.length;
       }
       valid[at] = 1;
@@ -343,17 +424,18 @@ export function bakeLightLab(scene, stationRoot) {
   for (let pass = 0; pass < 2; pass++) {
     soften(lamp, 3);
     soften(dir, 3);
+    for (const data of sunBounce) soften(data, 3);
   }
 
-  const texture = (data, type) => {
-    const t = new THREE.Data3DTexture(data, size[0], size[1], size[2]);
+  const texture = (data, type, depth = size[2]) => {
+    const t = new THREE.Data3DTexture(data, size[0], size[1], depth);
     t.format = THREE.RGBAFormat; t.type = type;
     t.minFilter = t.magFilter = THREE.LinearFilter;
     t.unpackAlignment = 1; t.needsUpdate = true;
     return t;
   };
   const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
-  const skyData = new Uint8Array(count * 4), dirData = new Uint8Array(count * 4), lampData = new Uint16Array(count * 4);
+  const skyData = new Uint8Array(count * 4), dirData = new Uint8Array(count * 4), lampData = new Uint16Array(count * 8);
   for (let q = 0; q < count; q++) {
     for (let s = 0; s < 3; s++) {
       skyData[q * 4 + s] = byte(sky[q * 4 + s] + 0.5);
@@ -362,13 +444,31 @@ export function bakeLightLab(scene, stationRoot) {
     }
     skyData[q * 4 + 3] = valid[q] ? byte(sky[q * 4 + 3]) : 128;
     dirData[q * 4 + 3] = 255;
-    lampData[q * 4 + 3] = THREE.DataUtils.toHalfFloat(1);
+    lampData[q * 4 + 3] = lampData[(count + q) * 4 + 3] = THREE.DataUtils.toHalfFloat(1);
   }
   labUniforms.uLbSkyTex.value = texture(skyData, THREE.UnsignedByteType);
   labUniforms.uLbDirTex.value = texture(dirData, THREE.UnsignedByteType);
-  labUniforms.uLbLampTex.value = texture(lampData, THREE.HalfFloatType);
+  const lampTexture = texture(lampData, THREE.HalfFloatType, size[2] * 2);
+  labUniforms.uLbLampTex.value = lampTexture;
+  labUniforms.uLbHalf.value = 0.5 / size[2];
   labUniforms.uLbMin.value.set(...lo);
   labUniforms.uLbInv.value.set(...size.map((n, i) => 1 / (n * PROBE)));
   const ground_ = patchGround(scene);
-  return { ms: Math.round(performance.now() - started), triangles, voxels: occ.length, probes: count, emitters: emitters.length, groundMaterials: ground_, bytes: count * 16 };
+  setSunBounce = (hour, colour, intensity) => {
+    // Blend the two nearest baked sun angles; at night there is no sun to bounce.
+    const [a, b, c] = SUN_HOURS;
+    const weights = hour < b ? [Math.max(0, Math.min(1, (b - hour) / (b - a))), 0, 0] : [0, 0, Math.max(0, Math.min(1, (hour - b) / (c - b)))];
+    weights[1] = 1 - weights[0] - weights[2];
+    const day = Math.max(0, Math.min(1, hour - 6, 18.5 - hour));
+    // Directional light over pi, times a rough cosine on the lit surface.
+    const k = day * intensity * 0.6 / Math.PI;
+    const tint = [colour.r * k, colour.g * k, colour.b * k];
+    for (let q = 0; q < count; q++) for (let s = 0; s < 3; s++) {
+      let v = 0;
+      for (let h = 0; h < 3; h++) if (weights[h]) v += weights[h] * sunBounce[h][q * 3 + s];
+      lampData[(count + q) * 4 + s] = THREE.DataUtils.toHalfFloat(Math.min(v * tint[s], 8));
+    }
+    lampTexture.needsUpdate = true;
+  };
+  return { ms: Math.round(performance.now() - started), triangles, voxels: occ.length, probes: count, emitters: emitters.length, groundMaterials: ground_, bytes: count * 24, bounce };
 }

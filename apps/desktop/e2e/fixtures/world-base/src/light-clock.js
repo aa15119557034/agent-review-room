@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { U, ENV, applyEnv } from '../upstream/petalwake/src/core/ctx.js';
 import { applySkyLook } from './island.js';
-import { labUniforms } from './light-lab.js';
+import { labUniforms, setSunBounce } from './light-lab.js';
 import { streetBeamK } from './wet-road.js';
 
 // 实验区的时间轴：在下午、傍晚、夜里三套已有的天色和灯光参数之间按钟点插值，
@@ -62,6 +62,7 @@ export async function createClock({ renderer, sun, skyFill, island }) {
     if (dir.y < Math.sin(0.33)) dir.set(dir.x, Math.hypot(dir.x, dir.z) * Math.tan(0.33), dir.z).normalize();
     sun.position.copy(dir).multiplyScalar(160).add(sun.target.position);
     renderer.shadowMap.needsUpdate = true;
+    setSunBounce(h, sun.color, sun.intensity);
     // The painted beam belongs to one sun angle: fade it out two hours either side of the evening preset.
     streetBeamK.value = 1 - THREE.MathUtils.smoothstep(Math.abs(h - 17.3), 0.3, 1.8);
     island.rebakeClouds();
@@ -73,26 +74,30 @@ export async function createClock({ renderer, sun, skyFill, island }) {
 export function installLabControls(lab) {
   const { uLbSky, uLbLamp, uLbAmb } = lab.uniforms;
   let hour = 17.3, on = true, kept = [1, 2.5, 1];
+  const { uLbBounce } = lab.uniforms;
   uLbSky.value = 1;
   uLbLamp.value = 2.5;
+  uLbBounce.value = 1;
   const show = () => {
     if (on) return;
     kept = [uLbSky.value, uLbLamp.value, uLbAmb.value];
-    uLbSky.value = 0; uLbLamp.value = 0; uLbAmb.value = 1;
+    uLbSky.value = 0; uLbLamp.value = 0; uLbAmb.value = 1; uLbBounce.value = 0;
   };
   const go = (value) => {
     hour = ((value % 24) + 24) % 24;
     lab.setHour(hour);
     uLbSky.value = 1;
+    uLbBounce.value = 1;
     show();
   };
+  go(hour);
   const requested = new URLSearchParams(location.search).get('hour');
   if (requested !== null && Number.isFinite(Number(requested))) go(Number(requested));
   addEventListener('keydown', (event) => {
     if (event.code === 'BracketLeft') go(hour - 0.5);
     else if (event.code === 'BracketRight') go(hour + 0.5);
     else if (event.code === 'KeyB') {
-      if (on) { on = false; show(); } else { on = true; [uLbSky.value, uLbLamp.value, uLbAmb.value] = kept; }
+      if (on) { on = false; show(); } else { on = true; [uLbSky.value, uLbLamp.value, uLbAmb.value] = kept; uLbBounce.value = 1; }
     }
   });
 }
