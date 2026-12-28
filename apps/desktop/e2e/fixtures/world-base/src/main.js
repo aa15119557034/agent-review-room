@@ -4,9 +4,11 @@ import { createTrailWalker, createShoreWalker } from './trail-walk.js';
 import * as THREE from 'three';
 import { createIsland, clearVegetationAreas } from './island.js';
 import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandShadowTint, shadowTintUniforms, shopInteriorBoxes } from './shadow-tint.js';
-import { loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, installToonHook, toonLineUniforms, maskGlassAlpha, signLinesEnabled, markSignMaterials, installFlatColour, toonFlatUniforms } from './toon.js';
+import { toonLitUniforms, loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, installToonHook, toonLineUniforms, maskGlassAlpha, signLinesEnabled, markSignMaterials, installFlatColour, toonFlatUniforms } from './toon.js';
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
+import { labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
+import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
 import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
@@ -356,6 +358,11 @@ async function init() {
     look.setToonLines(toonLineUniforms(toonP));
     worldBase.toon27 = { params: toonP };
   }
+  if (labEnabled()) {
+    if (!toonEnabled()) throw new Error('?lab=1 needs the toon hook');
+    installLitLightLab(toonLitUniforms);
+    worldBase.lab = { uniforms: labUniforms };
+  }
   // Round 12: fixed global grade (dark floor, highlight shoulder, vibrance). ?grade=off restores round 11.
   if (gradeEnabled()) {
     const gradeP = (await loadToon())[timeOfDay === 'afternoon' ? 'afternoon' : 'evening'].grade;
@@ -679,6 +686,12 @@ async function init() {
       }
       pendingFrame = requestAnimationFrame(frame);
     } catch (error) { fail(error); }
+  }
+  if (labEnabled()) {
+    stage('正在烘焙实验区光照…');
+    worldBase.lab.stats = bakeLightLab(scene, station.root);
+    worldBase.lab.setHour = await createClock({ renderer, sun, skyFill, island });
+    installLabControls(worldBase.lab);
   }
   pendingFrame = requestAnimationFrame(frame);
 }

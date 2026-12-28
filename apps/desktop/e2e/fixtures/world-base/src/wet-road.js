@@ -7,7 +7,10 @@ const BOUNDS = { x0: -4, z0: 4, x1: 4, z1: 34 };
 const DECALS = new Set(['street-lines', 'street-paint', 'street-glyphs', 'street-util-decals', 'street-util-top']);
 const SUNLIT_PAVING = new Set(['street-sidewalk', 'street-curbs', 'street-lgutter',
   'street-tactile-dots', 'street-tactile-bars', 'street-lines', 'street-paint', 'street-glyphs']);
+/** Scales the painted sunset beam; the experiment clock (?lab=1) turns it off away from evening. */
+export const streetBeamK = { value: 1 };
 const STREET_BEAM = /* glsl */`
+  uniform float uStreetBeamK;
   uniform vec2 uStreetBeamPole;
   uniform vec2 uStreetBeamBoard;
 
@@ -40,7 +43,7 @@ const STREET_BEAM = /* glsl */`
     vec2 board = position - uStreetBeamBoard + direction * 2.45;
     float boardShadow = (1.0 - smoothstep(1.46, 1.78, abs(dot(board, direction))))
                       * (1.0 - smoothstep(0.17, 0.44, abs(dot(board, perpendicular))));
-    return beam * (1.0 - max(poleShadow * 0.85, boardShadow * 0.74));
+    return uStreetBeamK * beam * (1.0 - max(poleShadow * 0.85, boardShadow * 0.74));
   }
 `;
 const GROUPS = [
@@ -79,6 +82,7 @@ function lightPaving(root, uniforms, streetSunlight) {
       shader.uniforms.uSunPatchWorldToLocal = uniforms.uStreetWorldToLocal;
       shader.uniforms.uStreetBeamPole = uniforms.uStreetBeamPole;
       shader.uniforms.uStreetBeamBoard = uniforms.uStreetBeamBoard;
+      shader.uniforms.uStreetBeamK = streetBeamK;
       shader.vertexShader = insert(shader.vertexShader, '#include <common>', `#include <common>
         uniform mat4 uSunPatchWorldToLocal;
         varying vec2 vSunPatch;`);
@@ -280,6 +284,7 @@ export function applyWetRoad({ root, ctx, reflections, zones = null, streetSunli
   material.onBeforeCompile = function (shader, renderer) {
     upstreamCompile.call(this, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
+    shader.uniforms.uStreetBeamK = streetBeamK;
     shader.vertexShader = insert(shader.vertexShader, '#include <common>', `#include <common>
       uniform mat4 uStreetWorldToLocal;
       varying vec3 vWetWorld;

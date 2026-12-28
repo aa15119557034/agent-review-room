@@ -73,6 +73,16 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 
 `src/main.js` 定义固定机位；`src/look.js` 是后续着色精修入口。`src/island.js`、`src/station.js` 和 `src/station-view.js` 分别负责岛屿、站区及步行镜头。未接入任何生产页面、规则、存档或契约。
 
+## 光影实验区（?lab=1）
+
+站前街南段（站区坐标 x ±18 m、z −2～40 m，含便利店和对面店铺）。不带 `?lab=1` 时画面与原来一致。启动时在 CPU 上把几何体素化，给 0.4 m 间距的探针预算两样与时间无关的量：天空可见度、灯和招牌等发光面照到哪里（带体素阴影的一次直接光，没有反弹光）。云端软件渲染机上烘焙约 9 秒，探针贴图约 4 MB。代码在 `src/light-lab.js`，时间轴在 `src/light-clock.js`。
+
+- `?lab=1&hour=21`：指定钟点；`[` `]` 每次走半小时；`B` 切换原画面和实验画面。
+- 已知局限：分辨率 0.4 m，细小的接触阴影做不出来；玻璃反射和路面倒影仍是傍晚那套；实验区外的地形阴影不随时间动。
+- 真显卡帧时尚未测。
+
+做法参照的公开资料：按天空可见度和预存探针做间接光，见《全境封锁》的 [GDC 2016 分享](https://gamedeveloper.com/business/video-globally-illuminating-i-tom-clancy-s-the-division-i-)；《大表哥2》的[画面拆解](https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2/)。本实现是简化版，不是照搬。
+
 ## 街景补充
 
 按 [江浩提供的11张图与C酱拆解](https://github.com/aa15119557034/agent-review-room/issues/252#issuecomment-6924488172) 复用当前底子中的现成资源，逐项来源、许可和原文件 SHA-256 见 [streetscape-assets.json](./streetscape-assets.json)。

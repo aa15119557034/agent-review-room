@@ -183,7 +183,7 @@ async function loadProps(assetBase, terrain) {
 }
 
 /** Art round 14: new sky palette + cloud look from sky.json, flagged on through uFog.z (the old sky is every uniform at zero). */
-function applySkyLook(p) {
+export function applySkyLook(p) {
   U.uSkyZenith.value.fromArray(p.zenith);
   U.uSkyMid.value.fromArray(p.mid);
   U.uSunHalo.value.fromArray(p.halo);
@@ -392,6 +392,12 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
   }
   sky.cloudTex.value = clouds.texture;
   sky.cloudOn.value = 1;
+  // The cloud map holds the sun it was baked with; the experiment clock (?lab=1) bakes it again.
+  const rebakeClouds = () => {
+    clouds.begin();
+    while (!clouds.done) clouds.step(2);
+    sky.cloudTex.value = clouds.texture;
+  };
   const water = new Water(sky);
   const river = new River(terrain, terrain.meta, sky);
   water.material.uniforms.uFallBase.value.set(river.fall.base.x, river.fall.base.z, river.fall.hw * 1.6);
@@ -419,6 +425,7 @@ export async function createIsland({ scene, renderer, camera, assetBase = '/asse
     stats.meadow = { ...meadow.stats };
   }
   return {
+    rebakeClouds,
     ready: true, root, terrain, town, props, meadow, water, sky, river, transition, U, stationPlacement, stats, update, timeOfDay,
     heightAt: (x, z) => terrain.heightAt(x, z),
     // Meadow allocates materials lazily as camera cells enter view.
