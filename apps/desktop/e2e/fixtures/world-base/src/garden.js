@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadScans, scanned, scansEnabled } from './light-textures.js';
-import { loadMatureSakura } from './mature-sakura.js';
 import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/layout.js';
 
 // 实验区的水景园（只在 ?lab=1 时安装）：清掉站前街东侧一块宅基，放一口抬高的水池、树草花，
@@ -74,6 +73,45 @@ function clearLot(scene, origin, keep, floor) {
 }
 
 /** Copy the triangles of a named mesh inside a world box, stand them on `to` turned by `turn`. */
+// One cluster of five-petal blossoms in three pinks, with gaps so the sky shows through.
+function blossomTexture(size = 512) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [count, radius, colours] of [
+    [70, 0.40, ['#e07a86', '#ea8e98']],
+    [60, 0.37, ['#f9adb6', '#ffc0c6']],
+    [34, 0.30, ['#ffdcdc', '#fff0ee']],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const a = random() * Math.PI * 2, d = Math.sqrt(random()) * radius * size;
+      const r = size * (0.026 + random() * 0.016), turn = random() * Math.PI;
+      g.save();
+      g.translate(size / 2 + Math.cos(a) * d, size / 2 + Math.sin(a) * d);
+      g.rotate(turn);
+      g.fillStyle = colours[i % 2];
+      for (let petal = 0; petal < 5; petal++) {
+        g.rotate((Math.PI * 2) / 5);
+        g.beginPath();
+        g.ellipse(0, -r * 0.62, r * 0.46, r * 0.66, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#c25468';
+      g.beginPath();
+      g.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 function transplant(scene, parent, name, box, from, to, turn) {
   const made = [];
   const centre = new THREE.Vector3(), v = new THREE.Vector3();
@@ -433,60 +471,69 @@ export async function createGarden({ scene, station, island, city }) {
     slab.rotation.y = i * 1.7;
   }
 
-  // Planting: the project's own Blender trees, bushes, grass and flowers.
+  // Planting: Quaternius' CC0 nature kit (src/veg-q, see SOURCES.md).
   const loader = new GLTFLoader();
   const cache = new Map();
-  const load = (url) => {
-    if (!cache.has(url)) cache.set(url, loader.loadAsync(url).then((gltf) => {
+  const VEG = new URL('./veg-q/', import.meta.url).href;
+  const load = (name) => {
+    if (!cache.has(name)) cache.set(name, loader.loadAsync(`${VEG}${name}.gltf`).then((gltf) => {
       const made = new Map();
       gltf.scene.traverse((o) => {
         if (!o.isMesh) return;
-        const convert = (m) => {
-          if (!made.has(m)) {
-            const leafy = !!m.map && (m.alphaTest > 0 || m.transparent || m.side === THREE.DoubleSide);
-            made.set(m, toon({ map: m.map, color: m.color, vertexColors: !!o.geometry.attributes.color,
-              alphaTest: leafy ? 0.45 : 0, side: m.side, name: 'vegetation-garden' }));
-          }
-          return made.get(m);
-        };
-        o.material = Array.isArray(o.material) ? o.material.map(convert) : convert(o.material);
+        const grassy = o.material.name === 'Grass';
+        // The kit's vertex colours are wind weights (dark at the root). Grass keeps them as a soft root shade.
+        const weight = o.geometry.getAttribute('color');
+        if (grassy && weight) {
+          const shade = new Float32Array(weight.count * 3);
+          for (let i = 0; i < weight.count; i++) shade.fill(0.55 + 0.45 * weight.getX(i), i * 3, i * 3 + 3);
+          o.geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+        }
+        const m = o.material;
+        if (!made.has(m)) {
+          made.set(m, toon({ map: m.map, vertexColors: grassy && !!weight, alphaTest: m.alphaTest > 0 ? 0.45 : 0,
+            side: m.side, name: 'vegetation-garden' }));
+        }
+        o.material = made.get(m);
         o.castShadow = o.receiveShadow = true;
       });
       return gltf.scene;
     }));
-    return cache.get(url);
+    return cache.get(name);
   };
-  const plant = async (url, x, z, height, turn = 0, lift = 0) => {
-    const object = (await load(url)).clone(true);
+  const plant = async (name, x, z, height, turn = 0, lift = 0) => {
+    const object = (await load(name)).clone(true);
     const size = new THREE.Box3().setFromObject(object);
     const k = height / Math.max(size.max.y - size.min.y, 0.01);
     object.scale.setScalar(k);
     object.rotation.y = turn;
     object.position.set(origin.x + x, floor + lift - size.min.y * k, origin.z + z);
     root.add(object);
+    return object;
   };
   const jobs = [
-    plant('/trees-v2/tree-broadleaf-a.glb', 16.9, 30.8, 4.6, 2.1),
-    plant('/trees-v2/tree-broadleaf-b.glb', 8.6, 22.7, 3.4, 1.2),
-    plant('/trees-v2/tree-broadleaf-b.glb', 17.2, 27.0, 3.9, 0.3),
-  ];
-  // The station's own painted cherry, at garden size.
-  const sakura = await loadMatureSakura(station.ctx);
-  const cherry = [...sakura.variants.values()][0].group;
-  cherry.position.set(origin.x + 15.6, floor, origin.z + 23.4);
-  cherry.scale.setScalar(0.62);
-  root.add(cherry);
+    plant('CommonTree_1', 16.9, 30.8, 4.6, 2.1),
+    plant('CommonTree_3', 8.6, 22.7, 3.4, 1.2),
+    plant('CommonTree_3', 17.2, 27.0, 3.9, 0.3),
+  ].map((job) => job.then((tree) => { tree.scale.x *= 1.3; tree.scale.z *= 1.3; }));
+  // The cherry: the kit's twisted tree with painted blossom clusters instead of its leaves.
+  jobs.push(plant('TwistedTree_2', 15.6, 23.4, 5.2, 0.8).then((cherry) => {
+    const blossom = toon({ map: blossomTexture(), alphaTest: 0.45, side: THREE.DoubleSide,
+      emissive: 0x3c1a18, name: 'vegetation-garden' });
+    cherry.scale.x *= 1.5;
+    cherry.scale.z *= 1.5;
+    cherry.traverse((o) => { if (o.isMesh && o.material.alphaTest > 0) o.material = blossom; });
+  }));
   for (const [i, [x, z]] of [[17.4, 25.2], [17.3, 29.1], [15.2, 31.9], [7.2, 23.4], [14.9, 22.4]].entries()) {
-    jobs.push(plant(`/vegetation/veg-bush-${i % 2 ? 'a' : 'b'}.glb`, x, z, 0.62 + 0.22 * (i % 3), i * 2.3));
+    jobs.push(plant(i % 2 ? 'Bush_Common_Flowers' : 'Bush_Common', x, z, 0.85 + 0.25 * (i % 3), i * 2.3));
   }
   for (let i = 0; i < 90; i++) {
     const a = i * 2.39996, ring = 0.55 + (i % 5) * 0.19, [x, z] = shore(a, ring);
     const px = POND.x + x, pz = POND.z + z;
     if (px < LOT.x0 + 0.5 || px > LOT.x1 - 0.3 || pz > LOT.z1 - 0.4 || pz < LOT.z0 + 0.3 || (px < 9 && pz > 30.8)) continue;
     const kind = i % 9;
-    const url = kind === 0 ? '/grass-v2/flower-pink.glb' : kind === 3 ? '/grass-v2/flower-white.glb' : kind === 6 ? '/grass-v2/flower-yellow.glb'
-      : `/grass-v2/grass-clump-${i % 2 ? 'a' : 'b'}.glb`;
-    jobs.push(plant(url, px, pz, kind % 3 === 0 ? 0.36 : 0.3, a));
+    const name = kind === 0 ? 'Flower_3_Group' : kind === 3 || kind === 6 ? 'Flower_4_Group'
+      : i % 2 ? 'Grass_Common_Short' : 'Grass_Wispy_Short';
+    jobs.push(plant(name, px, pz, kind % 3 === 0 ? 0.36 : 0.3, a));
   }
   await Promise.all(jobs);
 

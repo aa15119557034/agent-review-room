@@ -14,6 +14,7 @@ import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
 import { installStreetScans, loadScans, scansEnabled } from './light-textures.js';
+import { installMaterialTable } from './light-materials.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -717,6 +718,14 @@ async function init() {
     if (scansEnabled()) {
       await loadScans();
       worldBase.lab.scannedMaterials = installStreetScans(scene);
+    }
+    worldBase.lab.materialTable = installMaterialTable(scene);
+    // The old clouds (the baked cumulus map) come out until the new sky layers are in. ?clouds=old keeps them.
+    if (new URLSearchParams(location.search).get('clouds') !== 'old') {
+      const clear = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+      clear.needsUpdate = true;
+      island.rebakeClouds = () => {};
+      island.sky.cloudTex.value = clear;
     }
     const setClock = await createClock({ renderer, sun, skyFill, island });
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
