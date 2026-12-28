@@ -345,7 +345,7 @@ export function createCloudVolume(renderer, WIDTH = 4096) {
     finish() { while (rush) this.update(0, this.wanted, u.uSun.value); },
     wanted: null,
     /** The first sky is marched at once; dt = 0 (a new hour) starts a rushed one. */
-    update(dt, params, sun) {
+    update(dt, params, sun, hold = false) {
       dt = Math.max(dt, 0); // the first animation frame can carry a time from before the page's own clock
       clock += dt;
       this.wanted = params;
@@ -372,7 +372,9 @@ export function createCloudVolume(renderer, WIDTH = 4096) {
       }
       // Changing weather is followed faster than a steady sky.
       credit = Math.min(credit + dt * TILES / (CYCLE - 2 * Math.min(1, gap * 2)), 6);
-      while (credit >= 1) {
+      // A reflection is being drawn in this frame: catch up in the next ones, a few tiles at a time.
+      if (hold) return;
+      for (let k = 0; k < 3 && credit >= 1; k++) {
         credit--;
         drawTile();
         if (done === TILES) { rotate(); begin(params, sun); }

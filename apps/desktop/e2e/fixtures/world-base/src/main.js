@@ -738,6 +738,7 @@ async function init() {
       ...(live ? faces.map((face) => () => live.capture(face)) : []),
       ...(shoot ? faces.map((face) => () => shoot(renderer, scene, camera, face)) : []),
     ]);
+    worldBase.lab.shots = shots;
     const lamps = createLampSwitch({ scene, sun, skyFill, island });
     lamps.set(new URLSearchParams(location.search).get('lamps') !== '0');
     worldBase.lab.hour = 17.3;

@@ -6,7 +6,9 @@ import { fxUniforms } from './fx-lab.js';
 // 实验区的天气（只在 ?lab=1 时安装）。风云雨雾尘雪和强度滑条沿用主世界的那套，云和天色在 light-sky.js，这里补三样：
 //   1 水池：雨点涟漪和风浪（涟漪分层参考 Lagarde 的雨天系列）；
 //   2 园子里朝上的面积雪、淋雨后变暗（主世界那套只管原有的街道和屋顶）；
-//   3 天气变了就重拍玻璃、路面和水池的反射，每帧拍一个面。
+//   3 天气变了就重拍玻璃、路面和水池的反射，每三帧拍一个面；渐变途中最多约五秒重拍一轮，停下来后补最后一轮。
+
+const ROUND = 300; // frames between two rounds of reflections while the weather is changing
 
 export function createLabWeather({ station, worldBase, weather, shots, sun }) {
   const at = station.root.position;
@@ -15,7 +17,7 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
   labUniforms.uLbGroundY.value = at.y + worldBase.garden.floor;
   const water = worldBase.garden.water.material.uniforms;
   const look = () => ['cloud', 'rain', 'fog', 'dust', 'snow', 'wet'].map((k) => weather.state[k]);
-  let shot = look();
+  let shot = look(), last = shot, still = 0, since = 0;
   let fxWet, applied;
   return {
     update() {
@@ -36,7 +38,12 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
       worldBase.lab.beams?.update(worldBase.lab.sky.air);
       tintSunBounce(sun.color, sun.intensity);
       const now = look();
-      if (now.some((v, i) => Math.abs(v - shot[i]) > 0.2)) { shot = now; shots.start(); }
+      const off = (from, by) => now.some((v, i) => Math.abs(v - from[i]) > by);
+      still = off(last, 1e-4) ? 0 : still + 1;
+      last = now;
+      since++;
+      // Fading: a new round now and then. Settled: one more if the last one missed the end of the change.
+      if (off(shot, 0.2) ? since > ROUND || still > 2 : still === 10 && off(shot, 0.02)) { shot = now; since = 0; shots.start(); }
       if (!worldBase.lab.sky.volume?.rushing) shots.step(); // reflect the new sky, and not in the same frames
     },
   };

@@ -105,10 +105,11 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   quad.frustumCulled = false;
   const stage = new THREE.Scene().add(quad), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   let painted = null, paints = 0;
-  function paint() {
+  function paint(dt) {
     const key = [u.tA.value.id, u.tB.value.id, volume ? Math.floor(u.uMix.value * 24) / 24 : u.uMix.value, u.uLow.value, u.uRim.value, u.uTurn.value * 0.2,
       ...['uLit', 'uAnti', 'uShade', 'uBleed', 'uHorizon', 'uHalo', 'uSun'].flatMap((name) => u[name].value.toArray())];
     if (painted && key.every((v, i) => Math.abs(v - painted[i]) < 0.0005)) return;
+    if (painted && dt > 0 && worldBase.lab.shots?.due) return; // next frame, a reflection is drawn in this one
     painted = key;
     paints++;
     const before = renderer.getRenderTarget();
@@ -198,7 +199,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     U.uDeckMotion.value.set(turn, 0, Math.min(1, 0.9 * fog + 0.75 * dust), flash);
     if (volume) {
       for (const key of CLOUD_KEYS) shape[key] = LOOKS.reduce((v, name) => v + looks[name] * table[name].cloud[key], 0);
-      volume.update(dt, shape, sheetSun.copy(U.uSunDir.value).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -turn * Math.PI * 2));
+      volume.update(dt, shape, sheetSun.copy(U.uSunDir.value).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -turn * Math.PI * 2), worldBase.lab.shots?.due);
       u.tA.value = volume.from;
       u.tB.value = volume.to;
       u.uMix.value = volume.mix;
@@ -221,7 +222,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     u.uSun.value.copy(U.uSunDir.value);
     // The volume is already lit from the sun's own side.
     u.uLow.value = volume ? 0 : direct * (1 - THREE.MathUtils.smoothstep(U.uSunDir.value.y, 0.2, 0.7));
-    paint();
+    paint(dt);
   });
   return lab;
 }
