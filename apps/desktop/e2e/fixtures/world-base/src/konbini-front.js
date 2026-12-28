@@ -69,13 +69,13 @@ function paintTrim(g) {
 // each change of plane. UV coordinates here are pixels from the atlas top.
 export function createKonbiniFront(ctx) {
   const time = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('time') ?? 'evening' : null;
-  const isEvening = time === 'evening';
+  const isEvening = time !== null && time !== 'afternoon';
   const positions = [], colors = [], uvs = [], indices = [];
   const color = new THREE.Color();
   function vertex([x, y, z], tint, [u, v] = [912, 448]) {
     color.set(tint);
-    if (v < 370) color.multiplyScalar(isEvening || time === 'night' ? 1.18 : 1.48);
-    if (isEvening) {
+    if (v < 370) color.multiplyScalar(isEvening ? 1.18 : 1.48); // reflected light on the soffit
+    if (time === 'evening') {
       // Warm return on the soffit and inward jambs, falling off to cool outer trim.
       const light = Math.exp(-.34 * (x - 1) ** 2) * (.32 + .68 * y / 2.7);
       color.r *= .88 + 3.4 * light;
@@ -206,7 +206,7 @@ export function createKonbiniFront(ctx) {
   front.receiveShadow = true;
   ctx.noOutline(front);
   front.add(createKonbiniPosters(ctx, isEvening));
-  front.add(createKonbiniOutdoorProps(ctx, isEvening));
+  front.add(createKonbiniOutdoorProps(ctx, time === 'evening'));
   return front;
 }
 
