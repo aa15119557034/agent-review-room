@@ -10,8 +10,8 @@ import { streetBeamK } from './wet-road.js';
 
 const KEYS = [
   // hour, preset, lamp strength, indirect scale
-  [0, 'night', 5, 0.75], [4.8, 'night', 5, 0.75], [6.2, 'evening', 2, 0.9], [9, 'afternoon', 0.4, 1],
-  [15.5, 'afternoon', 0.4, 1], [17.3, 'evening', 2, 1], [19.2, 'night', 4.5, 0.8], [24, 'night', 5, 0.75],
+  [0, 'night', 8, 0.62], [4.8, 'night', 8, 0.62], [6.2, 'evening', 2.5, 0.9], [9, 'afternoon', 0.4, 1],
+  [15.5, 'afternoon', 0.4, 1], [17.3, 'evening', 2.5, 1], [19.2, 'night', 7, 0.7], [24, 'night', 8, 0.62],
 ];
 const LIGHTS = {
   afternoon: { sun: [0xffe4c4, 2.1], fill: [0xcfe0ff, 0xa89c94, 1.05] },
@@ -72,9 +72,9 @@ export async function createClock({ renderer, sun, skyFill, island }) {
 /** Turns the layers on and binds the experiment keys: B compares with the old look, [ and ] move the clock by half an hour. */
 export function installLabControls(lab) {
   const { uLbSky, uLbLamp, uLbAmb } = lab.uniforms;
-  let hour = 17.3, on = true, kept = [1, 2, 1];
+  let hour = 17.3, on = true, kept = [1, 2.5, 1];
   uLbSky.value = 1;
-  uLbLamp.value = 2;
+  uLbLamp.value = 2.5;
   const show = () => {
     if (on) return;
     kept = [uLbSky.value, uLbLamp.value, uLbAmb.value];

@@ -47,7 +47,10 @@ vec4 wbLab( vec3 wp, vec3 n ) {
   vec4 d = texture( uLbDirTex, uvw );
   vec3 dir = d.rgb * 2.0 - 1.0;
   lamp *= saturate( 0.35 + 0.9 * dot( n, dir ) + 0.35 * ( 1.0 - length( dir ) ) );
-  return vec4( ao, lamp * ( uLbLamp * inside ) );
+  lamp *= uLbLamp * inside;
+  // Soft shoulder on the brightest channel: surfaces right beside a vending machine keep their colour.
+  lamp /= 1.0 + 0.9 * max( lamp.r, max( lamp.g, lamp.b ) );
+  return vec4( ao, lamp );
 }
 `;
 
@@ -312,6 +315,34 @@ export function bakeLightLab(scene, stationRoot) {
       }
       valid[at] = 1;
     }
+  }
+
+  // Point emitters against a voxel wall give hard, saw-toothed edges at this probe spacing: soften the lamp light
+  // with a tent filter that never mixes probes across a solid voxel.
+  const soften = (data, stride) => {
+    const from = data.slice(), step = [1, size[0], size[0] * size[1]];
+    for (let k = 0, at = 0; k < size[2]; k++) for (let j = 0; j < size[1]; j++) for (let i = 0; i < size[0]; i++, at++) {
+      const here = [i, j, k], px = lo[0] + (i + 0.5) * PROBE, py = lo[1] + (j + 0.5) * PROBE, pz = lo[2] + (k + 0.5) * PROBE;
+      for (let axis = 0; axis < 3; axis++) {
+        const near = [];
+        for (const side of [-1, 1]) {
+          if (here[axis] + side < 0 || here[axis] + side >= size[axis]) continue;
+          const mid = [px, py, pz];
+          mid[axis] += side * PROBE * 0.5;
+          if (cell(...mid) !== SOLID) near.push(at + side * step[axis]);
+        }
+        for (let s = 0; s < stride; s++) {
+          let total = from[at * stride + s] * 2, weight = 2;
+          for (const q of near) { total += from[q * stride + s]; weight++; }
+          data[at * stride + s] = total / weight;
+        }
+        from.set(data.subarray(at * stride, at * stride + stride), at * stride);
+      }
+    }
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    soften(lamp, 3);
+    soften(dir, 3);
   }
 
   const texture = (data, type) => {
