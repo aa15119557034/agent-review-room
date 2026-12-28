@@ -14,12 +14,15 @@ function addFacadeBounce(material, rearCorridor) {
   material.aoMapIntensity = b.aoMapIntensity;
   material.onBeforeCompile = shader => {
     if (rearCorridor) {
-      shader.uniforms.uWbRearMin = { value: rearCorridor.min };
-      shader.uniforms.uWbRearMax = { value: rearCorridor.max };
+      shader.uniforms.uWbRearMin = { value: rearCorridor.bounds.min };
+      shader.uniforms.uWbRearMax = { value: rearCorridor.bounds.max };
+      shader.uniforms.uWbRearLamps = { value: rearCorridor.lamps };
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         #define WB_APARTMENT_REAR_LIGHTING
         uniform vec3 uWbRearMin;
         uniform vec3 uWbRearMax;
+        const int wbLampCount = ${rearCorridor.lamps.length};
+        uniform vec3 uWbRearLamps[wbLampCount];
         float wbApartmentRear(vec3 p) {
           vec3 edge = min(p - uWbRearMin, uWbRearMax - p);
           return smoothstep(0.0, 0.25, min(edge.x, min(edge.y, edge.z)));
@@ -37,12 +40,27 @@ function addFacadeBounce(material, rearCorridor) {
     reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(0.25, 0.40, 0.60), fbRear);
     reflectedLight.directSpecular *= mix(1.0, 0.32, fbRear);
     fbSun *= mix(1.0, 0.35, fbRear);
-    fbFill += vec3(0.095, 0.132, 0.158) * fbRear;
+    if (fbRear > 0.0) {
+      vec3 n = geometryNormal * mat3(viewMatrix);
+      float warm = 0.0;
+      // Broad diffuse bounce below each hood. Keep grazing stair edges,
+      // but leave the backs of the treads and the gaps between bays cool.
+      for (int i = 0; i < wbLampCount; ++i) {
+        vec3 d = uWbRearLamps[i] - fbWorld;
+        float below = smoothstep(-0.35, 0.45, d.y);
+        d.z -= 0.38;
+        float facing = max(dot(n, d) * inversesqrt(dot(d,d) + 0.12), 0.0);
+        vec3 q = d * vec3(0.92, 0.52, 0.78);
+        warm += (0.20 + facing) * (0.28 + below) * exp2(-dot(q,q));
+      }
+      fbFill += vec3(0.045, 0.108, 0.165) * fbRear;
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.45, 0.56, 0.14) * warm * fbRear;
+    }
   #endif
   reflectedLight.indirectDiffuse += diffuseColor.rgb * fbFill * ( 1.0 - smoothstep( ${b.sunLo.toFixed(3)}, ${b.sunHi.toFixed(3)}, fbSun ) );
 }`);
   };
-  material.customProgramCacheKey = () => 'wbFacadeBounce:' + c + (rearCorridor ? ':rear' : '');
+  material.customProgramCacheKey = () => 'wbFacadeBounce:' + c + (rearCorridor ? ':rear' + rearCorridor.lamps.length : '');
 }
 
 const SHUTTER = 'worn_shutter';

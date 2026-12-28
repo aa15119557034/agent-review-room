@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WHITE, hash32, rngFrom, pick, Bucket, frameOf, addPart, addPlinth, addSignQuad, patchAerial } from './block-common.js';
-import { SURFACE_NOISE } from './surface-paint.js';
+import { SURFACE_NOISE, SURFACE_ON, SURFACE_UNIFORM } from './surface-paint.js';
 
 // Art round 24 / 25 (#254 X-51): the real facade modules (assets/blocks-2026-11-20/street-facade-01..04.glb) replace the r23 placeholder
 // `facade` slots. Each slot becomes a row of modules (16 / 20 / 24 m, 10 m deep, +Z towards the street) that tile end to end.
@@ -1393,6 +1393,7 @@ function finishPanels(flat, stucco) {
   flat.onBeforeCompile = (shader, renderer) => {
     compile.call(flat, shader, renderer);
     shader.uniforms.uStucco = { value: stucco };
+    shader.uniforms.uSurfaceNoise = SURFACE_UNIFORM;
     const common = '#include <common>\nvarying vec2 vFacade;';
     shader.vertexShader = shader.vertexShader.replace('#include <common>', common)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = uv;');
@@ -1410,7 +1411,8 @@ function finishPanels(flat, stucco) {
           float rain = stucco.b * (.057 + .24 * (1. - smoothstep(.09, 1.27, vFacade.y)));
           diffuseColor.rgb *= 1. + nearby * (grain - rain * vec3(1., .83, .54));
         }
-        if (vFacade.y > 1500.) {
+        if (!${SURFACE_ON}) {
+        } else if (vFacade.y > 1500.) {
           vec2 q = vec2(vFacade.x, vFacade.y - 2000.);
           diffuseColor.rgb *= spGrain(q) * spMottle(q * 2.);
         } else if (vFacade.y > 500.) {
