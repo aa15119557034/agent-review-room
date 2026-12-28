@@ -1,0 +1,403 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadMatureSakura } from './mature-sakura.js';
+import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/layout.js';
+
+// 实验区的水景园（只在 ?lab=1 时安装）：清掉站前街东侧一块宅基，放一口抬高的水池、树草花，
+// 再把最近做的港口长桌、鱼市路牌、救生架复制一份摆到池边。原来的场景文件不改。
+// 水面：平面反射（镜像相机再画一遍）＋几组正弦波扰动＋Schlick 菲涅耳。
+
+/** The cleared lot in station-local metres. */
+export const LOT = Object.freeze({ x0: 6.05, x1: 18.2, z0: 21.6, z1: 33.2 });
+const POND = { x: 11.4, z: 26.6, rx: 3.6, rz: 3.2 };
+
+// Awning, banners and vending stands of the removed shop hang over the pavement: clear those above knee height too.
+// The removed house's block wall also runs a few metres past the lot along the pavement.
+const inLot = (x, z, up = 0) => (x > (up > 0.3 ? 4.9 : LOT.x0) && x < LOT.x1 && z > LOT.z0 && z < LOT.z1)
+  || (x > 4.9 && x < 8.6 && z >= LOT.z1 && z < 36.5 && up > 0.05 && up < 1.8);
+
+/** Drop every triangle and instance whose centre stands on the lot. Ground shaders stay. */
+function clearLot(scene, origin, keep, floor) {
+  const centre = new THREE.Vector3(), v = new THREE.Vector3(), inst = new THREE.Matrix4(), world = new THREE.Matrix4();
+  const lotBox = new THREE.Box3(new THREE.Vector3(origin.x + 4.9, origin.y - 2, origin.z + LOT.z0),
+    new THREE.Vector3(origin.x + LOT.x1, origin.y + 25, origin.z + 36.5));
+  const bounds = new THREE.Box3();
+  let triangles = 0, instances = 0;
+  scene.updateMatrixWorld(true);
+  scene.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.isSkinnedMesh || keep.has(mesh)) return;
+    const geometry = mesh.geometry;
+    if (!geometry.attributes.position || geometry.isInstancedBufferGeometry) return;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (mesh.isInstancedMesh) {
+      let changed = false;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, inst);
+        world.multiplyMatrices(mesh.matrixWorld, inst);
+        geometry.boundingBox.getCenter(centre).applyMatrix4(world);
+        if (!inLot(centre.x - origin.x, centre.z - origin.z, centre.y - floor)) continue;
+        mesh.setMatrixAt(i, inst.makeScale(0, 0, 0));
+        instances++; changed = true;
+      }
+      if (changed) mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
+    if (!bounds.copy(geometry.boundingBox).applyMatrix4(mesh.matrixWorld).intersectsBox(lotBox)) return;
+    const position = geometry.attributes.position, index = geometry.index;
+    const at = (i) => (index ? index.getX(i) : i);
+    const total = index ? index.count : position.count;
+    const groups = Array.isArray(mesh.material) && geometry.groups.length
+      ? geometry.groups : [{ start: 0, count: total, materialIndex: 0 }];
+    const kept = [], keptGroups = [];
+    let removed = 0;
+    for (const group of groups) {
+      const start = kept.length;
+      for (let t = group.start; t + 2 < Math.min(group.start + group.count, total); t += 3) {
+        centre.set(0, 0, 0);
+        for (let k = 0; k < 3; k++) centre.add(v.fromBufferAttribute(position, at(t + k)).applyMatrix4(mesh.matrixWorld));
+        centre.divideScalar(3);
+        if (inLot(centre.x - origin.x, centre.z - origin.z, centre.y - floor)) removed++;
+        else kept.push(at(t), at(t + 1), at(t + 2));
+      }
+      keptGroups.push({ start, count: kept.length - start, materialIndex: group.materialIndex });
+    }
+    if (!removed) return;
+    triangles += removed;
+    const next = geometry.clone();
+    next.setIndex(kept);
+    next.clearGroups();
+    if (Array.isArray(mesh.material)) for (const g of keptGroups) next.addGroup(g.start, g.count, g.materialIndex);
+    mesh.geometry = next;
+  });
+  return { triangles, instances };
+}
+
+/** Copy the triangles of a named mesh inside a world box, stand them on `to` turned by `turn`. */
+function transplant(scene, parent, name, box, from, to, turn) {
+  const made = [];
+  const centre = new THREE.Vector3(), v = new THREE.Vector3();
+  const move = new THREE.Matrix4().makeTranslation(to.x, to.y, to.z)
+    .multiply(new THREE.Matrix4().makeRotationY(turn))
+    .multiply(new THREE.Matrix4().makeTranslation(-from.x, -from.y, -from.z));
+  const sources = [];
+  scene.traverse((o) => { if (o.isMesh && o.name === name) sources.push(o); });
+  for (const mesh of sources) {
+    const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+    const position = geometry.attributes.position, keep = [];
+    for (let t = 0; t + 2 < position.count; t += 3) {
+      centre.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) centre.add(v.fromBufferAttribute(position, t + k).applyMatrix4(mesh.matrixWorld));
+      if (box.containsPoint(centre.divideScalar(3))) keep.push(t, t + 1, t + 2);
+    }
+    if (!keep.length) continue;
+    const out = new THREE.BufferGeometry();
+    for (const [key, a] of Object.entries(geometry.attributes)) {
+      const data = new a.array.constructor(keep.length * a.itemSize);
+      keep.forEach((from_, i) => data.set(a.array.subarray(from_ * a.itemSize, (from_ + 1) * a.itemSize), i * a.itemSize));
+      out.setAttribute(key, new THREE.BufferAttribute(data, a.itemSize, a.normalized));
+    }
+    out.applyMatrix4(new THREE.Matrix4().multiplyMatrices(move, mesh.matrixWorld));
+    const copy = new THREE.Mesh(out, mesh.material);
+    copy.name = `garden-${name}`;
+    copy.castShadow = copy.receiveShadow = true;
+    parent.add(copy);
+    made.push(copy);
+  }
+  return made.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
+}
+
+function speckle(base, dots, size = 128) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = base;
+  g.fillRect(0, 0, size, size);
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [colour, count, r] of dots) {
+    g.fillStyle = colour;
+    for (let i = 0; i < count; i++) {
+      g.beginPath();
+      g.ellipse(random() * size, random() * size, r * (0.5 + random()), r * 0.6, random() * 3.14, 0, 6.29);
+      g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Wobbly ellipse shared by water, rim stones and lawn hole. */
+const shore = (a, grow = 0) => {
+  const k = 1 + 0.11 * Math.sin(a * 3 + 1) + 0.06 * Math.sin(a * 5 + 2);
+  return [Math.cos(a) * (POND.rx * k + grow), Math.sin(a) * (POND.rz * k + grow)];
+};
+
+function pondShape(grow) {
+  const shape = new THREE.Shape();
+  for (let i = 0; i <= 64; i++) {
+    const [x, z] = shore((i / 64) * Math.PI * 2, grow);
+    if (i) shape.lineTo(x, -z); else shape.moveTo(x, -z);
+  }
+  return shape;
+}
+
+const WATER_VERT = /* glsl */`
+uniform mat4 uTextureMatrix;
+varying vec4 vReflect;
+varying vec3 vWorld;
+void main() {
+  vec4 world = modelMatrix * vec4( position, 1.0 );
+  vWorld = world.xyz;
+  vReflect = uTextureMatrix * world;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+const WATER_FRAG = /* glsl */`
+uniform sampler2D uReflection;
+uniform float uTime;
+uniform vec3 uDeep, uCentre;
+varying vec4 vReflect;
+varying vec3 vWorld;
+// Sum of directional sines; slope only (the surface stays flat).
+vec2 slope( vec2 p ) {
+  vec2 s = vec2( 0.0 );
+  vec4 w[4] = vec4[4]( vec4( 0.92, 0.39, 5.1, 0.012 ), vec4( -0.55, 0.83, 8.3, 0.008 ), vec4( 0.21, -0.98, 13.7, 0.0045 ), vec4( -0.87, -0.49, 21.0, 0.0025 ) );
+  for ( int i = 0; i < 4; i++ ) {
+    vec2 d = w[i].xy;
+    float k = w[i].z;
+    s += d * ( w[i].w * k * cos( dot( d, p ) * k + uTime * sqrt( 9.8 * k ) * 0.45 ) );
+  }
+  return s;
+}
+void main() {
+  vec2 s = slope( vWorld.xz - uCentre.xz );
+  vec3 n = normalize( vec3( -s.x, 1.0, -s.y ) );
+  vec3 v = normalize( cameraPosition - vWorld );
+  float fresnel = 0.02 + 0.98 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
+  vec3 mirror = texture( uReflection, vReflect.xy / vReflect.w + n.xz * 0.06 ).rgb;
+  // Art choice: a little more mirror than physics, so the pond reads from standing height.
+  float share = clamp( fresnel * 1.6 + 0.16, 0.0, 1.0 );
+  vec3 colour = mix( uDeep, mirror, share );
+  gl_FragColor = vec4( colour, mix( 0.55, 0.97, share ) );
+}`;
+
+function createWater(centre, hidden) {
+  const target = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType });
+  const uniforms = {
+    uReflection: { value: target.texture }, uTextureMatrix: { value: new THREE.Matrix4() },
+    uTime: { value: 0 }, uDeep: { value: new THREE.Color(0x0d3b44) }, uCentre: { value: centre.clone() },
+  };
+  const geometry = new THREE.ShapeGeometry(pondShape(0.05)).rotateX(-Math.PI / 2);
+  const water = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, depthWrite: false,
+    // The destination alpha carries the outline mask: blend colour only.
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  }));
+  water.position.copy(centre);
+  water.name = 'garden-water';
+
+  const mirror = new THREE.PerspectiveCamera();
+  const eye = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3(), rotation = new THREE.Matrix4();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -centre.y + 0.02);
+  water.onBeforeRender = (renderer, scene, camera) => {
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    if (eye.y <= centre.y || eye.distanceTo(centre) > 60) return;
+    rotation.extractRotation(camera.matrixWorld);
+    look.set(0, 0, -1).applyMatrix4(rotation).add(eye);
+    up.set(0, 1, 0).applyMatrix4(rotation);
+    mirror.position.set(eye.x, 2 * centre.y - eye.y, eye.z);
+    mirror.up.set(up.x, -up.y, up.z);
+    mirror.lookAt(look.x, 2 * centre.y - look.y, look.z);
+    mirror.near = camera.near; mirror.far = camera.far;
+    mirror.layers.mask = camera.layers.mask;
+    mirror.updateMatrixWorld();
+    mirror.projectionMatrix.copy(camera.projectionMatrix);
+    uniforms.uTextureMatrix.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
+      .multiply(mirror.projectionMatrix).multiply(mirror.matrixWorldInverse);
+
+    const saved = { target: renderer.getRenderTarget(), planes: renderer.clippingPlanes, auto: renderer.shadowMap.autoUpdate, need: renderer.shadowMap.needsUpdate };
+    const shown = hidden.filter((o) => o.visible);
+    water.visible = false;
+    for (const o of shown) o.visible = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
+    renderer.clippingPlanes = [plane];
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, mirror);
+    renderer.clippingPlanes = saved.planes;
+    renderer.shadowMap.autoUpdate = saved.auto;
+    renderer.shadowMap.needsUpdate = saved.need;
+    renderer.setRenderTarget(saved.target);
+    for (const o of shown) o.visible = true;
+    water.visible = true;
+    uniforms.uTime.value = performance.now() / 1000;
+  };
+  return water;
+}
+
+/** Call after the town is built and before the shop-room boxes are derived. */
+export async function createGarden({ scene, station, island }) {
+  const origin = station.root.position;
+  const ground = (x, z) => origin.y + stationHeight(x, z);
+  const floor = Math.max(ground(LOT.x0, LOT.z0), ground(LOT.x1, LOT.z1), ground(POND.x, POND.z)) + 0.04;
+  // Island terrain, sea and sky stay as they are.
+  const keep = new Set();
+  island.root.traverse((o) => keep.add(o));
+  for (const mesh of station.groundBlend.meshes) keep.add(mesh);
+  const cleared = clearLot(scene, origin, keep, floor);
+  const services = station.ctx.services;
+  // Rooms and lamps that belonged to the cleared house must not keep shading or glowing here.
+  const L = station.ctx.L;
+  services.shopInteriors = (services.shopInteriors || []).filter((room) => {
+    const frame = room.frame ?? L.lotFrame(L.lotById(room.lot));
+    const x = (room.box[0] + room.box[3]) / 2, z = (room.box[2] + room.box[5]) / 2;
+    const c = Math.cos(frame.rotY), s = Math.sin(frame.rotY);
+    return !inLot(frame.x + x * c + z * s, frame.z - x * s + z * c);
+  });
+
+  const root = new THREE.Group();
+  root.name = 'garden';
+  scene.add(root);
+  const gradientMap = station.ctx.mat.gradientMap;
+  const toon = (options) => new THREE.MeshToonMaterial({ gradientMap, ...options });
+  const add = (geometry, material, x, y, z, name) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(origin.x + x, y, origin.z + z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.name = name;
+    root.add(mesh);
+    return mesh;
+  };
+
+  // Lawn with a hole for the pond.
+  const w = LOT.x1 - LOT.x0, d = LOT.z1 - LOT.z0, cx = (LOT.x0 + LOT.x1) / 2, cz = (LOT.z0 + LOT.z1) / 2;
+  const lawnShape = new THREE.Shape([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const hole = new THREE.Path(pondShape(0.1).getPoints(64).map((p) => new THREE.Vector2(p.x + POND.x - cx, p.y - (POND.z - cz))));
+  lawnShape.holes.push(hole);
+  const grass = speckle('#6f9a4e', [['#85b056', 500, 3], ['#557f43', 500, 3], ['#a8c66c', 130, 2]]);
+  grass.repeat.set(0.45, 0.45);
+  const lawn = add(new THREE.ShapeGeometry(lawnShape).rotateX(-Math.PI / 2), toon({ map: grass }), cx, floor, cz, 'garden-lawn');
+  lawn.castShadow = false;
+
+  // Pond bed with pebbles, then the raised stone rim.
+  const pebbles = speckle('#3c5a58', [['#6f8c84', 260, 5], ['#c9b991', 90, 4], ['#27413f', 160, 6]]);
+  pebbles.repeat.set(0.5, 0.5);
+  const bed = add(new THREE.ShapeGeometry(pondShape(0.05)).rotateX(-Math.PI / 2), toon({ map: pebbles }), POND.x, floor + 0.01, POND.z, 'garden-bed');
+  bed.castShadow = false;
+  const stones = [0xb8ad9d, 0x9d9488, 0xcabfa9].map((color) => toon({ color }));
+  const rock = new THREE.DodecahedronGeometry(1, 0);
+  for (let i = 0; i < 46; i++) {
+    const a = (i / 46) * Math.PI * 2, [x, z] = shore(a, 0.2);
+    const stone = add(rock, stones[i % 3], POND.x + x, floor + 0.12, POND.z + z, 'garden-rim');
+    stone.scale.set(0.27 + 0.07 * Math.sin(i * 7), 0.17 + 0.05 * Math.sin(i * 11), 0.24);
+    stone.rotation.set(Math.sin(i) * 0.3, -a + Math.PI / 2, Math.cos(i * 3) * 0.3);
+  }
+
+  // Stepping stones from the pavement to the bench side.
+  for (let i = 0; i < 6; i++) {
+    const slab = add(new THREE.CylinderGeometry(0.42, 0.45, 0.07, 7), stones[(i + 1) % 3], 6.6 + i * 0.34, floor + 0.035, 31.9 - i * 0.12 - (i % 2) * 0.35, 'garden-step');
+    slab.rotation.y = i * 1.7;
+  }
+
+  // Planting: the project's own Blender trees, bushes, grass and flowers.
+  const loader = new GLTFLoader();
+  const cache = new Map();
+  const load = (url) => {
+    if (!cache.has(url)) cache.set(url, loader.loadAsync(url).then((gltf) => {
+      const made = new Map();
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const convert = (m) => {
+          if (!made.has(m)) {
+            const leafy = !!m.map && (m.alphaTest > 0 || m.transparent || m.side === THREE.DoubleSide);
+            made.set(m, toon({ map: m.map, color: m.color, vertexColors: !!o.geometry.attributes.color,
+              alphaTest: leafy ? 0.45 : 0, side: m.side, name: 'vegetation-garden' }));
+          }
+          return made.get(m);
+        };
+        o.material = Array.isArray(o.material) ? o.material.map(convert) : convert(o.material);
+        o.castShadow = o.receiveShadow = true;
+      });
+      return gltf.scene;
+    }));
+    return cache.get(url);
+  };
+  const plant = async (url, x, z, height, turn = 0, lift = 0) => {
+    const object = (await load(url)).clone(true);
+    const size = new THREE.Box3().setFromObject(object);
+    const k = height / Math.max(size.max.y - size.min.y, 0.01);
+    object.scale.setScalar(k);
+    object.rotation.y = turn;
+    object.position.set(origin.x + x, floor + lift - size.min.y * k, origin.z + z);
+    root.add(object);
+  };
+  const jobs = [
+    plant('/trees-v2/tree-broadleaf-a.glb', 16.9, 30.8, 4.6, 2.1),
+    plant('/trees-v2/tree-broadleaf-b.glb', 8.6, 22.7, 3.4, 1.2),
+    plant('/trees-v2/tree-broadleaf-b.glb', 17.2, 27.0, 3.9, 0.3),
+  ];
+  // The station's own painted cherry, at garden size.
+  const sakura = await loadMatureSakura(station.ctx);
+  const cherry = [...sakura.variants.values()][0].group;
+  cherry.position.set(origin.x + 15.6, floor, origin.z + 23.4);
+  cherry.scale.setScalar(0.62);
+  root.add(cherry);
+  for (const [i, [x, z]] of [[10.6, 22.4], [12.2, 22.2], [13.9, 22.5], [17.4, 25.2], [17.3, 29.1], [15.2, 31.9], [7.2, 23.4]].entries()) {
+    jobs.push(plant(`/vegetation/veg-bush-${i % 2 ? 'a' : 'b'}.glb`, x, z, 0.62 + 0.22 * (i % 3), i * 2.3));
+  }
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.39996, ring = 0.55 + (i % 5) * 0.19, [x, z] = shore(a, ring);
+    const px = POND.x + x, pz = POND.z + z;
+    if (px < LOT.x0 + 0.5 || px > LOT.x1 - 0.3 || pz > LOT.z1 - 0.4 || pz < LOT.z0 + 0.3 || (px < 9 && pz > 30.8)) continue;
+    const kind = i % 9;
+    const url = kind === 0 ? '/grass-v2/flower-pink.glb' : kind === 3 ? '/grass-v2/flower-white.glb' : kind === 6 ? '/grass-v2/flower-yellow.glb'
+      : `/grass-v2/grass-clump-${i % 2 ? 'a' : 'b'}.glb`;
+    jobs.push(plant(url, px, pz, kind % 3 === 0 ? 0.36 : 0.3, a));
+  }
+  await Promise.all(jobs);
+
+  // Lily pads and koi: still shapes, enough to give the surface a scale.
+  const pad = toon({ color: 0x4f8a4a, side: THREE.DoubleSide });
+  for (const [i, [x, z, r]] of [[11.2, 25.4, 0.3], [11.7, 25.0, 0.2], [13.9, 28.1, 0.34], [13.3, 28.5, 0.22], [10.6, 27.6, 0.24]].entries()) {
+    add(new THREE.CircleGeometry(r, 16, i, Math.PI * 1.85).rotateX(-Math.PI / 2), pad, x, floor + 0.215, z, 'garden-pad');
+  }
+  const koi = [0xe8702a, 0xf2efe6, 0xd94a2b].map((color) => toon({ color }));
+  for (const [i, [x, z, a]] of [[12.3, 27.4, 0.6], [13.1, 26.2, 2.4], [11.6, 26.7, -0.9]].entries()) {
+    const body = add(new THREE.SphereGeometry(0.16, 10, 6), koi[i], x, floor + 0.09, z, 'garden-koi');
+    body.scale.set(1.9, 0.45, 0.7);
+    body.rotation.y = a;
+  }
+
+  // Stone lanterns: real emitters, so the light bake and the reflection both see them.
+  const glow = toon({ color: 0xffd9a0, emissive: 0xffa94d, emissiveIntensity: 1.6 });
+  for (const [x, z] of [[7.4, 27.4], [15.4, 25.0], [12.6, 30.9]]) {
+    add(new THREE.CylinderGeometry(0.11, 0.17, 0.62, 6), stones[1], x, floor + 0.31, z, 'garden-lantern');
+    add(new THREE.BoxGeometry(0.3, 0.26, 0.3), glow, x, floor + 0.75, z, 'garden-lantern');
+    add(new THREE.ConeGeometry(0.34, 0.2, 4), stones[0], x, floor + 0.98, z, 'garden-lantern').rotation.y = Math.PI / 4;
+  }
+
+  // Recent harbour work (#344), copied from Larkhaven quay: picnic set, fish-market sign, life station.
+  const terrainY = (x, z) => island.terrain.heightAt(x, z);
+  const copied = {};
+  for (const [key, from, half, to, turn] of [
+    ['picnic', [-41.6, 1119.1], [1.55, 1.6], [15.6, 28.2], -Math.PI / 2],
+    ['sign', [-41.35, 1125.12], [0.75, 1.3], [7.6, 30.4], Math.PI / 2 + 0.5],
+    ['lifebuoy', [-43.58, 1125.1], [0.85, 0.85], [9.9, 30.9], 2.6],
+  ]) {
+    const y = terrainY(from[0], from[1]);
+    const box = new THREE.Box3(new THREE.Vector3(from[0] - half[0], y + 0.015, from[1] - half[1]),
+      new THREE.Vector3(from[0] + half[0], y + 2.6, from[1] + half[1]));
+    copied[key] = transplant(scene, root, 'port-quay-props-5c', box, new THREE.Vector3(from[0], y, from[1]),
+      new THREE.Vector3(origin.x + to[0], floor, origin.z + to[1]), turn);
+  }
+
+  const groundMeshes = [island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes, lawn, bed];
+  const water = createWater(new THREE.Vector3(origin.x + POND.x, floor + 0.2, origin.z + POND.z), groundMeshes);
+  root.add(water);
+  return { cleared, copied, floor: +(floor - origin.y).toFixed(3), water };
+}

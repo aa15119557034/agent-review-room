@@ -6,8 +6,8 @@ import * as THREE from 'three';
 //   2 发光面（灯、招牌、橱窗灯带）能照到哪里——带体素阴影的一次直接光，自发光开始照亮周围。
 // 运行时材质按世界坐标采样 3D 纹理，强度是 uniform，可随时刻改变。没有反弹光。
 
-/** Zone in station-local metres: the southern half of the station street (konbini, florist, sweets shop). */
-export const ZONE = Object.freeze({ min: [-18, -0.4, -2], max: [18, 10.4, 40] });
+/** Zone in station-local metres: a short stretch of the station street (konbini, florist) and the water garden. */
+export const ZONE = Object.freeze({ min: [-18, -0.4, 3], max: [20, 10.4, 36] });
 const VOXEL = 0.18, PROBE = 0.4, SKY_RAYS = 48, SKY_REACH = 9, LAMP_REACH = 7, CLUSTER = 0.7;
 const SOLID = 255, LEAF = 1;
 

@@ -8,6 +8,7 @@ import { toonLitUniforms, loadToon, toonEnabled, gradeEnabled, applyForm, instal
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
+import { createGarden } from './garden.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -333,6 +334,10 @@ async function init() {
       });
     }
   }
+  // ?lab=1：清出一块宅基做水景园。要在店内盒子和光照烘焙之前。
+  if (labEnabled()) {
+    worldBase.garden = await createGarden({ scene, station, island });
+  }
   // Round 11: the shop-room boxes are installed after the town edge is built (the laundromat registers its room there). No program
   // using the lit chunks has compiled yet: the first render is after init.
   if (shadowTint) {
@@ -408,6 +413,7 @@ async function init() {
     },
     // Seed 252 samples live at standing height on the quay, a hillside, the railway lane and the northern village street.
     // Keep their world-space poses fixed so an environment change can be compared at the same eye position.
+    { name: 'lab-garden', label: '实验区 · 水景园', fov: 52, position: toWorld([-0.2, 4.6, 34.2]), target: toWorld([11.4, 0.9, 25.8]) },
     { name: 'sample-e-harbour', label: 'E · 拉克港码头', fov: 57, position: [-49.3148, 6.0969, 1121.5], target: [-24, 7.2, 1123.5] },
     { name: 'sample-f-hillside', label: 'F · 东部山麓草坡', fov: 57, position: [1040.6682, 61.5086, 591.5865], target: [1062, 102.7783, 490] },
     { name: 'sample-g-rail', label: 'G · 铁路北侧小路', fov: 57, position: [337.8563, 9.6, 844.5], target: [268, 10.55, 857] },
