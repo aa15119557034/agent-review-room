@@ -68,12 +68,20 @@ function paintTrim(g) {
 // Sweep folded profiles into one indexed mesh, retaining a crisp normal at
 // each change of plane. UV coordinates here are pixels from the atlas top.
 export function createKonbiniFront(ctx) {
-  const isEvening = typeof location !== 'undefined' && new URLSearchParams(location.search).get('time') !== 'afternoon';
+  const time = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('time') ?? 'evening' : null;
+  const isEvening = time !== null && time !== 'afternoon';
   const positions = [], colors = [], uvs = [], indices = [];
   const color = new THREE.Color();
   function vertex([x, y, z], tint, [u, v] = [912, 448]) {
     color.set(tint);
     if (v < 370) color.multiplyScalar(isEvening ? 1.18 : 1.48); // reflected light on the soffit
+    if (time === 'evening') {
+      // Warm return on the soffit and inward jambs, falling off to cool outer trim.
+      const light = Math.exp(-.34 * (x - 1) ** 2) * (.32 + .68 * y / 2.7);
+      color.r *= .88 + 3.4 * light;
+      color.g *= .96 + 1.05 * light;
+      color.b *= 1.03 - .22 * light;
+    }
     positions.push(x, y, z);
     colors.push(color.r, color.g, color.b);
     uvs.push(u / 1024, 1 - v / 512);
@@ -198,7 +206,7 @@ export function createKonbiniFront(ctx) {
   front.receiveShadow = true;
   ctx.noOutline(front);
   front.add(createKonbiniPosters(ctx, isEvening));
-  front.add(createKonbiniOutdoorProps(ctx));
+  front.add(createKonbiniOutdoorProps(ctx, time === 'evening'));
   return front;
 }
 
@@ -400,7 +408,7 @@ function createKonbiniPosters(ctx, isEvening) {
 // 5b: Stocked outdoor promotional rack + stacked crates along the right front wall (Ref #2),
 // grounded on actual pavement height (matching art-r1 gh(S, x, z) + 0.02), clear of the existing
 // art-r1 display rack (x in [2.70, 3.70]) and leaving the left accessible ramp completely unobstructed.
-function createKonbiniOutdoorProps(ctx) {
+function createKonbiniOutdoorProps(ctx, isEvening) {
   const positions = [], normals = [], colors = [], indices = [];
   const cube = new THREE.BoxGeometry();
   const cPos = cube.attributes.position.array;
@@ -433,7 +441,8 @@ function createKonbiniOutdoorProps(ctx) {
     for (let i = 0; i < cPos.length; i += 3) {
       positions.push(cx + cPos[i] * w, cy + cPos[i + 1] * h, cz + cPos[i + 2] * d);
       normals.push(cNrm[i], cNrm[i + 1], cNrm[i + 2]);
-      colors.push(col.r, col.g, col.b);
+      const light = isEvening ? Math.max(0, cNrm[i + 1] - .65 * cNrm[i]) * cy : 0;
+      colors.push(col.r * (1 + 1.8 * light), col.g * (1 + .56 * light), col.b);
     }
     for (let k = 0; k < cIdx.length; k++) indices.push(base + cIdx[k]);
   }
