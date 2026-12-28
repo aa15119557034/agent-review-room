@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { surfaceMaps } from './light-textures.js';
 import { loadMatureSakura } from './mature-sakura.js';
 import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/layout.js';
 
@@ -274,6 +275,10 @@ export async function createGarden({ scene, station, island, city }) {
     return mesh;
   };
 
+  // ?hd=0 keeps the flat colours, for comparison.
+  const hd = new URLSearchParams(location.search).get('hd') !== '0';
+  const surface = (kind, color, rx = 1, ry = 1) => toon({ color, ...(hd ? surfaceMaps(kind, rx, ry) : {}) });
+
   // Lawn with a hole for the pond.
   const w = LOT.x1 - LOT.x0, d = LOT.z1 - LOT.z0, cx = (LOT.x0 + LOT.x1) / 2, cz = (LOT.z0 + LOT.z1) / 2;
   const lawnShape = new THREE.Shape([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([x, y]) => new THREE.Vector2(x, y)));
@@ -281,7 +286,7 @@ export async function createGarden({ scene, station, island, city }) {
   lawnShape.holes.push(hole);
   const grass = speckle('#6f9a4e', [['#85b056', 500, 3], ['#557f43', 500, 3], ['#a8c66c', 130, 2]]);
   grass.repeat.set(0.45, 0.45);
-  const lawn = add(new THREE.ShapeGeometry(lawnShape).rotateX(-Math.PI / 2), toon({ map: grass }), cx, floor, cz, 'garden-lawn');
+  const lawn = add(new THREE.ShapeGeometry(lawnShape).rotateX(-Math.PI / 2), toon({ map: grass, normalMap: hd ? surfaceMaps('soil', 0.7, 0.7).normalMap : null }), cx, floor, cz, 'garden-lawn');
   lawn.castShadow = false;
 
   // Pond bed with pebbles, then the raised stone rim.
@@ -289,7 +294,7 @@ export async function createGarden({ scene, station, island, city }) {
   pebbles.repeat.set(0.5, 0.5);
   const bed = add(new THREE.ShapeGeometry(pondShape(0.05)).rotateX(-Math.PI / 2), toon({ map: pebbles }), POND.x, floor + 0.01, POND.z, 'garden-bed');
   bed.castShadow = false;
-  const stones = [0xb8ad9d, 0x9d9488, 0xcabfa9].map((color) => toon({ color }));
+  const stones = [0xc4b8a7, 0xa89e91, 0xd6cab3].map((color) => surface('stone', color));
   const rock = new THREE.DodecahedronGeometry(1, 0);
   for (let i = 0; i < 46; i++) {
     const a = (i / 46) * Math.PI * 2, [x, z] = shore(a, 0.2);
@@ -411,11 +416,11 @@ export async function createGarden({ scene, station, island, city }) {
     const h = (stair.steps - k) * stair.rise - 0.035;
     add(new THREE.BoxGeometry(stair.width, h, stair.tread), stones[1], STEPS.x, floor + h / 2, STEPS.z + (k + 0.5) * stair.tread, 'garden-stair');
   }
-  const wood = toon({ color: 0x6d5140 });
+  const wood = surface('wood', 0x7d5d49, 2, 1);
   // The neighbouring shop lost the house that hid its open side: close it with a plaster wall, timber foot and tiled cap.
   const wall = { x0: 6.1, x1: 10.45, z: LOT.z0 - 0.02 };
   const wx = (wall.x0 + wall.x1) / 2, ww = wall.x1 - wall.x0;
-  add(new THREE.BoxGeometry(ww, 2.6, 0.14), toon({ color: 0xd9cdb6 }), wx, floor + 1.3, wall.z, 'garden-wall');
+  add(new THREE.BoxGeometry(ww, 2.6, 0.14), surface('plaster', 0xe4d8c0, 3, 1.8), wx, floor + 1.3, wall.z, 'garden-wall');
   add(new THREE.BoxGeometry(ww, 0.7, 0.18), wood, wx, floor + 0.35, wall.z, 'garden-wall');
   add(new THREE.BoxGeometry(ww + 0.12, 0.14, 0.36), toon({ color: 0x55626a }), wx, floor + 2.67, wall.z, 'garden-wall');
   const BUNTING = { x: 15.4, z: 29.7, y: 2.35 };
