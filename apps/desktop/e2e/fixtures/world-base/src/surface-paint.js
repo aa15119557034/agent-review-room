@@ -1,8 +1,41 @@
+import * as THREE from 'three';
+
 // 7e: hand-painted surface variation, read off the style references: every
 // stone or slab has its own tone, broad brush patches cross a whole wall, and
 // joints are a dark line with a lit edge. Chosen per material, never by screen
 // position, so signs, glass and foliage stay flat.
+
+// Broad patches come from one baked, tiling lookup rather than three noise
+// evaluations per pixel. R: two octaves (64 and 192 cells), G: 32 cells.
+function mottleTexture() {
+  const size = 256, data = new Uint8Array(size * size * 4);
+  const hash = (x, y, seed) => { const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453; return h - Math.floor(h); };
+  const noise = (u, v, cells, seed) => {
+    const x = u * cells, y = v * cells, i = Math.floor(x), j = Math.floor(y);
+    const f = x - i, g = y - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g);
+    const at = (di, dj) => hash((i + di) % cells, (j + dj) % cells, seed);
+    return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b;
+  };
+  for (let y = 0, k = 0; y < size; y++) for (let x = 0; x < size; x++, k += 4) {
+    const u = (x + .5) / size, v = (y + .5) / size;
+    data[k] = 255 * (.62 * noise(u, v, 64, 1) + .38 * noise(u, v, 192, 2));
+    data[k + 1] = 255 * noise(u, v, 32, 3);
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+export const SURFACE_UNIFORM = { value: mottleTexture() };
+// ?paint=off measures the frame without this layer.
+const OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('paint') === 'off';
+export const SURFACE_ON = !OFF;
+
 export const SURFACE_NOISE = /* glsl */`
+uniform sampler2D uSurfaceNoise;
 float spH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float spN(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -10,9 +43,8 @@ float spN(vec2 p) {
 }
 // Broad patches: value plus a small warm/cool drift.
 vec3 spMottle(vec2 q) {
-  float a = .62 * spN(q * .9) + .38 * spN(q * 2.9 + 7.);
-  float b = spN(q * .55 + 11.);
-  return vec3(1. + (a - .5) * .52) * (1. + (b - .5) * vec3(.24, .0, -.21));
+  vec2 m = texture(uSurfaceNoise, q * (.9 / 64.)).rg;
+  return vec3(1. + (m.r - .5) * .52) * (1. + (m.g - .5) * vec3(.24, .0, -.21));
 }
 // Running-bond blocks of the given size in metres.
 vec3 spBlocks(vec2 q, vec2 size, float tone, float joint) {
@@ -89,12 +121,14 @@ function claim(scene) {
 }
 
 export function paintSurfaces(scene) {
+  if (!SURFACE_ON) return 0;
   const taken = claim(scene);
   for (const [material, paint] of taken) {
     const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
     material.customProgramCacheKey = () => key + '|surface-paint';
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
+      shader.uniforms.uSurfaceNoise = SURFACE_UNIFORM;
       shader.uniforms.uSurfaceMix = { value: paint.mix };
       shader.uniforms.uSurfaceSize = { value: paint.size };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurfaceAt;')
@@ -111,7 +145,7 @@ export function paintSurfaces(scene) {
             vec3 n = abs(normalize(cross(dFdx(vSurfaceAt), dFdy(vSurfaceAt))));
             vec2 q = n.y > .7 ? vSurfaceAt.xz : vec2(n.x > n.z ? vSurfaceAt.z : vSurfaceAt.x, vSurfaceAt.y);
             diffuseColor.rgb *= spMottle(q) * uSurfaceMix.y + (1. - uSurfaceMix.y);
-            diffuseColor.rgb *= spBlocks(q, uSurfaceSize, uSurfaceMix.x, uSurfaceMix.z);
+            if (uSurfaceMix.x + uSurfaceMix.z > 0.) diffuseColor.rgb *= spBlocks(q, uSurfaceSize, uSurfaceMix.x, uSurfaceMix.z);
           }`);
     };
     material.needsUpdate = true;

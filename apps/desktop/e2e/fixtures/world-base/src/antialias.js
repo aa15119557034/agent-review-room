@@ -29,8 +29,8 @@ void main() {
   vec2 along = horizontal ? vec2(uTexel.x, 0.) : vec2(0., uTexel.y);
   vec2 p = edge - along, q = edge + along;
   float dp = luma(p) - mean, dq = luma(q) - mean;
-  for (int i = 1; i < 8; i++) {
-    float stride = i < 4 ? 1. : i < 6 ? 2. : 4.;
+  for (int i = 1; i < 5; i++) {
+    float stride = i < 2 ? 1. : i < 4 ? 2. : 4.;
     if (abs(dp) < limit) { p -= along * stride; dp = luma(p) - mean; }
     if (abs(dq) < limit) { q += along * stride; dq = luma(q) - mean; }
   }
@@ -54,9 +54,11 @@ export function installAntialias(pipeline) {
     vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: FRAG, depthTest: false, depthWrite: false,
   });
+  // ?aa=off draws the final pass straight to the screen, to measure the cost.
+  const off = typeof location !== 'undefined' && new URLSearchParams(location.search).get('aa') === 'off';
   const blit = pipeline._blit.bind(pipeline);
   pipeline._blit = (pass, output) => {
-    if (pass !== pipeline.finalMat || output !== null) return blit(pass, output);
+    if (off || pass !== pipeline.finalMat || output !== null) return blit(pass, output);
     const { x, y } = pipeline.size;
     if (target.width !== x || target.height !== y) target.setSize(x, y);
     material.uniforms.uTexel.value.set(1 / x, 1 / y);
