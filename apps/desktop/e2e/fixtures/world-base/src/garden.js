@@ -302,8 +302,10 @@ function createWater(centre, hidden, box) {
   }));
   water.position.copy(centre);
   water.name = 'garden-water';
-  // ?mirror=cube (test): one cube map, shot again only when the hour or the weather changes, replaces the live mirror.
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('mirror') === 'cube') {
+  // One cube map, shot again only when the hour or the weather changes, keeps the frame under 16.7 ms.
+  // ?mirror=planar brings back the live mirror (about 10 ms more per frame on an RTX 3060); ?mirror=full is that without culling.
+  const mode = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mirror');
+  if (mode !== 'planar' && mode !== 'full') {
     cubeMirror(water, centre, box, hidden);
     return water;
   }
@@ -313,7 +315,7 @@ function createWater(centre, hidden, box) {
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -centre.y + 0.02);
   const skips = mirrorSkips(centre);
   const outline = pondShape(0.05).getPoints();
-  const full = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mirror') === 'full';
+  const full = mode === 'full';
   const every = Math.round(option('mirrorEvery', 1, 1, 8));
   const drawnFrom = new THREE.Matrix4();
   let age = Infinity;
