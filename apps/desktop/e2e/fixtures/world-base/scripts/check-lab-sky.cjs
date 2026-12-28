@@ -10,7 +10,7 @@ const json = (name) => JSON.parse(fs.readFileSync(path.join(src, name), 'utf8'))
 const load = (name) => import(pathToFileURL(path.join(src, name)));
 
 (async () => {
-  const { LOOKS, easeLooks, lookWeights } = await load('light-looks.js');
+  const { CLOUD_KEYS, LOOKS, easeLooks, lookWeights } = await load('light-looks.js');
   const { climate, presets } = await load('climate.js');
   const expected = { clear: 'clear', breeze: 'breeze', cloudy: 'overcast', mist: 'mist', drizzle: 'rain', rain: 'rain', downpour: 'rain',
     storm: 'storm', dust: 'dust', snow: 'snow', blizzard: 'snow' };
@@ -42,6 +42,8 @@ const load = (name) => import(pathToFileURL(path.join(src, name)));
   for (const name of LOOKS) {
     const look = table[name];
     assert.ok(fs.existsSync(path.join(src, 'sky-paint', `${look.sheet}.jpg`)), `${name}: sheet`);
+    assert.deepEqual(Object.keys(look.cloud).sort(), [...CLOUD_KEYS].sort(), `${name}: cloud`);
+    assert.ok(Object.values(look.cloud).every(Number.isFinite) && look.cloud.top > look.cloud.base, `${name}: cloud numbers`);
     for (const part of ['day', 'dusk', 'night']) {
       const own = name === 'clear' || name === 'breeze' ? ['lit', 'shade'] : ['lit', 'shade', 'zenith', 'horizon'];
       for (const colour of own) assert.ok(look[part][colour]?.length === 3 && look[part][colour].every((v) => v >= 0), `${name}.${part}.${colour}`);

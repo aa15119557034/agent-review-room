@@ -716,7 +716,7 @@ async function init() {
   }
   if (labEnabled()) {
     stage('正在烘焙实验区光照…');
-    worldBase.lab.stats = bakeLightLab(scene, station.root);
+    worldBase.lab.stats = bakeLightLab(scene, station.root, renderer);
     if (scansEnabled()) {
       await loadScans();
       worldBase.lab.scannedMaterials = installStreetScans(scene);

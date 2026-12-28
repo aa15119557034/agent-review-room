@@ -1,4 +1,7 @@
 // Which sky the lab shows for the weather sliders (light-sky.js paints it). No three.js here, so node can check it.
+// Shape of the volume clouds, per look in light-sky.json (explained there).
+export const CLOUD_KEYS = ['cover', 'size', 'base', 'top', 'density', 'detail', 'tower', 'cirrus', 'ambient', 'relief'];
+
 export const LOOKS = ['clear', 'breeze', 'overcast', 'mist', 'dust', 'snow', 'rain', 'storm'];
 
 const smoothstep = (x, lo, hi) => {

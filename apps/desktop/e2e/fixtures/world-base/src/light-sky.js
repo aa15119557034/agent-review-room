@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { streetBeamK } from './wet-road.js';
-import { LOOKS, easeLooks, lookWeights } from './light-looks.js';
+import { createCloudVolume } from './light-clouds.js';
+import { CLOUD_KEYS, LOOKS, easeLooks, lookWeights } from './light-looks.js';
 
-// 实验区的天空（只在 ?lab=1 时安装）：手绘风的天幕云层，加上每种天气一套的天色、阳光和环境光。
-// 云形是五张画好的底稿（src/sky-paint/，由 scripts/bake-sky-paint.py 从 Poly Haven 的 CC0 天空照片画成），
-// 只存明暗、不透明度和厚薄；颜色全部来自 light-sky.json，按天气和早晚混合。
+// 实验区的天空（只在 ?lab=1 时安装）：天幕云层，加上每种天气一套的天色、阳光和环境光。
+// 云形默认来自体积云（light-clouds.js）。`?clouds=painted` 换成五张画好的底稿（src/sky-paint/，
+// 由 scripts/bake-sky-paint.py 从 Poly Haven 的 CC0 天空照片画成）。`?cloudres=2048` 降低体积云的分辨率。
+// 两者都只存明暗、不透明度和厚薄；颜色全部来自 light-sky.json，按天气和早晚混合。
 // 上好色的结果画进一张天空贴图，天空、海面、玻璃和水池倒影都读这一张；只在颜色、阳光或天气变了时重画。
 
 const COLOURS = ['lit', 'anti', 'shade', 'zenith', 'horizon'];
@@ -71,8 +73,11 @@ void main(){
 export async function createLabSky({ renderer, scene, island, worldBase, weather, sun, fill }) {
   const read = (path) => new URL(path, import.meta.url).href;
   const table = await (await fetch(read('./light-sky.json'))).json();
+  const query = new URLSearchParams(location.search);
+  const volume = query.get('clouds') === 'painted' ? null
+    : createCloudVolume(renderer, { 1024: 1024, 2048: 2048 }[query.get('cloudres')] ?? 4096);
   const loader = new THREE.TextureLoader();
-  const names = [...new Set(LOOKS.map((name) => table[name].sheet))];
+  const names = volume ? [] : [...new Set(LOOKS.map((name) => table[name].sheet))];
   const sheets = Object.fromEntries(await Promise.all(names.map(async (name) => {
     const texture = await loader.loadAsync(read(`./sky-paint/${name}.jpg`));
     texture.colorSpace = THREE.NoColorSpace; // light, opacity and thickness, not colour
@@ -89,7 +94,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   target.texture.wrapS = THREE.RepeatWrapping;
   const vec = () => new THREE.Vector3();
   const u = {
-    tA: { value: sheets.clear }, tB: { value: sheets.clear }, uMix: { value: 0 }, uTurn: { value: 0 }, uLow: { value: 0 }, uRim: { value: 1 },
+    tA: { value: null }, tB: { value: null }, uMix: { value: 0 }, uTurn: { value: 0 }, uLow: { value: 0 }, uRim: { value: 1 },
     uLit: { value: vec() }, uAnti: { value: vec() }, uShade: { value: vec() }, uHorizon: { value: vec() }, uHalo: { value: vec() }, uSun: { value: vec() },
   };
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -100,7 +105,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   const stage = new THREE.Scene().add(quad), eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   let painted = null, paints = 0;
   function paint() {
-    const key = [u.tA.value.id, u.tB.value.id, u.uMix.value, u.uLow.value, u.uRim.value, u.uTurn.value * 0.2,
+    const key = [u.tA.value.id, u.tB.value.id, volume ? Math.floor(u.uMix.value * 24) / 24 : u.uMix.value, u.uLow.value, u.uRim.value, u.uTurn.value * 0.2,
       ...['uLit', 'uAnti', 'uShade', 'uHorizon', 'uHalo', 'uSun'].flatMap((name) => u[name].value.toArray())];
     if (painted && key.every((v, i) => Math.abs(v - painted[i]) < 0.0005)) return;
     painted = key;
@@ -116,8 +121,9 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   const period = { day: 0, dusk: 1, night: 0 };
   const now = Object.fromEntries(COLOURS.map((name) => [name, vec()]));
   const tint = vec(), c = vec(), haze = worldBase.look.pipeline.finalMat.uniforms.uLandHaze.value;
+  const shape = Object.fromEntries(CLOUD_KEYS.map((key) => [key, 0])), sheetSun = vec();
   let turn = 0, beam = 1;
-  const lab = { table, patched, looks: null, fill: 1, period, get paints() { return paints; }, setHour(clock) { Object.assign(period, clock.period); beam = clock.beam; } };
+  const lab = { table, patched, volume, looks: null, fill: 1, period, get paints() { return paints; }, setHour(clock) { Object.assign(period, clock.period); beam = clock.beam; } };
 
   // Runs in place of the weather's own sky tinting. clear = this hour's values without any weather.
   weather.setSkyPainter((dt, clear, air) => {
@@ -187,22 +193,31 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     turn = (turn - dt * (0.00004 + 0.0007 * s.gust) * (s.dx < 0 ? -1 : 1)) % 1;
     U.uDeckColor.value.set(horizon.x, horizon.y, horizon.z, 0);
     U.uDeckMotion.value.set(turn, 0, Math.min(1, 0.9 * fog + 0.75 * dust), flash);
-    const share = {};
-    for (const name of LOOKS) share[table[name].sheet] = (share[table[name].sheet] ?? 0) + looks[name];
-    const [first, second] = Object.entries(share).sort((a, b) => b[1] - a[1]);
-    // Keep the pair in a fixed order so that a cross-fade never swaps sides half way.
-    const pair = [first, second].sort((a, b) => (a[0] < b[0] ? -1 : 1));
-    const mix = pair[1][1] / (pair[0][1] + pair[1][1]);
-    u.tA.value = sheets[pair[0][0]];
-    u.tB.value = sheets[pair[1][0]];
-    u.uMix.value = mix;
+    if (volume) {
+      for (const key of CLOUD_KEYS) shape[key] = LOOKS.reduce((v, name) => v + looks[name] * table[name].cloud[key], 0);
+      volume.update(dt, shape, sheetSun.copy(U.uSunDir.value).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -turn * Math.PI * 2));
+      u.tA.value = volume.from;
+      u.tB.value = volume.to;
+      u.uMix.value = volume.mix;
+    } else {
+      const share = {};
+      for (const name of LOOKS) share[table[name].sheet] = (share[table[name].sheet] ?? 0) + looks[name];
+      const [first, second] = Object.entries(share).sort((a, b) => b[1] - a[1]);
+      // Keep the pair in a fixed order so that a cross-fade never swaps sides half way.
+      const pair = [first, second].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      const mix = pair[1][1] / (pair[0][1] + pair[1][1]);
+      u.tA.value = sheets[pair[0][0]];
+      u.tB.value = sheets[pair[1][0]];
+      u.uMix.value = mix;
+    }
     u.uTurn.value = turn;
     u.uRim.value = sum.rim;
     u.uLit.value.copy(now.lit); u.uAnti.value.copy(now.anti); u.uShade.value.copy(now.shade);
     u.uHorizon.value.copy(horizon);
     u.uHalo.value.copy(clear.base.uSunHalo);
     u.uSun.value.copy(U.uSunDir.value);
-    u.uLow.value = direct * (1 - THREE.MathUtils.smoothstep(U.uSunDir.value.y, 0.2, 0.7));
+    // The volume is already lit from the sun's own side.
+    u.uLow.value = volume ? 0 : direct * (1 - THREE.MathUtils.smoothstep(U.uSunDir.value.y, 0.2, 0.7));
     paint();
   });
   return lab;
