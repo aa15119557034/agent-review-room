@@ -1404,7 +1404,7 @@ function finishPanels(flat, stucco) {
         // Wall coordinates are in metres and stay zero on all the metalwork.
         vec2 tile = vFacade / vec2(6.4, -6.4);
         vec2 dx = dFdx(tile), dy = dFdy(tile);
-        if (vFacade.x != 0. && nearby > 0.) {
+        if (vFacade.x != 0. && vFacade.y < 500. && nearby > 0.) {
           vec3 stucco = textureGrad(uStucco, tile, dx, dy).rgb;
           float grain = .29 * (stucco.r - .50) + .52 * (stucco.g - .50);
           float rain = stucco.b * (.057 + .24 * (1. - smoothstep(.09, 1.27, vFacade.y)));

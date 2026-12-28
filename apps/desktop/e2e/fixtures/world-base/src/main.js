@@ -495,7 +495,13 @@ async function init() {
   const pipeline = look.pipeline;
   const previousQuad = pipeline.quad.material;
   try {
+    // The final pass draws into the edge-smoothing buffer, which then draws to the screen.
+    const screen = renderer.getRenderTarget();
+    renderer.setRenderTarget(look.antialias.target);
     pipeline.quad.material = pipeline.finalMat;
+    renderer.compile(pipeline.quadScene, pipeline.quadCam);
+    renderer.setRenderTarget(screen);
+    pipeline.quad.material = look.antialias.material;
     renderer.compile(pipeline.quadScene, pipeline.quadCam);
   } finally {
     pipeline.quad.material = previousQuad;
