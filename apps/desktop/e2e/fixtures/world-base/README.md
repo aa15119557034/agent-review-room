@@ -75,9 +75,11 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 
 ## 光影实验区（?lab=1）
 
-站前街南段（站区坐标 x ±18 m、z −2～40 m，含便利店和对面店铺）。不带 `?lab=1` 时画面与原来一致。启动时在 CPU 上把几何体素化，给 0.4 m 间距的探针预算两样与时间无关的量：天空可见度、灯和招牌等发光面照到哪里（带体素阴影的一次直接光，没有反弹光）。云端软件渲染机上烘焙约 9 秒，探针贴图约 4 MB。代码在 `src/light-lab.js`，时间轴在 `src/light-clock.js`。
+一小段站前街和旁边的水景园。不带 `?lab=1` 时画面与原来一致。启动时在 CPU 上把几何体素化，给 0.4 m 间距的探针预算两样与时间无关的量：天空可见度、灯和招牌等发光面照到哪里（带体素阴影的一次直接光，没有反弹光）。云端软件渲染机上烘焙约 9 秒，探针贴图约 4 MB。代码在 `src/light-lab.js`，时间轴在 `src/light-clock.js`。
 
 - `?lab=1&hour=21`：指定钟点；`[` `]` 每次走半小时；`B` 切换原画面和实验画面。
+- 实验区现在是站区 z 3～36 m：站前街一小段加东侧拆掉一间房后做的水景园（`src/garden.js`：平面反射水面、树草花、石灯笼、从港口复制的长桌/路牌/救生架）。固定机位 `lab-garden`。
+- 并排试的做法（`src/fx-lab.js`，`?fx=agx,gtao` 打开，都是简化版）：[AgX](https://www.github.com/MrLixm/AgXc)、[Khronos PBR Neutral](https://gamedev.net/news/khronos-pbr-neutral-tone-mapper-released-for-true-to-life-color-rendering-of-3d-objects-r2733)、[GTAO](https://research.activision.com/publications/archives/practical-real-time-strategies-for-accurate-indirect-occlusion)、[高度雾](https://iquilezles.org/articles/fog/)、[湿地面](https://www.fxguide.com/?p=43362)、明暗交界暖边（自己的近似；卡通分层背景见[罪恶装备 Xrd 分享](https://www.ggxrd.com/Motomura_Junya_GuiltyGearXrd.pdf)）。泛光没有另做，现有管线已是 [COD:AW](https://www.iryoku.com/?p=1707) 那种 13 抽头降采样。
 - 已知局限：分辨率 0.4 m，细小的接触阴影做不出来；玻璃反射和路面倒影仍是傍晚那套；实验区外的地形阴影不随时间动。
 - 真显卡帧时尚未测。
 

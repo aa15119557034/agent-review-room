@@ -8,6 +8,7 @@ import { toonLitUniforms, loadToon, toonEnabled, gradeEnabled, applyForm, instal
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
+import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
@@ -367,6 +368,7 @@ async function init() {
   if (labEnabled()) {
     if (!toonEnabled()) throw new Error('?lab=1 needs the toon hook');
     installLitLightLab(toonLitUniforms);
+    installLitFx(toonLitUniforms);
     worldBase.lab = { uniforms: labUniforms };
   }
   // Round 12: fixed global grade (dark floor, highlight shoulder, vibrance). ?grade=off restores round 11.
@@ -707,6 +709,8 @@ async function init() {
     worldBase.lab.stats = bakeLightLab(scene, station.root);
     worldBase.lab.setHour = await createClock({ renderer, sun, skyFill, island });
     installLabControls(worldBase.lab);
+    installFx({ look, camera, island, sun, floorY: station.root.position.y });
+    worldBase.lab.fx = fxUniforms;
   }
   pendingFrame = requestAnimationFrame(frame);
 }
