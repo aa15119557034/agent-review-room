@@ -1,75 +1,104 @@
 import * as THREE from 'three';
 
-// 水景园用的高分辨率贴图（颜色＋法线），启动时用噪声生成，不下载任何素材。
-// 高度场决定凹凸：缝和坑在颜色里压暗（等于把遮挡烘进贴图），法线让太阳和灯能打出起伏。
-// 不是扫描素材；换成 CC0 扫描贴图时只要替换这里返回的两张图。
+// 实验区的扫描材质（Poly Haven，CC0，来源见 scan/SOURCES.md）。只在 ?lab=1 时载入。
+//   园子：墙、木头、石头、草地、池底直接用颜色＋法线贴图；
+//   街上：原有的人行道、抹灰墙和石挡墙（湿路面已经用满 16 个贴图位，不叠）只叠细节（亮度起伏和凹凸），颜色仍是原来的画风。
+// `?hd=0` 全部关掉，用来对比。
 
-const SIZE = 512;
+export const scansEnabled = () => new URLSearchParams(location.search).get('hd') !== '0';
 
-/** Tileable value noise: `cells` lattice points across the tile. */
-function noise(cells, seed) {
-  let s = seed;
-  const random = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const lattice = Float32Array.from({ length: cells * cells }, random);
-  const at = (i, j) => lattice[((j % cells) + cells) % cells * cells + ((i % cells) + cells) % cells];
-  const ease = (t) => t * t * (3 - 2 * t);
-  return (u, v) => {
-    const x = u * cells, y = v * cells, i = Math.floor(x), j = Math.floor(y), a = ease(x - i), b = ease(y - j);
-    return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
-  };
-}
+const KINDS = ['plaster', 'wood', 'stone', 'grass', 'pebble'];
+const scans = new Map();
 
-const coarse = noise(6, 11), mid = noise(24, 23), fine = noise(96, 37), grain = noise(256, 53);
-const fbm = (u, v) => coarse(u, v) * 0.45 + mid(u, v) * 0.3 + fine(u, v) * 0.17 + grain(u, v) * 0.08;
-
-/** Each recipe returns [height 0..1, shade multiplier] for a point of the tile. */
-const RECIPES = {
-  plaster: { bump: 2.2, at: (u, v) => { const h = fbm(u, v) * 0.6 + grain(u * 1, v) * 0.4; return [h, 0.86 + 0.28 * fbm(v, u)]; } },
-  stone: { bump: 5, at: (u, v) => { const h = fbm(u, v); const pit = fine(v, u) < 0.3 ? 0.18 : 0; return [h - pit, 0.72 + 0.56 * fbm(v + 0.37, u) - pit]; } },
-  wood: { bump: 3, at: (u, v) => {
-    const line = Math.abs(((u * 9 + coarse(u, v * 0.25) * 2.2 + fine(u * 2, v * 0.1) * 0.35) % 1) - 0.5) * 2;
-    return [line * 0.6 + grain(u * 1.5, v * 0.15) * 0.4, 0.7 + 0.4 * line + 0.2 * (mid(u * 3, v * 0.3) - 0.5)];
-  } },
-  soil: { bump: 6, at: (u, v) => { const blade = fine(u * 2, v * 0.7) * 0.6 + grain(u, v) * 0.4; return [blade, 0.55 + 0.9 * blade * (0.6 + 0.8 * coarse(u, v))]; } },
-};
-
-function canvasTexture(data, colour) {
+/** Mean linear luminance of an image, to tint or modulate without changing overall brightness. */
+function meanLuminance(image) {
   const c = document.createElement('canvas');
-  c.width = c.height = SIZE;
-  c.getContext('2d').putImageData(new ImageData(data, SIZE, SIZE), 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  if (colour) t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  return t;
+  c.width = c.height = 32;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(image, 0, 0, 32, 32);
+  const d = g.getImageData(0, 0, 32, 32).data;
+  const lin = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]);
+  return sum / (d.length / 4);
 }
 
-const made = new Map();
+let loading;
+export function loadScans() {
+  loading ??= Promise.all(KINDS.map(async (kind) => {
+    const loader = new THREE.TextureLoader();
+    const [map, normalMap] = await Promise.all(['color', 'normal'].map((s) => loader.loadAsync(new URL(`./scan/${kind}-${s}.jpg`, import.meta.url).href)));
+    map.colorSpace = THREE.SRGBColorSpace;
+    for (const t of [map, normalMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+    scans.set(kind, { map, normalMap, mean: meanLuminance(map.image) });
+  }));
+  return loading;
+}
 
-/** A grey-white colour map (tint it with the material colour) and its normal map. */
-export function surfaceMaps(kind, repeatX = 1, repeatY = 1) {
-  if (!made.has(kind)) {
-    const { bump, at } = RECIPES[kind];
-    const height = new Float32Array(SIZE * SIZE), colour = new Uint8ClampedArray(SIZE * SIZE * 4), normal = new Uint8ClampedArray(SIZE * SIZE * 4);
-    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-      const [h, shade] = at(x / SIZE, y / SIZE), i = y * SIZE + x;
-      height[i] = h;
-      const tone = 225 * shade;
-      colour.set([tone, tone, tone, 255], i * 4);
-    }
-    const h = (x, y) => height[((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE)];
-    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-      const dx = (h(x + 1, y) - h(x - 1, y)) * bump, dy = (h(x, y + 1) - h(x, y - 1)) * bump;
-      const len = Math.hypot(dx, dy, 1);
-      // Canvas rows run downwards, texture v upwards (flipY): green keeps the sign of dy.
-      normal.set([127.5 - 127.5 * dx / len, 127.5 + 127.5 * dy / len, 127.5 + 127.5 / len, 255], (y * SIZE + x) * 4);
-    }
-    made.set(kind, [canvasTexture(colour, true), canvasTexture(normal, false)]);
-  }
-  const [map, normalMap] = made.get(kind).map((t) => {
+/** Toon material options for a garden surface: scanned maps, tinted so it averages the brightness of `color`. */
+export function scanned(kind, color, repeatX = 1, repeatY = 1) {
+  const scan = scans.get(kind);
+  const [map, normalMap] = [scan.map, scan.normalMap].map((t) => {
     const copy = t.clone();
     copy.repeat.set(repeatX, repeatY);
     return copy;
   });
-  return { map, normalMap };
+  const tint = new THREE.Color(color);
+  const lum = 0.2126 * tint.r + 0.7152 * tint.g + 0.0722 * tint.b;
+  // Half of the art-direction hue, at the gain that keeps the average brightness.
+  const hue = tint.clone().multiplyScalar(1 / Math.max(lum, 1e-3)).lerp(new THREE.Color(1, 1, 1), 0.5);
+  return { map, normalMap, color: hue.multiplyScalar(Math.min(3, lum / Math.max(scan.mean, 0.03))) };
+}
+
+// Which street materials get which detail: [kind, metres per tile, colour strength, relief strength].
+function street(name) {
+  if (/street-(sidewalk|curbs|lgutter)|pavers/.test(name)) return ['stone', 1.6, 0.55, 0.7];
+  if (/apartment-pbr-plaster/.test(name)) return ['plaster', 2.4, 0.3, 0.8];
+  if (/laundry-masonry/.test(name)) return ['stone', 1.2, 0.6, 1];
+  return null;
+}
+
+/** Add scanned detail to the painted street materials. Call before their programs are compiled. */
+export function installStreetScans(scene) {
+  const done = new Set();
+  scene.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    for (const material of [].concat(mesh.material)) {
+      if (done.has(material) || !(material.isMeshToonMaterial || material.isMeshStandardMaterial) || material.transparent) continue;
+      const pick = street(`${mesh.name} ${material.name}`);
+      if (!pick) continue;
+      done.add(material);
+      const [kind, metres, tone, relief] = pick, scan = scans.get(kind);
+      const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
+      material.customProgramCacheKey = () => `${key}|scan`;
+      material.onBeforeCompile = (shader, renderer) => {
+        compile.call(material, shader, renderer);
+        Object.assign(shader.uniforms, {
+          uScanMap: { value: scan.map }, uScanNormal: { value: scan.normalMap },
+          uScan: { value: new THREE.Vector4(1 / metres, tone, relief, 1 / Math.max(scan.mean, 0.03)) },
+        });
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vScanAt;')
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            vec4 scanAt = vec4( transformed, 1.0 );
+            #ifdef USE_INSTANCING
+              scanAt = instanceMatrix * scanAt;
+            #endif
+            vScanAt = ( modelMatrix * scanAt ).xyz;`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vScanAt;\nuniform sampler2D uScanMap, uScanNormal;\nuniform vec4 uScan;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            vec3 scanFace = normalize( cross( dFdx( vScanAt ), dFdy( vScanAt ) ) );
+            vec3 scanT = abs( scanFace.y ) > 0.7 ? vec3( 1.0, 0.0, 0.0 ) : normalize( vec3( scanFace.z, 0.0, -scanFace.x ) );
+            vec3 scanB = abs( scanFace.y ) > 0.7 ? vec3( 0.0, 0.0, 1.0 ) : vec3( 0.0, 1.0, 0.0 );
+            vec2 scanUv = vec2( dot( vScanAt, scanT ), dot( vScanAt, scanB ) ) * uScan.x;
+            float scanLum = dot( texture2D( uScanMap, scanUv ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+            diffuseColor.rgb *= mix( 1.0, clamp( scanLum * uScan.w, 0.35, 1.9 ), uScan.y );`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            vec3 scanN = texture2D( uScanNormal, scanUv ).xyz * 2.0 - 1.0;
+            normal = normalize( normal + mat3( viewMatrix ) * ( scanT * scanN.x + scanB * scanN.y ) * uScan.z );`);
+      };
+      material.needsUpdate = true;
+    }
+  });
+  return done.size;
 }

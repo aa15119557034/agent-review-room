@@ -13,6 +13,7 @@ import { createGarden } from './garden.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
+import { installStreetScans, loadScans, scansEnabled } from './light-textures.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -713,6 +714,10 @@ async function init() {
   if (labEnabled()) {
     stage('正在烘焙实验区光照…');
     worldBase.lab.stats = bakeLightLab(scene, station.root);
+    if (scansEnabled()) {
+      await loadScans();
+      worldBase.lab.scannedMaterials = installStreetScans(scene);
+    }
     const setClock = await createClock({ renderer, sun, skyFill, island });
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
