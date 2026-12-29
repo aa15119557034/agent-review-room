@@ -101,6 +101,28 @@ for (const button of credits.querySelectorAll('.sources button')) {
   });
 }
 
+// Settings: one page per tab. The quality page (quality.js) adds its own tab later, so look them up on use.
+const tablist = panel.querySelector('[role=tablist]');
+export function showPage(tab) {
+  for (const other of tablist.children) {
+    const on = other === tab;
+    other.setAttribute('aria-selected', String(on));
+    other.tabIndex = on ? 0 : -1;
+    document.getElementById(other.getAttribute('aria-controls')).hidden = !on;
+  }
+  document.querySelector('#page-name').textContent = tab.textContent;
+  document.querySelector('#settings .pages').scrollTop = 0;
+}
+tablist.addEventListener('click', event => { const tab = event.target.closest('[role=tab]'); if (tab) showPage(tab); });
+tablist.addEventListener('keydown', event => {
+  const tabs = [...tablist.children], i = tabs.indexOf(document.activeElement);
+  const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (i < 0 || next === undefined) return;
+  event.preventDefault();
+  const tab = tabs[(next + tabs.length) % tabs.length];
+  showPage(tab); tab.focus();
+});
+
 let mapped = false;
 function showMenu(menu) {
   if (credits.open) {

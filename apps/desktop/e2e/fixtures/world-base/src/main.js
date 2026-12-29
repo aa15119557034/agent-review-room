@@ -139,7 +139,7 @@ function setView(name) {
   look.pipeline.hasPrev = false;
   document.querySelector('#mode').textContent = view.label ?? labels[name];
   document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active', button.dataset.view === name));
-  document.querySelector('#walk').textContent = '进入步行';
+  document.querySelector('#walk span').textContent = '进入步行';
 }
 worldBase.setView = setView;
 function startWalking(area = 'station') {
@@ -158,7 +158,7 @@ function startWalking(area = 'station') {
   if (walker === stationWalker) walker.setView(worldBase.cameraMode);
   worldBase.currentView = 'walking';
   document.querySelector('#mode').textContent = '步行 · ' + ({ station: '车站区', trail: '林缘望瀑', shore: '浅滩踏水' })[area];
-  document.querySelector('#walk').textContent = '回到街道';
+  document.querySelector('#walk span').textContent = '回到街道';
   document.querySelectorAll('[data-view]').forEach(button => button.classList.remove('active'));
   canvas.focus();
 }

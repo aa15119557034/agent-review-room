@@ -131,6 +131,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 旗子这类自己在动的布，另画一张轮廓（`upscale.js` 的 `watch`），那里少用历史帧，字不再重影。
 - 检查脚本 `scripts/check-frame-pace.cjs`。
 - 画质设置（设置 → 画质，`src/quality.js`，选项在 `src/quality-options.js`）：档位分流畅、推荐、高、极致，也可以单独调画面清晰度、自动降档、锐化、帧率上限、阴影、接触阴影、光束、反射、植被远近、云，选择记在浏览器里。「推荐」就是没有面板时的画面。只有云要重新载入。帧率上限按屏幕刷新率取整数倍，间隔才均匀。`?quality=smooth|normal|high|best` 只管这一次；网址带 `scale`、`pace`、`upscale` 时不读存下的选择，测量结果不受影响。检查脚本 `scripts/check-quality.cjs`。
+- 界面版式（`index.html`、`src/style.css`）：参考《原神》的设置页和按钮的版式与气质，图标自己画，不用它的图标、字体和贴图。颜色：米白 `#ece5d8`、墨蓝 `#3b4255`、按钮 `#4a5366`、旧金 `#d3bc8e`、焦点 `#ffcc32`。右上角是圆形图标加小字；设置是整页，左侧竖排分类（选中为米白胶囊），右侧一行一项，行高 52 px，控件是米白胶囊；右边四分之一留空，改画质时能直接看到变化；地图和天气是米白卡片加金色内线。Godot 版照同一套。
 - `pace.cpu` 量的是墙上时间，里面可能有等图形进程的部分。第八批实测绘制次数少 22%，它几乎没变、又正好约等于一个刷新周期，所以不能单凭它说处理器吃满。
 - 用不了的：DLSS、FSR 4、XeSS 官方只给 DirectX / Vulkan 接口，网页引擎拿不到；WebGPU 还没有正式的硬件光追接口；three 自带的 TAAU / FSR 节点只支持 WebGPURenderer，小岛有一百多处改写的 GLSL 材质要全部重写才能换过去。
 

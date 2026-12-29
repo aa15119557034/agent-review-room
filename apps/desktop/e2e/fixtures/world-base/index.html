@@ -75,15 +75,16 @@
   <header id="panel">
     <div class="bar">
       <button class="toggle" aria-controls="atlas" aria-expanded="false" aria-label="海岛地图">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5l6-3 8 3 6-3v17l-6 3-8-3-6 3zM8 2v17M16 5v17"/></svg>
-        地图
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5l6-3 8 3 6-3v17l-6 3-8-3-6 3zM8 2v17M16 5v17"/></svg><span>地图</span>
       </button>
-      <button id="walk">进入步行</button>
+      <button id="walk">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="M8 11l4-3 3 4 4 1M12 8l-1 6 4 3v5M11 14l-2 4-4 3"/></svg><span>进入步行</span>
+      </button>
       <button class="toggle" id="weather-toggle" aria-controls="weather" aria-expanded="false" aria-label="季节与天气">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="4"/><path d="M9 1v2M1 9h2m0-6 1.5 1.5M15 3l-1.5 1.5M19 9h-2M11 20h8a3.6 3.6 0 0 0 .1-7.2 5 5 0 0 0-9.7 1.3A3 3 0 0 0 11 20z"/></svg><span>天气</span>
       </button>
       <button class="toggle" aria-controls="settings" aria-expanded="false" aria-label="设置">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>设置</span>
       </button>
     </div>
     <section id="atlas" hidden>
@@ -136,22 +137,43 @@
       </div>
     </section>
     <section id="settings" hidden>
-      <div class="heading"><h2>设置</h2><button class="close" aria-label="关闭设置">×</button></div>
-      <h2>画面与视角</h2>
+      <div class="heading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><h2>设置</h2><output id="page-name">画面与视角</output><button class="close" aria-label="关闭设置">×</button></div>
+      <div class="book">
+        <div class="tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+          <button role="tab" id="tab-view" aria-controls="page-view" aria-selected="true">画面与视角</button>
+          <button role="tab" id="tab-sound" aria-controls="page-sound" aria-selected="false" tabindex=-1>声音</button>
+          <button role="tab" id="tab-keys" aria-controls="page-keys" aria-selected="false" tabindex=-1>操作</button>
+          <button role="tab" id="tab-credits" aria-controls="page-credits" aria-selected="false" tabindex=-1>素材来源</button>
+        </div>
+        <div class="pages">
+          <div role="tabpanel" id="page-view" aria-labelledby="tab-view">
       <div class="options">
         <label title="提高整个场景的渲染分辨率，会增加显卡负担">精细采样 · 1.5×<input type="checkbox" id="fine-sampling"></label>
         <label>统一色阶与描边<input type="checkbox" id="toon" checked></label>
         <label>运动模糊与光束<input type="checkbox" id="effects"></label>
         <div>步行视角<button id="camera">第三人称 · V</button></div>
       </div>
-      <h2>声音</h2>
+          </div>
+          <div role="tabpanel" id="page-sound" aria-labelledby="tab-sound" hidden>
       <div class="options">
         <div><button id="sound-toggle" aria-pressed="false"><span id="sound-label">开启声音</span></button><span id="sound-status" role="status"></span></div>
         <label>音乐<input type="range" min="0" max="100" id="music-volume" value="38"></label>
         <label>音效<input type="range" min="0" max="100" id="effects-volume" value="65"></label>
       </div>
-      <h2>操作</h2>
-      <p>WASD 移动 · Shift 跑步 · 空格跳跃<br>鼠标拖动转向 · V 切换步行视角<br>1–6 切换固定机位 · H 隐藏或显示界面<br>Esc 收起菜单或释放鼠标</p>
+          </div>
+          <div role="tabpanel" id="page-keys" aria-labelledby="tab-keys" hidden>
+        <div class="options">
+          <div>移动<span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span></div>
+          <div>跑步<span><kbd>Shift</kbd></span></div>
+          <div>跳跃<span><kbd>空格</kbd></span></div>
+          <div>转向<span><kbd>鼠标拖动</kbd></span></div>
+          <div>切换步行视角<span><kbd>V</kbd></span></div>
+          <div>切换固定机位<span><kbd>1 – 6</kbd></span></div>
+          <div>隐藏或显示界面<span><kbd>H</kbd></span></div>
+          <div>收起菜单、释放鼠标<span><kbd>Esc</kbd></span></div>
+        </div>
+          </div>
+          <div role="tabpanel" id="page-credits" aria-labelledby="tab-credits" hidden>
       <details class="credits">
         <summary>场景与素材来源</summary>
         <p>选择署名查看来源地址</p>
@@ -180,6 +202,9 @@
           <textarea id="source-text" readonly spellcheck="false"></textarea>
         </div>
       </details>
+          </div>
+        </div>
+      </div>
     </section>
   </header>
   <footer id="help">

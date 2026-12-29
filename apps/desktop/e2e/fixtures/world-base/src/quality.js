@@ -1,6 +1,7 @@
 import { OPTIONS, PRESETS, SHADOWS, clean, presetOf, plantReach, readQuality, storeQuality } from './quality-options.js';
 import { LEVELS } from './upscale.js';
 import { fxUniforms } from './fx-lab.js';
+import { showPage } from './island-ui.js';
 
 // 画质设置面板（设置 → 画质，只在 ?lab=1 时有）。只接已有的开关；选择记在浏览器里。
 
@@ -37,6 +38,8 @@ export function installQuality({ worldBase, look, sun, renderer, frameCap }) {
 
   const section = document.createElement('div'), rows = new Map();
   section.id = 'quality';
+  section.setAttribute('role', 'tabpanel');
+  section.setAttribute('aria-labelledby', 'tab-quality');
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   const select = (choices, label) => {
     const s = el('select', { ariaLabel: label });
@@ -45,19 +48,23 @@ export function installQuality({ worldBase, look, sun, renderer, frameCap }) {
   };
   const names = Object.keys(PRESETS), preset = select([...names.map((n) => [n, PRESETS[n].label]), [null, '自定义']], '画质档位');
   preset.lastChild.disabled = true;
-  const list = el('div', { className: 'options' }, el('label', {}, '画质档位', preset));
+  const list = el('div', { className: 'options' }, el('label', { className: 'first' }, '画质档位', preset));
   for (const option of OPTIONS) {
-    const s = select(option.choices, option.label), hint = [option.hint, option.saves && `调低主要省${option.saves}`].filter(Boolean).join('。');
+    const s = select(option.choices, option.label), hint = [option.hint, option.saves && `调低主要省${option.saves}`].filter(Boolean).join('；');
     s.addEventListener('change', () => change({ ...values, [option.id]: option.choices[Number(s.value)][0] }));
-    list.append(el('label', { title: hint }, option.label, s));
+    list.append(el('label', {}, el('span', {}, option.label, el('small', { textContent: hint })), s));
     rows.set(option.id, s);
   }
   preset.addEventListener('change', () => change({ ...PRESETS[names[Number(preset.value)]].values }));
-  const load = el('p', { id: 'quality-load', role: 'status' });
+  const load = el('p', { id: 'quality-load', role: 'status', textContent: '正在读取帧数…' });
   const again = el('button', { textContent: '重新载入，让云的设置生效', hidden: true });
   again.addEventListener('click', () => location.reload());
-  section.append(el('h2', { textContent: '画质' }), list, again, load);
-  document.querySelector('#settings .heading').after(section);
+  section.append(load, list, again);
+  const tab = el('button', { id: 'tab-quality', textContent: '画质' });
+  tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', 'quality');
+  document.querySelector('#settings .tabs').prepend(tab);
+  document.querySelector('#settings .pages').prepend(section);
+  showPage(tab);
 
   function show() {
     const name = presetOf(values);
@@ -89,6 +96,6 @@ export function installQuality({ worldBase, look, sun, renderer, frameCap }) {
     get shadowEvery() { return shadow.every; },
     /** Reflections follow a slow change of the weather. */
     get follow() { return reflect !== 'low'; },
-    dispose() { clearInterval(timer); section.remove(); },
+    dispose() { clearInterval(timer); section.remove(); tab.remove(); showPage(document.querySelector('#tab-view')); },
   };
 }
