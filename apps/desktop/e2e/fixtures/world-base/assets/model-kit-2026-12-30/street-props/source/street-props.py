@@ -35,10 +35,22 @@ for name,c in [('teal',20),('cherry',8)]:
         pipe(m,[neck,V(.365,1,0),V(.36,1.02,.18*s),V(.235,1,.255*s)],.012,6)
         pipe(m,[V(.32,1.014,.205*s),V(.235,1,.255*s)],.019,0)
         pipe(m,[V(.32,1.014,.205*s),V(.44,.91,.22*s),V(.51,.74,.14*s),V(.47,.61,.048*s)],.004,4)
-    beam(m,seat,(.26,.06,.14),0,.05)
+    # Broad rear saddle with a raised, narrowing nose.
+    first=len(m.p)
+    pipe(m,[seat+V(x,0,0) for x in [-.13,-.112,-.073,-.016,.062,.123,.14]],
+         [.032,.081,.105,.086,.043,.033,.012],0,24)
+    for i in range(first,len(m.p)):
+        m.p[i][1]=seat[1]+.39*(m.p[i][1]-seat[1])+.31*(m.p[i][0]-seat[0])**2
+        m.n[i]=unit(m.n[i]*V(1,1/.39,1))
+    for z in [-.055,.055]:
+        arc(m,seat+V(-.072,-.046,z),.031,.005,5,count=14)
+        pipe(m,[seat+V(-.072,-.077,z),seat-Y*.066],.006,5)
     beam(m,(-.31,.34,.073),(.55,.105,.027),c,.012,-.055)
     pipe(m,[crank,crank+V(0,0,.095)],.095,c,20)
-    beam(m,(-.56,.735,0),(.41,.024,.16),5)
+    for z in [-.076,-.025,.025,.076]:
+        pipe(m,[V(-.76,.735,z),V(-.39,.735,z),V(-.35,.774,z)],.007,5)
+    for x in [-.76,-.7,-.54,-.39]:
+        pipe(m,[V(x,.735,-.076),V(x,.735,.076)],.007,5)
     for s in [-1,1]:
         pipe(m,[V(-.56,.34,.06*s),V(-.7,.735,.06*s)],.009,5)
         pipe(m,[V(.56,.34,.05*s),V(.664,.72,.09*s)],.009,5)
@@ -65,8 +77,31 @@ for j,c in enumerate([20,8,21]):
     x,y=j*160,224
     draw.rectangle((x,y,x+159,y+159),'#'+colors[c])
     draw.rounded_rectangle((x+6,y+6,x+152,y+152),9,outline='#fff1cd',width=3)
-    draw.text((x+24,y+48),['MORI','HANA','SORA'][j],fill='white',font_size=36)
-    draw.text((x+48,y+96),'OPEN',fill='#ffe0a9',font_size=22)
+    # Hand-drawn katakana: カフェ / ケーキ / ソラ
+    strokes={
+        'カ':[[2,8,24,8,21,27,16,26],[13,1,11,14,7,22,2,27]],
+        'フ':[[1,5,25,5,21,16,14,23,6,27]],
+        'ェ':[[6,12,22,12],[14,12,14,25],[3,25,25,25]],
+        'ケ':[[9,1,6,10,1,16],[6,9,26,9],[18,9,16,20,9,27]],
+        'ー':[[2,14,26,14]],
+        'キ':[[2,8,24,6],[2,18,26,16],[11,1,16,27]],
+        'ソ':[[3,4,8,14],[24,3,21,14,15,22,6,27]],
+        'ラ':[[5,3,23,3],[2,11,25,11,20,21,11,27]]}
+    word=['カフェ','ケーキ','ソラ'][j]
+    for k,glyph in enumerate(word):
+        for line in strokes[glyph]:
+            draw.line([(x+80-19*len(word)+38*k+line[l],y+22+line[l+1]) for l in range(0,len(line),2)],'#fff5cf',3)
+    if j==0:
+        for k in range(3):
+            h=y+73+24*k
+            draw.line((x+23,h,x+72+k*6,h-2),'#fff7cc',3)
+            draw.text((x+98,h-10),str(320+k*60),'#fff7cc',font_size=17)
+    elif j==1:
+        draw.polygon([(x+28,y+97),(x+112,y+74),(x+132,y+92),(x+132,y+130),(x+28,y+130)],'#ffe5ad')
+        draw.line((x+28,y+111,x+132,y+108),'#ce5a53',6)
+        draw.ellipse((x+77,y+61,x+96,y+82),'#ffaba0')
+    else:
+        draw.polygon([(x+23,y+88),(x+86,y+88),(x+86,y+64),(x+139,y+99),(x+86,y+136),(x+86,y+111),(x+23,y+111)],'#ffdb77')
     face.face([V(-.26,.16,.218),V(.26,.16,.218),V(.26,.95,.034),V(-.26,.95,.034)],
               [((x+a)/512,(y+b)/512) for a,b in [(1,159),(159,159),(159,1),(1,1)]])
 new('recycling')
@@ -77,9 +112,22 @@ for i,c in enumerate([20,8,10]):
     beam(m,(x,.665,.219),(.32,.135,.017),4,.008)
     beam(m,(x,.42,.222),(.21,.18,.02),c)
     pipe(m,[V(x-.11,.82,-.23),V(x+.11,.82,-.23)],.027,5)
+def plank(center,size):
+    x,y,z=np.array(size)/2
+    rings=[]
+    b=.004
+    for level,inset in [(-y,b),(-y+b,0),(y-b,0),(y,b)]:
+        w,d=x-inset,z-inset
+        rings.append([center+V(a,level,c) for a,c in
+                      [(-w+b,-d),(w-b,-d),(w,-d+b),(w,d-b),(w-b,d),(-w+b,d),(-w,d-b),(-w,-d+b)]])
+    m.face(rings[0],[uv(2)]*8,.62)
+    m.face(rings[-1][::-1],[uv(2)]*8)
+    for lo,hi in zip(rings,rings[1:]):
+        for i in range(8):
+            m.face([lo[i-1],hi[i-1],hi[i],lo[i]],[uv(2)]*4,.93)
 for typ,w,h in [('chair',.44,.46),('table',.91,.71)]:
     new('folding-'+typ)
-    for j in range(6):beam(m,(0,h,(j-2.5)*w/6),(w,.032,w/6-.006),2)
+    for j in range(6):plank(V(0,h,(j-2.5)*w/6),(w,.032,w/6-.006))
     for sign in [-1,1]:
         x=sign*w*.39
         beam(m,(x,h-.026,0),(.034,.032,w*.97),5)
@@ -88,7 +136,7 @@ for typ,w,h in [('chair',.44,.46),('table',.91,.71)]:
         pipe(m,[V(x-.026,h/2,0),V(x+.026,h/2,0)],.029,6)
         if typ=='chair':pipe(m,[V(x,h,-.16),V(x,.91,-.24)],.015,5)
     if typ=='chair':
-        for y in [.735,.84]:beam(m,(0,y,-.216),(w,.084,.044),2)
+        for y in [.735,.84]:plank(V(0,y,-.216),(w,.084,.044))
 for j,c in enumerate([20,2,13]):
     new(['milk-crate','carton','beer-crate'][j])
     beam(m,(0,.018,0),(.52,.036,.37),c)
