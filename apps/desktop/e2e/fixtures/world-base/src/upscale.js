@@ -18,6 +18,7 @@ varying vec2 vUv;
 uniform sampler2D tNow, tDepth, tPast;
 uniform vec2 uIn, uOut, uJitter; // sizes in pixels; how far the picture was moved, in internal pixels
 uniform mat4 uToPast;            // clip space of this frame to that of the last one
+uniform sampler2D tMoving;        // 1 where cloth moves by itself: the camera's motion says nothing about it
 uniform float uKeep, uReversed;  // uKeep 0 = no history
 vec3 toY(vec3 c) { return vec3(dot(c, vec3(.25, .5, .25)), dot(c, vec3(.5, 0., -.5)), dot(c, vec3(-.25, .5, -.25))); }
 vec3 toRgb(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
@@ -65,6 +66,7 @@ void main() {
   if (over > 1.) was = mid + (was - mid) / over;
   // History that had to be pulled a long way belongs to something else: trust it less.
   float frames = min(old.a, mix(14., 8., clamp(moved * .25, 0., 1.))) * (1. - .65 * clamp((over - 1.) * .35, 0., 1.));
+  frames = min(frames, mix(frames, 2.5, texture2D(tMoving, vUv).r));
   float add = max(best, .06);
   gl_FragColor = vec4(max(toRgb((was * frames + now * add) / (frames + add)), 0.), frames + add);
 }`;
@@ -116,9 +118,12 @@ export function installUpscale({ pipeline, camera }) {
   let past = makeTarget(), next = makeTarget();
   const now = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const quad = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false });
+  const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  blank.needsUpdate = true;
+  let moving = null;
   const resolve = quad(RESOLVE, {
     tNow: { value: null }, tPast: { value: null }, tDepth: pipeline.uDepth, uIn: { value: pipeline.size }, uOut: { value: out },
-    uJitter: { value: new THREE.Vector2() }, uToPast: { value: new THREE.Matrix4() }, uKeep: { value: 0 }, uReversed: { value: pipeline.reversed ? 1 : 0 },
+    tMoving: { value: blank }, uJitter: { value: new THREE.Vector2() }, uToPast: { value: new THREE.Matrix4() }, uKeep: { value: 0 }, uReversed: { value: pipeline.reversed ? 1 : 0 },
   });
   const sharpen = quad(SHARPEN, { tColor: { value: null }, uSharp: { value: Number(query.get('sharp') ?? 0.8) } });
   const frame = { value: 0 };
@@ -187,13 +192,38 @@ export function installUpscale({ pipeline, camera }) {
     if (now.width !== x || now.height !== y) now.setSize(x, y);
     blit(pass, now);
     u.tNow.value = now.texture; u.tPast.value = past.texture; u.uKeep.value = keep ? 1 : 0;
+    if (moving) drawMoving();
     blit(resolve, next);
     sharpen.uniforms.tColor.value = next.texture;
     blit(sharpen, null);
     [past, next] = [next, past];
   };
 
+  /** The outline of the moving cloth at half size, a little wider than the cloth itself. Whatever stands in front only loses some smoothing. */
+  function drawMoving() {
+    const { renderer } = pipeline, { target, mesh, world, camera: cam } = moving;
+    const w = Math.ceil(out.x / 2), h = Math.ceil(out.y / 2);
+    if (target.width !== w || target.height !== h) target.setSize(w, h);
+    const was = renderer.getRenderTarget(), auto = renderer.autoClear, colour = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+    renderer.setRenderTarget(target); renderer.setClearColor(0, 1); renderer.autoClear = true;
+    mesh.matrixWorld.copy(moving.source.matrixWorld);
+    renderer.render(world, cam);
+    renderer.setRenderTarget(was); renderer.setClearColor(colour, alpha); renderer.autoClear = auto;
+    resolve.uniforms.tMoving.value = target.texture;
+  }
+
   const api = {
+    /** Cloth that moves in its vertex shader. Call once its wind is in place. */
+    watch(source, cam) {
+      if (!source) return;
+      const world = new THREE.Scene(), material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, color: 0xffffff, toneMapped: false, depthTest: false, depthWrite: false });
+      material.onBeforeCompile = (shader, renderer) => { source.userData.sway?.(shader, renderer); };
+      material.customProgramCacheKey = () => 'moving-cloth';
+      const mesh = new THREE.Mesh(source.geometry, material);
+      mesh.frustumCulled = false; mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      world.add(mesh); world.matrixWorldAutoUpdate = false;
+      moving = { source, mesh, world, camera: cam, target: new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }) };
+    },
     out, fixed, target: now, materials: [[resolve, () => next], [sharpen, () => null]],
     get scale() { return pipeline.scale; },
     /** The history is kept at screen size, so changing the internal size does not show as a jump. */

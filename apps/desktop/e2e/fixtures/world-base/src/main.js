@@ -30,6 +30,7 @@ import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
 import { installLeaves } from './lab-leaves.js';
+import { installSmallThings } from './lab-small.js';
 import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
 import * as layoutModule from '../upstream/sakuragaoka/src/world/layout.js';
 import { createStation } from './station.js';
@@ -490,6 +491,7 @@ async function init() {
   });
   worldBase.sakuraCanopy5c = upgradeSakuraCanopy(station, labEnabled());
   if (labEnabled() && new URLSearchParams(location.search).get('leaves') !== 'old') worldBase.labLeaves = installLeaves(scene, station);
+  if (labEnabled() && new URLSearchParams(location.search).get('small') !== 'old') worldBase.labSmall = installSmallThings({ scene, station, props: worldBase.streetProps });
   if (evening) {
     worldBase.eveningGlow = applyEveningGlow(scene, look);
     if (night) worldBase.stationNightArt = applyStationNightArt(scene);
@@ -731,6 +733,7 @@ async function init() {
         look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
         first.forEach((o, i) => { [o.visible, o.frustumCulled] = before[i]; });
       }
+      pace?.drawing();
       look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
       pace?.end();
       drainPendingPrograms();
@@ -831,6 +834,7 @@ async function init() {
       look.upscale.animateNoise();
       if (!look.upscale.fixed) look.upscale.warm(LEVELS, renderer);
       splitWide(scene, /^vegetation-bush/);
+      look.upscale.watch(scene.getObjectByName('art-r1-nobori-flags'), camera);
       worldBase.occlusion = installOcclusion({ renderer, scene, camera, pipeline: look.pipeline });
     }
     worldBase.pace = installPace({ gl: renderer.getContext(), upscale: look.upscale, levels: LEVELS });

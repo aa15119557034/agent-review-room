@@ -1,3 +1,4 @@
+import { createKoi } from './koi.js';
 import { shootFace, PARTS } from './cube-shot.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -280,7 +281,7 @@ vec2 slope( vec2 p ) {
     float k = w[i].z;
     s += d * ( w[i].w * k * cos( dot( d, p ) * k + uTime * sqrt( 9.8 * k ) * 0.45 ) );
   }
-  s *= 0.7 + 2.4 * uWind;
+  s *= 0.24 + 2.6 * uWind; // a garden pond on a calm day is nearly a mirror
   // Rain: one expanding ring per cell, three offset grids (after Lagarde's ripple layers).
   for ( int layer = 0; layer < 3; layer++ ) {
     if ( uRain <= float( layer ) * 0.3 ) break;
@@ -310,7 +311,7 @@ void main() {
   // Art choice: a little more mirror than physics, so the pond reads from standing height.
   float share = clamp( fresnel * 1.6 + 0.16, 0.0, 1.0 );
   vec3 colour = mix( uDeep, mirror, share );
-  gl_FragColor = vec4( colour, mix( 0.55, 0.97, share ) );
+  gl_FragColor = vec4( colour, mix( 0.36, 0.97, share ) );
 }`;
 
 /** Meshes the pond cannot usefully mirror: anything far away, and island-wide ground cover.
@@ -601,17 +602,12 @@ export async function createGarden({ scene, station, island, city }) {
   }
   await Promise.all(jobs);
 
-  // Lily pads and koi: still shapes, enough to give the surface a scale.
+  // Lily pads, and koi swimming underneath.
   const pad = toon({ color: 0x4f8a4a, side: THREE.DoubleSide });
   for (const [i, [x, z, r]] of [[11.2, 25.4, 0.3], [11.7, 25.0, 0.2], [13.9, 28.1, 0.34], [13.3, 28.5, 0.22], [10.6, 27.6, 0.24]].entries()) {
     add(new THREE.CircleGeometry(r, 16, i, Math.PI * 1.85).rotateX(-Math.PI / 2), pad, x, floor + 0.215, z, 'garden-pad');
   }
-  const koi = [0xe8702a, 0xf2efe6, 0xd94a2b].map((color) => toon({ color }));
-  for (const [i, [x, z, a]] of [[12.3, 27.4, 0.6], [13.1, 26.2, 2.4], [11.6, 26.7, -0.9]].entries()) {
-    const body = add(new THREE.SphereGeometry(0.16, 10, 6), koi[i], x, floor + 0.09, z, 'garden-koi');
-    body.scale.set(1.9, 0.45, 0.7);
-    body.rotation.y = a;
-  }
+  root.add(createKoi({ toon, centre: new THREE.Vector3(origin.x + POND.x, floor + 0.135, origin.z + POND.z), rx: POND.rx, rz: POND.rz }));
 
   // Stone lanterns: real emitters, so the light bake and the reflection both see them.
   const glow = toon({ color: 0xffd9a0, emissive: 0xffa94d, emissiveIntensity: 2.8 });

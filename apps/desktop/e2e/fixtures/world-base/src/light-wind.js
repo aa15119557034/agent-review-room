@@ -9,6 +9,9 @@ function sway(mesh, uniforms, body) {
   const compile = from.onBeforeCompile, key = from.customProgramCacheKey.call(from);
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer);
+    bend(shader);
+  };
+  const bend = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     const declare = Object.keys(uniforms).filter((name) => !shader.vertexShader.includes(`vec4 ${name}`)).map((name) => `uniform vec4 ${name};`).join('\n');
     if (!shader.vertexShader.includes('#include <project_vertex>')) throw new Error('No place to add the wind on ' + mesh.name);
@@ -22,6 +25,7 @@ function sway(mesh, uniforms, body) {
       }
       #include <project_vertex>`);
   };
+  mesh.userData.sway = bend; // upscale.js draws the outline of moving cloth with it
   material.customProgramCacheKey = () => `${key}|lab-sway|${body.length}`;
   mesh.material = material;
 }

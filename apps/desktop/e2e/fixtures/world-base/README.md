@@ -111,6 +111,8 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 街边院树、树篱、盆栽（`src/lab-leaves.js`）：在原来的光滑团块表面按面积撒小枝叶，团块压暗当树冠阴影，每 22 m 一块方便剔除。`?leaves=old` 保留原来的。
 - 水景园的清理范围只到 E3 自己的地块（z 22～30.35）。旧范围多切了 40 cm，桜月堂整面南墙和山墙、南边 E4 的房子都被切坏过；跨边界的大块地面现在沿线裁开，草坪四边有石边。
 - `lab-back` 机位 2026-12-29 挪过（原位置在 E4 屋里），前后帧时不能直接比。
+- 池子：八条锦鲤（`src/koi.js`，游动在顶点着色器里算）；无风时水波减到约三分之一，水更透明，看得见石子。
+- 圆筒邮筒和立式消防栓（`src/lab-small.js`）换掉实验区里的旧模型，`?small=old` 保留原来的。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ### 帧率目标和省性能的做法（2026-12-29 起）
@@ -121,7 +123,9 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 自动换档（`src/frame-pace.js`）：量整帧显卡时间，持续超过 14 ms 降一档，预计升档后低于 12 ms 才升，升完又撑不住就 1800 帧内不再试。动画的时间步长做平滑。`?pace=off` 关掉；测量脚本自己开计时器时会让开，测时最好配 `?pace=off&scale=0.77`。读数在 `worldBase.pace`（`gpu`、`scale`、`history`）。
 - 重活拆到多帧（`src/spread.js`、`src/cube-shot.js`）：太阳阴影图分 5 份、隔帧画一份，画齐再换上；倒影每个面分 3 份、隔帧画一份，六面齐了再换。`?spread=off` 对比。
 - 挡住的不画（`src/occlude.js`）：上一帧的深度缩到 1/16 异步读回，包围盒完全在后面的，主画面不画；全岛铺开的灌木拆成 320 m 一格。阴影和倒影仍画全部。`?occlude=off` 对比，计数在 `worldBase.occlusion.stats`。
-- 问显卡看不看得见（`src/gpu-seen.js`）：9000 三角形以上的网格画的时候套遮挡查询，连着两次没有像素就不画，每 20 帧、走开半米或转头后再问。25 米内的和火车、汽车不参与。静止时主街三角形约 727 万 → 463 万，水景园 591 万 → 365 万；转头那一下只省一成左右。`?ask=off` 对比，计数在 `worldBase.occlusion.stats.unseen`。
+- 问显卡看不看得见（`src/gpu-seen.js`）：9000 三角形以上的网格画的时候套遮挡查询，连着两次没有像素就不画，每 20 帧、走开半米或转头后再问。25 米内的和火车、汽车不参与。静止时主街三角形约 727 万 → 463 万，水景园 591 万 → 365 万；转头那一下只省一成左右。**3060 首轮实测没有看出帧时间变短**（主街反而多漏刷新，走动时少一些，当时显卡频率不同），还在复测。`?ask=off` 对比，计数在 `worldBase.occlusion.stats.unseen`。
+- 脚本用时在 `worldBase.pace.cpu`（整帧）和 `worldBase.pace.draw`（只算画面），毫秒，1200 帧环形，配 `worldBase.pace.frames`。
+- 旗子这类自己在动的布，另画一张轮廓（`upscale.js` 的 `watch`），那里少用历史帧，字不再重影。
 - 检查脚本 `scripts/check-frame-pace.cjs`。
 - 用不了的：DLSS、FSR 4、XeSS 官方只给 DirectX / Vulkan 接口，网页引擎拿不到；WebGPU 还没有正式的硬件光追接口；three 自带的 TAAU / FSR 节点只支持 WebGPURenderer，小岛有一百多处改写的 GLSL 材质要全部重写才能换过去。
 

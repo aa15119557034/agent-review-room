@@ -95,16 +95,21 @@ export function installPace({ gl, upscale, levels }) {
   if (query.get('pace') === 'off') return null;
   const clock = createGpuClock(gl), smooth = createSmoothStep();
   const control = clock && upscale && !upscale.fixed ? createLevelControl({ levels, start: levels.indexOf(upscale.scale) }) : null;
-  const history = new Float32Array(1200);
-  let n = 0;
+  const history = new Float32Array(1200), cpu = new Float32Array(1200), draw = new Float32Array(1200);
+  let n = 0, frames = 0, began = 0, drawn = 0;
   return {
     smooth, history,
+    /** Milliseconds of script per frame, newest at frames - 1 (rings of 1200): cpu = the whole frame, draw = the picture alone. */
+    cpu, draw, get frames() { return frames; },
+    drawing() { drawn = performance.now(); },
     get gpu() { return control?.average ?? history[(n + history.length - 1) % history.length]; },
     get scale() { return upscale?.scale ?? 1; },
     /** The last frame left room for work that can wait. */
     get calm() { return !n || history[(n - 1) % history.length] < 17; },
-    begin() { clock?.begin(); },
+    begin() { began = performance.now(); clock?.begin(); },
     end() {
+      const done = performance.now(), at = frames++ % cpu.length;
+      cpu[at] = done - began; draw[at] = drawn ? done - drawn : 0;
       clock?.end();
       clock?.read((ms) => {
         history[n++ % history.length] = ms;
