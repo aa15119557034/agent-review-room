@@ -13,7 +13,7 @@ const MAP = { x: 284, z: 924, size: 128, texels: 1024 }; // metres, world
 const SOFT = /sakura|cherry|petal|sway|flora|foliage|vegetation|leaf|sprig|nobori|wire|weather|glint|steam|shadow|grass/i;
 
 /** World height of the highest solid thing over each 12.5 cm cell; leaves, flags and wires do not count. */
-function coverMap({ renderer, scene, boxes, floor }) {
+export function coverMap({ renderer, scene, boxes, floor }) {
   const { size, texels } = MAP;
   const camera = new THREE.OrthographicCamera(-size / 2, size / 2, size / 2, -size / 2, 1, 90);
   camera.position.set(MAP.x, floor + 60, MAP.z);
@@ -65,18 +65,19 @@ function coverMap({ renderer, scene, boxes, floor }) {
     height[row * texels + col] = THREE.DataUtils.fromHalfFloat(raw[((texels - 1 - row) * texels + col) * 4]);
   }
   // Shops are drawn without a ceiling: close them.
+  const blocked = new Uint8Array(texels * texels); // under such a ceiling there is nothing for snow to lie on
   const cell = size / texels, x0 = MAP.x - size / 2, z0 = MAP.z - size / 2;
   for (const { aabb: b } of boxes) {
     const from = (v, o) => Math.max(0, Math.floor((v - o) / cell)), to = (v, o) => Math.min(texels, Math.ceil((v - o) / cell));
     for (let row = from(b[2], z0); row < to(b[5], z0); row++) for (let col = from(b[0], x0); col < to(b[3], x0); col++) {
       const i = row * texels + col;
-      height[i] = Math.max(height[i], b[4] - floor);
+      if (height[i] < b[4] - floor) { height[i] = b[4] - floor; blocked[i] = 1; }
     }
   }
   const texture = new THREE.DataTexture(Uint16Array.from(height, (v) => THREE.DataUtils.toHalfFloat(v)), texels, texels, THREE.RedFormat, THREE.HalfFloatType);
   texture.name = 'lab-cover';
   texture.needsUpdate = true;
-  return { texture, height, cell, x0, z0, floor };
+  return { texture, height, blocked, cell, x0, z0, floor };
 }
 
 /** Points along the eaves: a roof 2 to 8 m up whose edge drops at least 1.4 m, 25 cm apart. */
@@ -364,11 +365,10 @@ vec3 wbBoltGlow(vec3 viewRay) {
 }
 `;
 
-export function createLabRain({ renderer, scene, camera, look, station, weather, rooms, colour }) {
+export function createLabRain({ renderer, scene, camera, look, station, weather, cover, colour }) {
   const old = new URLSearchParams(location.search).get('rain') === 'old';
   const floor = station.root.position.y;
   if (old) return null;
-  const cover = coverMap({ renderer, scene, boxes: rooms, floor });
   const { uClimateWater, uClimateWind, uClimateFx } = weather.uniforms;
   const lit = { value: new THREE.Vector3() }, centre = { value: new THREE.Vector3() }, path = { value: new THREE.Vector3() };
   const shared = { uClimateWater, uClimateWind, uClimateFx, uCentre: centre, uPath: path, uLit: lit,

@@ -22,7 +22,7 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
   return {
     update() {
       const { looks, period } = worldBase.lab.sky;
-      worldBase.lab.colour?.update(period, Math.min(1, looks.rain + looks.storm + 0.6 * looks.overcast + 0.4 * (looks.snow + looks.mist)), worldBase.lab.sky.fill);
+      worldBase.lab.colour?.update(period, Math.min(1, looks.rain + looks.storm + 0.6 * looks.overcast + 0.4 * (looks.snow + looks.mist)), worldBase.lab.sky.fill, weather.state.snow);
       water.uRain.value = weather.state.rain;
       water.uWind.value = weather.state.wind;
       labUniforms.uLbWeather.value.set(weather.state.snow, weather.state.wet);
@@ -35,8 +35,11 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
       if (fxWet === undefined) fxWet = fxUniforms.uFxWet.value;
       else if (fxUniforms.uFxWet.value !== applied) fxWet = fxUniforms.uFxWet.value > 0 ? 1 : 0; // V key
       applied = fxUniforms.uFxWet.value = fxWet * wet;
-      worldBase.lab.beams?.update(worldBase.lab.sky.air);
+      // The fog already carries the light of the open air; the beams only add what shines through the crowns.
+      worldBase.lab.beams?.update(worldBase.lab.sky.air * (worldBase.lab.air ? (1 - 0.6 * weather.state.fog) * (1 - 0.5 * period.night * weather.state.fog) : 1));
       worldBase.lab.rain?.update();
+      worldBase.lab.snow?.update();
+      worldBase.lab.air?.update();
       fxUniforms.uFxRain.value.set(weather.state.rain, weather.state.time, weather.state.gust);
       tintSunBounce(sun.color, sun.intensity);
       const now = look();

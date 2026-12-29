@@ -17,7 +17,9 @@ import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
 import { gustAt, LAB_BEND } from './light-gust.js';
 import { installLabWind } from './light-wind.js';
-import { createLabRain } from './light-rain.js';
+import { coverMap, createLabRain } from './light-rain.js';
+import { createLabSnow } from './light-snow.js';
+import { createLabAir } from './light-air.js';
 import { installStreetScans, loadScans, scansEnabled } from './light-textures.js';
 import { installMaterialTable } from './light-materials.js';
 import { installClearColour } from './light-colour.js';
@@ -775,9 +777,14 @@ async function init() {
     installFx({ look, camera, island, sun, floorY: station.root.position.y });
     worldBase.lab.fx = fxUniforms;
     worldBase.lab.wind = installLabWind({ scene, garden: worldBase.garden, weather, station });
-    worldBase.lab.rain = createLabRain({ renderer, scene, camera, look, station, weather, rooms: shopInteriorBoxes(layoutModule, station, .08),
+    const cover = coverMap({ renderer, scene, boxes: shopInteriorBoxes(layoutModule, station, .08), floor: station.root.position.y });
+    fxUniforms.uFxCover.value = cover.texture;
+    fxUniforms.uFxCoverBox.value.set(cover.x0, cover.z0, 1 / (cover.cell * 1024), cover.floor);
+    worldBase.lab.air = createLabAir({ scene, camera, look, station, weather, colour: () => ({ horizon: island.U.uSkyHorizon.value, sun: sun.color, direction: island.U.uSunDir.value }) });
+    worldBase.lab.cover = cover;
+    worldBase.lab.snow = createLabSnow({ scene, station, weather, cover, ramp: station.ctx.mat.gradientMap });
+    worldBase.lab.rain = createLabRain({ camera, scene, look, station, weather, cover,
       colour: () => ({ horizon: island.U.uSkyHorizon.value, night: labSky.period.night }) });
-    if (worldBase.lab.rain) { fxUniforms.uFxCover.value = worldBase.lab.rain.cover.texture; fxUniforms.uFxCoverBox.value.copy(worldBase.lab.rain.box); }
   }
   pendingFrame = requestAnimationFrame(frame);
 }

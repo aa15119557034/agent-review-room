@@ -191,7 +191,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     horizon.x += U.uSkyP1.value.x * (1 - painting); horizon.y += U.uSkyP1.value.y * (1 - painting); horizon.z += U.uSkyP1.value.z * (1 - painting);
     const fog = s.fog, dust = s.dust * (1 - s.rain);
     air(horizon.x + 0.12 * flash, horizon.y + 0.145 * flash, horizon.z + 0.2 * flash,
-      0.02 * fog * fog + 0.013 * dust + 0.0065 * s.snowfall + 0.0022 * s.rain, 74 - 40 * fog - 22 * dust);
+      (worldBase.lab.air ? 0 : 0.02 * fog * fog + 0.013 * dust) + 0.0065 * s.snowfall + 0.0022 * s.rain, 74 - 40 * fog - 22 * dust);
     const top = Math.max(horizon.x, horizon.y, horizon.z, 1e-3);
     haze.x = horizon.x / top; haze.y = horizon.y / top; haze.z = horizon.z / top;
 

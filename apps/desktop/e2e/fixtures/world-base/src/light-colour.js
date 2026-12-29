@@ -47,8 +47,9 @@ export async function installClearColour(look, scene) {
     table,
     sakura: warmSakura(scene),
     /** period = shares of day, dusk and night; rain = how much of the rain version to take; fill = sky light left by the weather. */
-    update(period, rain, fill) {
+    update(period, rain, fill, snow = 0) {
       fillUniform.value = Math.min(1, fill);
+      snowUniform.value = snow;
       const shares = { day: period.day * (1 - rain), dusk: period.dusk * (1 - rain), night: period.night * (1 - rain), rain };
       // A wet night stays a night: only half of the rain version, which is made for daylight.
       shares.night += rain * period.night * 0.5;
@@ -65,7 +66,7 @@ export async function installClearColour(look, scene) {
 }
 
 // Upstream sakura fills its shadow side with a lavender sky light, and the blue fill turns pink petals violet.
-const fillUniform = { value: 1 };
+const fillUniform = { value: 1 }, snowUniform = { value: 0 };
 function warmSakura(scene) {
   const done = new Set();
   scene.traverse((mesh) => {
@@ -77,7 +78,14 @@ function warmSakura(scene) {
       material.onBeforeCompile = (shader, renderer) => {
         compile.call(material, shader, renderer);
         shader.uniforms.uSakuraFill = fillUniform;
-        shader.fragmentShader = `uniform float uSakuraFill;\n${shader.fragmentShader}`
+        shader.uniforms.uSakuraSnow = snowUniform;
+        shader.fragmentShader = `uniform float uSakuraFill, uSakuraSnow;\n${shader.fragmentShader}`
+          // Snow lies on the clumps that face the sky, with a little pink left at the edges.
+          .replace(/#include <lights_(toon|physical|phong|lambert)_fragment>/, (all) => `if (uSakuraSnow > 0.) {
+            float up = inverseTransformDirection(normal, viewMatrix).y;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .9, .97), smoothstep(.62 - .85 * uSakuraSnow, 1. - .72 * uSakuraSnow, up) * min(1., uSakuraSnow * 2.));
+          }
+          ${all}`)
           .replace('vec3( 0.13, 0.12, 0.17 )', 'uSakuraFill * vec3( 0.24, 0.10, 0.09 )')
           // Pink petals pass the red part of the sky light on to each other; without that, shade turns violet.
           .replace('vec3 outgoingLight =', 'reflectedLight.indirectDiffuse *= vec3( 1.16, 0.95, 0.74 );\n\tvec3 outgoingLight =');

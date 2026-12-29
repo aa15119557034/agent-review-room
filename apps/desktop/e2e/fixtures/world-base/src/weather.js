@@ -116,7 +116,7 @@ export function createWeather({ island, station, scene, worldBase, materials, ro
   }
   update(0, worldBase.walker);
   return {
-    state: s, set, reset, update, rebaseSky: sky.rebase, setSkyPainter: sky.setPainter, uniforms, roofs: roofs.stats,
+    state: s, groundSteps: ground.shared, set, reset, update, rebaseSky: sky.rebase, setSkyPainter: sky.setPainter, uniforms, roofs: roofs.stats,
     prepareParticles: particles.prepare,
     wind(dt) { wind.update(dt, s); },
     dispose() {
