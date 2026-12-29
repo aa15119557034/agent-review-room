@@ -14,6 +14,7 @@ import { createLabShops } from './lab-shops.js';
 import { createLabWagashi } from './lab-wagashi.js';
 import { createBeams } from './light-beams.js';
 import { createShotQueue, PARTS } from './cube-shot.js';
+import { createLabVans } from './lab-van.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
@@ -365,6 +366,7 @@ async function init() {
     worldBase.garden = await createGarden({ scene, station, island, city: worldBase.city });
     worldBase.wagashi = await createLabWagashi({ scene, station, island });
     worldBase.shops = await createLabShops({ scene, station, island });
+    worldBase.labVans = await createLabVans({ scene, station });
   }
   // Round 11: the shop-room boxes are installed after the town edge is built (the laundromat registers its room there). No program
   // using the lit chunks has compiled yet: the first render is after init.
@@ -447,6 +449,8 @@ async function init() {
     { name: 'lab-beams', label: '实验区 · 光束', fov: 52, position: toWorld([3.2, 1.7, 20]), target: toWorld([-12, 7.4, 26]) },
     { name: 'lab-beams-side', label: '实验区 · 光束侧面', fov: 58, position: toWorld([1.2, 1.7, 37]), target: toWorld([-3.2, 4.2, 22]) },
     { name: 'lab-shops', label: '实验区 · 店门口', fov: 50, position: toWorld([0.8, 1.7, 19]), target: toWorld([4.2, 1.6, 14]) },
+    { name: 'lab-van', label: '实验区 · 小货车', fov: 50, position: toWorld([0.1, 1.55, 17.2]), target: toWorld([2.2, 0.95, 12.6]) },
+    { name: 'lab-van-back', label: '实验区 · 小货车背面', fov: 50, position: toWorld([0.2, 1.55, 8.2]), target: toWorld([2.2, 0.95, 12.4]) },
     { name: 'lab-wagashi', label: '实验区 · 桜月堂正面', fov: 56, position: toWorld([-0.6, 1.75, 17.4]), target: toWorld([5.6, 1.75, 17.9]) },
     { name: 'lab-wagashi-near', label: '实验区 · 桜月堂陈列台', fov: 50, position: toWorld([3.75, 1.6, 16.2]), target: toWorld([5.45, 0.95, 15.92]) },
     { name: 'lab-cafe', label: '实验区 · 喫茶はるいろ正面', fov: 60, position: toWorld([-1.4, 1.75, 8.9]), target: toWorld([5.6, 1.75, 8.5]) },

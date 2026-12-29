@@ -114,6 +114,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 池子：八条锦鲤（`src/koi.js`，游动在顶点着色器里算）；无风时水波减到约三分之一，水更透明，看得见石子。
 - 池岸石、池沿、石灯笼（春日、雪见）、睡莲、枫树（`src/lab-pond.js`，全部用代码做，石头类合成一个网格）；池沿挡住水面边缘，石缝里不再露出浅色细线。桜月堂侧墙的接缝会透出店里的窗格，用一根落水管盖住。`?pond=old` 保留原来的。
 - 圆筒邮筒和立式消防栓（`src/lab-small.js`）换掉实验区里的旧模型，`?small=old` 保留原来的。
+- 街边两辆白色小货车（`src/lab-van.js`，模型在 `assets/street-kit-2026-12-29/`，Blender 脚本生成，Godot 版共用），`?van=old` 保留旧车。机位 `lab-van`、`lab-van-back`。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ### 帧率目标和省性能的做法（2026-12-29 起）

@@ -1,0 +1,44 @@
+{
+ "about": "World metres, Y up, model front +Z. quaternion is x,y,z,w and includes the slope of the road; rotationY (degrees) is the same turn without the slope. The station root stands at stationRoot; local = position - stationRoot.",
+ "stationRoot": [
+  280,
+  8,
+  900
+ ],
+ "items": [
+  {
+   "file": "kei-van.glb",
+   "position": [
+    280.8557,
+    9.89,
+    972.2148
+   ],
+   "rotationY": 186.165,
+   "quaternion": [
+    -0.000748,
+    0.998457,
+    -0.013895,
+    -0.053764
+   ],
+   "scale": 1,
+   "replaces": "group named keiVan"
+  },
+  {
+   "file": "kei-van.glb",
+   "position": [
+    282.1,
+    8.218,
+    912.5
+   ],
+   "rotationY": 0.0,
+   "quaternion": [
+    -0.013996,
+    0,
+    0,
+    0.999902
+   ],
+   "scale": 1,
+   "replaces": "group named keiVan"
+  }
+ ]
+}

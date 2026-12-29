@@ -16,6 +16,7 @@ import { loadMatureSakura } from './mature-sakura.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
 import { refineStationTrees } from './station-trees.js';
+import { takeOldVans } from './lab-van.js';
 import { addLaneDetails } from './city-lanes.js';
 
 // Keep the upstream dependency order. Characters and camera-centred petal shaders
@@ -261,6 +262,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   await addRailLeafSprays(ctx);
   refineStationTrees(ctx);
   const artR1 = addArtR1Station({ ctx });
+  const vans = takeOldVans(root);
   onProgress('textured-props');
   const texturedProps = await addStationTexturedProps({ ctx, root });
   // Facade drops and batching bake matrixWorld. Finish while the detached root
@@ -324,7 +326,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   const walkers = new Set();
   const station = {
     root, ctx, physics: ctx.physics, camera, localCamera, bounds, walkExtra, moduleStats, batch, detailLod,
-    timings: { trimMs, batchMs }, removedMeshes, artR1, groundBlend, streetscape, wetRoad, streetReflections, texturedProps, zones, streetZones: null,
+    timings: { trimMs, batchMs }, removedMeshes, artR1, vans, groundBlend, streetscape, wetRoad, streetReflections, texturedProps, zones, streetZones: null,
     toLocal(position, target = new THREE.Vector3()) { return target.copy(position).applyMatrix4(inverse); },
     toWorld(position, target = new THREE.Vector3()) { return target.copy(position).applyMatrix4(root.matrixWorld); },
     cameraToWorld(position, quaternion) {
