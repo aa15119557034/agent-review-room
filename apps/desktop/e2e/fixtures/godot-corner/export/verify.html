@@ -1,0 +1,24 @@
+<!doctype html><style>body{margin:0}</style><script type="importmap">{"imports":{"three":"/upstream/petalwake/vendor/three/build/three.module.js","three/addons/":"/upstream/petalwake/vendor/three/examples/jsm/"}}</script><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); r.setSize(1600, 900); r.shadowMap.enabled = true;
+const S = new THREE.Scene(); S.background = new THREE.Color(0x88aadd);
+const info = await (await fetch('/__x/out/scene.json')).json(), h = info.hours[14];
+const sun = new THREE.DirectionalLight(new THREE.Color(...h.directional.color), h.directional.intensity);
+sun.position.set(...h.directional.directionToLight).multiplyScalar(80); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 200 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+const hemi = new THREE.HemisphereLight(new THREE.Color(...h.hemisphere.skyColor), new THREE.Color(...h.hemisphere.groundColor), h.hemisphere.intensity * 1.6);
+S.add(sun, hemi);
+let tris = 0, meshes = 0; const bad = [];
+for (const f of ['near', 'far']) {
+  const g = await new GLTFLoader().loadAsync(`/__x/out/${f}.glb`);
+  g.scene.traverse((o) => { if (!o.isMesh) return; meshes++; tris += o.geometry.index.count / 3; const m = o.material;
+    if (m.userData.unlit) o.material = new THREE.MeshBasicMaterial({ map: m.map, color: m.color, side: m.side, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity, vertexColors: m.vertexColors });
+    else { o.castShadow = f === 'near' && !m.transparent; o.receiveShadow = true; }
+    if (m.map && !m.map.image) bad.push(m.name); });
+  S.add(g.scene);
+}
+const cam = new THREE.PerspectiveCamera();
+window.shot = (n) => { const q = info.cameras[n]; cam.fov = q.fovVerticalDeg; cam.aspect = 16 / 9; cam.near = q.near; cam.far = q.far; cam.position.fromArray(q.position); cam.quaternion.fromArray(q.quaternion); cam.updateProjectionMatrix(); r.render(S, cam); };
+window.stats = { tris, meshes, bad }; window.ready = true;
+</script>

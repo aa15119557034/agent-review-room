@@ -1,0 +1,4 @@
+assets/
+out/
+.godot/
+export/vendor/
