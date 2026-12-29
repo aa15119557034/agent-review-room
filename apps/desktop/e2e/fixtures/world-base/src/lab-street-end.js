@@ -57,6 +57,11 @@ export async function createLabStreetEnd({ scene, station }) {
     root.add(mesh);
   }
   scene.add(root);
+  // The town used to stop the walker at z = 128: let people reach the bench and the rail.
+  station.walkExtra.push({ x0: X - 19.5, x1: X + 19.5, z0: 127.5, z1: Z + 2 });
+  const solid = (x, z, w, d, h) => ctx.physics.addBox(x, z, w, d, 0, height(x, z) - 1, height(x, z) + h);
+  solid(X, Z + 2.15, 40, 0.3, 1.2);
+  for (const [node, x, z] of PLACES) if (node === 'bench') solid(x, z, 1.8, 0.6, 0.9); else if (node === 'traffic-mirror' || node === 'life-ring') solid(x, z, 0.2, 0.2, 2.9);
   root.updateMatrixWorld(true);
   return {
     pieces: PLACES.length, triangles,

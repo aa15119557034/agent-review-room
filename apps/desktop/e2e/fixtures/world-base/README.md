@@ -115,12 +115,12 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 池岸石、池沿、石灯笼（春日、雪见）、睡莲、枫树（`src/lab-pond.js`，全部用代码做，石头类合成一个网格）；池沿挡住水面边缘，石缝里不再露出浅色细线。桜月堂侧墙的接缝会透出店里的窗格，用一根落水管盖住。`?pond=old` 保留原来的。
 - 圆筒邮筒和立式消防栓（`src/lab-small.js`）换掉实验区里的旧模型，`?small=old` 保留原来的。
 - 街边两辆白色小货车（`src/lab-van.js`，模型在 `assets/street-kit-2026-12-29/`，Blender 脚本生成，Godot 版共用），`?van=old` 保留旧车。机位 `lab-van`、`lab-van-back`。
-- 店铺二楼（`src/lab-upper.js`，模型 `assets/street-kit-2026-12-29/shop-front.glb`，Blender 脚本生成，Godot 版共用）：窗、花箱、栏杆、空调外机换成有厚度的模型，每侧街按机身、叶子、玻璃各合成一个网格，云端 `lab-upper` 机位只多约 11 次绘制。夜里五扇窗亮三扇。`?upper=old` 保留旧件。机位 `lab-upper`、`lab-upper-west`、`lab-upper-south`。对比图 `evidence/light-lab-2026-12-28/46-shop-upper-floor.jpg`。
+- 店铺二楼（`src/lab-upper.js`，模型 `assets/street-kit-2026-12-29/shop-front.glb`，Blender 脚本生成，Godot 版共用）：窗、花箱、栏杆、空调外机换成有厚度的模型，每侧街按机身、叶子、玻璃各合成一个网格，云端 `lab-upper` 机位只多约 11 次绘制。夜里五扇窗亮三扇。E3 那栋楼已拆成水景园，它的窗和外机不装。`?upper=old` 保留旧件。机位 `lab-upper`、`lab-upper-west`、`lab-upper-south`。对比图 `evidence/light-lab-2026-12-28/46-shop-upper-floor.jpg`。
 - 贴着墙照的太阳（`src/shadow-graze.js`）：阴影图一格约 7 厘米，太阳几乎平行于墙时在墙上拉成近半米，墙自己的深度露成一排灰三角（林离在水景园右侧窗墙复现）。只对这种掠射面把法线偏移加到最多 2.6 倍，正对太阳的面不变。`?graze=old` 对照，图 `47-grazing-shadow.jpg`。
 - 街尾（机位 `lab-street-end`、`lab-street-houses`、`lab-street-crest`、`lab-street-sea`、`lab-street-back`，对比图 `evidence/light-lab-2026-12-28/48-street-end.jpg`）：
   - 绿篱和灌木的叶片（`src/lab-leaves.js`）原来只铺到 62 米，现在铺满整条街；`?leaves=old` 对照。
   - 住宅夜灯（`src/lab-homes.js`）：约一半的窗入夜亮起，全部窗合成一个网格，白天不画；`?homes=old` 对照。
-  - 尽头的海边（`src/lab-street-end.js`，模型 `assets/street-kit-2026-12-29/street-end.glb`）：铺地、护栏、转弯镜、箭头牌、长椅、救生圈、松树，共两个网格；`?end=old` 对照。
+  - 尽头的海边（`src/lab-street-end.js`，模型 `assets/street-kit-2026-12-29/street-end.glb`）：铺地、护栏、转弯镜、箭头牌、长椅、救生圈、松树，共两个网格，人能走到护栏边；`?end=old` 对照。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ### 帧率目标和省性能的做法（2026-12-29 起）
@@ -138,7 +138,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 检查脚本 `scripts/check-frame-pace.cjs`。
 - 画质设置（设置 → 画质，`src/quality.js`，选项在 `src/quality-options.js`）：档位分流畅、推荐、高、极致，也可以单独调画面清晰度、自动降档、锐化、帧率上限、阴影、接触阴影、光束、反射、植被远近、云，选择记在浏览器里。「推荐」就是没有面板时的画面。只有云要重新载入。帧率上限按屏幕刷新率取整数倍，间隔才均匀。`?quality=smooth|normal|high|best` 只管这一次；网址带 `scale`、`pace`、`upscale` 时不读存下的选择，测量结果不受影响。检查脚本 `scripts/check-quality.cjs`。
 - 界面版式（`index.html`、`src/style.css`、`src/glass.js`、`src/island-ui.js`）：仿苹果「液态玻璃」，依据是 [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass) 和 [WWDC25 219](https://developer.apple.com/videos/play/wwdc2025/219/)。图标自己画，不用苹果的图标和字体文件。
-  - 材质：全场只有一块玻璃 `#pane`。卡片下面是磨砂的（模糊 8～20 px，中间偏白或偏黑的底色约 55%，饱和度 1.7 倍），边缘约 30 px 把后面的画面往里折最多 46 px，外圈一条左上、右下亮的高光线；按钮条下面是更透的玻璃，图标用白色。玻璃里面的分组只用半透明底色，不再叠玻璃。打开卡片时不做边缘的那次柔化（按钮条仍做），折射图按一半大小画，这是按林离实测（打开画质卡片时长间隔从 1.33% 升到 11.69%）减的，效果待复测。
+  - 材质：全场只有一块玻璃 `#pane`。卡片下面是磨砂的（模糊 8～20 px，中间偏白或偏黑的底色约 55%，饱和度 1.7 倍），边缘约 30 px 把后面的画面往里折最多 46 px，外圈一条左上、右下亮的高光线；按钮条下面是更透的玻璃，图标用白色。玻璃里面的分组只用半透明底色，不再叠玻璃。打开卡片时不做边缘的那次柔化（按钮条仍做），折射图按一半大小画，减负后林离实测（#349 评论 8190202382）：卡片打开时平均 61.72 帧、长间隔 5.31%，关玻璃为 63.30 帧、2.61%。
   - 明暗：卡片打开时每 3 秒看一次后面画面的亮度，低于 86 用深色，高于 104 用浅色。
   - 动效：右上角按钮条的玻璃直接长成卡片，关闭时流回去（弹簧 0.62 秒，回弹 16%）；选中块、开关、滑块用回弹 30% 的弹簧，按住时旋钮变大并变成透明玻璃滴；按钮按下放大 6%，手指处发亮。
   - 圆角同心：卡片 34～38 px，分组 26 px，控件是胶囊。颜色：蓝 `#0a7aff`、绿 `#34c759`，夜里 `#2a93ff`、`#30d158`；只有主要操作用彩色。

@@ -52,7 +52,7 @@ export function createFittings() {
   };
 }
 
-export async function createLabUpper({ scene, station, hour }) {
+export async function createLabUpper({ scene, station, hour, garden = null }) {
   const { fittings } = station;
   if (!fittings?.active || !fittings.list.length) return null;
   const { gradientMap } = station.ctx.mat;
@@ -99,7 +99,14 @@ export async function createLabUpper({ scene, station, hour }) {
   root.position.copy(station.root.position); root.quaternion.copy(station.root.quaternion);
   station.root.updateMatrixWorld(true);
   const m = new THREE.Matrix4();
-  fittings.list.forEach(({ model, lot, group, offset }, at) => {
+  // The house on lot E3 made way for the water garden: what hung on its walls goes with it.
+  const at0 = new THREE.Vector3(), gone = ({ group, offset }) => {
+    group.updateWorldMatrix(true, false);
+    at0.set(...offset).applyMatrix4(group.matrixWorld).applyMatrix4(home);
+    return garden && at0.x > garden.x0 - 0.3 && at0.x < garden.x1 + 0.3 && at0.z > garden.z0 && at0.z < garden.z1 + 0.3;
+  };
+  const list = fittings.list.filter((item) => !gone(item));
+  list.forEach(({ model, lot, group, offset }, at) => {
     const parts = models.get(model);
     if (!parts) { missing.push(model); return; }
     group.updateWorldMatrix(true, false);
@@ -126,9 +133,9 @@ export async function createLabUpper({ scene, station, hour }) {
   scene.add(root);
   root.updateMatrixWorld(true);
   return {
-    parts: fittings.list.length, triangles,
+    parts: list.length, triangles,
     /** For placement.json: where every model stands, in the station's own frame. */
-    places: () => fittings.list.map(({ model, group, offset }) => {
+    places: () => list.map(({ model, group, offset }) => {
       const p = new THREE.Vector3(), q = new THREE.Quaternion();
       group.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(...offset)).decompose(p, q, new THREE.Vector3());
       return { file: 'shop-front.glb', node: model, position: p.toArray().map((v) => +v.toFixed(4)), quaternion: q.toArray().map((v) => +v.toFixed(5)) };

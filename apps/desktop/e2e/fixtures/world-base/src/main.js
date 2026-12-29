@@ -10,7 +10,7 @@ import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } f
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { setSunBounce, tintSunBounce, labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
 import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
-import { createGarden } from './garden.js';
+import { createGarden, LOT as GARDEN_LOT } from './garden.js';
 import { createLabShops } from './lab-shops.js';
 import { createLabWagashi } from './lab-wagashi.js';
 import { createBeams } from './light-beams.js';
@@ -372,7 +372,7 @@ async function init() {
     worldBase.wagashi = await createLabWagashi({ scene, station, island });
     worldBase.shops = await createLabShops({ scene, station, island });
     worldBase.labVans = await createLabVans({ scene, station });
-    worldBase.labUpper = await createLabUpper({ scene, station, hour: () => worldBase.lab?.hour ?? 14 });
+    worldBase.labUpper = await createLabUpper({ scene, station, garden: GARDEN_LOT, hour: () => worldBase.lab?.hour ?? 14 });
     worldBase.labStreetEnd = await createLabStreetEnd({ scene, station });
     if (station.homePanes) worldBase.labHomes = createHomeLights({ station, hour: worldBase.lab?.hour ?? 14 });
   }

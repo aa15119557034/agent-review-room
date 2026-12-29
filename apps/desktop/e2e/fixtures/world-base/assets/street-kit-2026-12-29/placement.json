@@ -308,36 +308,6 @@
   },
   {
    "file": "shop-front.glb",
-   "node": "window-alu-230x105",
-   "position": [286.87, 12.957, 924.15],
-   "quaternion": [0, -0.70711, 0, 0.70711]
-  },
-  {
-   "file": "shop-front.glb",
-   "node": "window-alu-230x105",
-   "position": [286.87, 12.957, 928.35],
-   "quaternion": [0, -0.70711, 0, 0.70711]
-  },
-  {
-   "file": "shop-front.glb",
-   "node": "window-grey-120x100",
-   "position": [290.7, 12.707, 930.355],
-   "quaternion": [0, 0, 0, 1]
-  },
-  {
-   "file": "shop-front.glb",
-   "node": "window-grey-150x100",
-   "position": [296.13, 12.507, 927.5],
-   "quaternion": [0, 0.70711, 0, 0.70711]
-  },
-  {
-   "file": "shop-front.glb",
-   "node": "ac-80x60",
-   "position": [294.4, 8.727, 930.28],
-   "quaternion": [0, 0, 0, 1]
-  },
-  {
-   "file": "shop-front.glb",
    "node": "window-alu-200x105",
    "position": [286.6597, 13.0877, 941.03],
    "quaternion": [0, -0.68898, 0, 0.72478]
