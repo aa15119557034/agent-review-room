@@ -19,24 +19,33 @@ def noise(n):
     return np.asarray(field.resize(r.shape,Image.Resampling.BICUBIC))
 coarse=noise(20)
 detail=noise(100)
-crest=80*np.sin(a/156)+31*np.sin(a/58)+12*np.sin(a/21)
+# Piecewise ridgeline through the real summit. Staggered shelves to the east.
+crest=31*np.sin(a/132)+14*np.sin(a/53)+6*np.sin(a/19)
 divide=b-crest
-h=np.maximum(0,1-r)**1.4*295
-for offset,summit in [(0,477),(-285,389),(340,355),(-586,254),(621,213)]:
-    gap=a-offset+.3*divide*sin(offset+1)+11*np.sin(b/46)
-    h=np.maximum(h,summit-.53*abs(gap)-.72*abs(divide))
-    h=np.maximum(h,summit*.9-.94*abs(gap+divide*.37)-.4*abs(divide))
-flutes=np.abs(np.sin((a+.24*b+15*coarse)/42))+.54*np.abs(np.sin((a-.18*b)/14))
-h+=np.clip(r*18,0,1)*np.clip((h-70)/125,0,1)*(14*coarse+6*detail-27*flutes)
-h-=np.minimum(1,r*24)*np.clip((h-180)/150,0,1)*abs(18*np.sin(a/24)+7*np.sin(b/18))
-h=np.clip(h,0,477-r*235)*np.clip((1-r)*5,0,1)
+profile=np.interp(a*1.14,[-1150,-680,-480,-344,-279,-202,-167,-112,-55,0,34,77,140,166,220,297,367,516,800,1150],
+                  [0,87,170,244,353,326,371,415,455,477,465,460,389,419,393,327,257,168,65,0])
+# Channel positions diverge down the face. Heights are measured in metres.
+s=divide.clip(0)
+cross=(a+.087*s+12*np.sin(s/75+a/122))/(1+s*.001)
+ribs=np.zeros_like(r)
+for center,width,drop in [(-285,51,34),(-186,36,46),(-115,37,53),(-38,46,42),
+                          (42,36,56),(109,30,38),(184,48,57),(265,33,41),(357,52,46)]:
+    offset=abs(cross-center)
+    ribs=np.maximum(ribs,drop*np.maximum(0,1-offset/width)**1.3)
+face=np.clip((s-14)/145,0,1)*np.clip((profile-.51*s-70)/107,0,1)
+h=profile-abs(divide)*.71+ribs*face
+h+=np.clip(r*21,0,1)*(coarse*4+detail*1.4)
+h=np.maximum(h,np.maximum(0,1-r)**1.4*249)
+h=np.clip(h,0,477-r*110)*np.clip((1-r)*5,0,1)
 h*=1-.82*np.clip(b/850,0,1)**2
 # Continuous canopy at the foot with a few outlying narrow firs.
 forest=np.clip((110-h+coarse*8)/14,0,1)*np.clip((h-17)/18,0,1)
 h+=forest*(11+2.6*detail)
 db,da=np.gradient(h,2300/N)
 slope=np.hypot(da,db)
-score=h-127-slope*123+8*coarse+14*flutes-21*detail
+line=h-256+coarse*18+detail*8
+exposure=32-ribs*face+np.clip(1.15-slope,-.6,.7)*10+np.maximum(h-375,0)*.79+np.clip(215-s,0,90)*.29
+score=np.minimum(line,exposure*2.6)
 S=4096
 def expand(data):
     field=Image.fromarray(data.astype('f'))
@@ -46,7 +55,7 @@ def expand(data):
 def texture_noise(w,h):
     return np.asarray(Image.fromarray(rng.standard_normal((h,w)).astype('f')).resize((S,S),Image.Resampling.BILINEAR))
 grain=texture_noise(520,127)+.42*texture_noise(1180,439)
-cover=expand(score)+20*grain
+cover=expand(score)+grain*(3+14*np.clip(1-abs(expand(line))/55,0,1))
 mask=Image.fromarray((cover>0).astype('uint8')*255).filter(ImageFilter.GaussianBlur(.55))
 mask.save(out/'snow-mask.png')
 base=Image.fromarray(np.where((expand(h)<116+grain*6)[:,:,None],
@@ -54,7 +63,7 @@ base=Image.fromarray(np.where((expand(h)<116+grain*6)[:,:,None],
 base.paste((252,249,241),(0,0,S,S),mask)
 # Tangent detail comes from fluted rock relief, independent of the solar angle.
 dV,dU=np.gradient(grain)
-power=np.where(cover>0,.24,1.27).astype('f')
+power=np.where(cover>0,.105,.36).astype('f')
 norm=np.stack((-dU*power,dV*power,np.ones_like(grain)),axis=2)
 norm/=np.linalg.norm(norm,axis=2)[:,:,None]
 normal=Image.fromarray(np.uint8((norm+1)*127.5))
