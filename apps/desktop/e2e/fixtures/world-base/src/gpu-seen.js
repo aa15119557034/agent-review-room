@@ -6,16 +6,16 @@
 //   - 隔一阵、走开半米、或者转头带进了当时画面外的部分，就再画一次问一次，看得见就马上放回来。
 // 不引用 three，检查脚本可以直接跑。
 
-const REST = 20, AGAIN = 24, STEP = 0.5, TURN = Math.cos(0.03), BATCH = 6, FREE = 32; // frames, frames, metres, camera turn, questions a frame about hidden and about drawn meshes
+const REST = 20, AGAIN = 24, LIGHT = 2.5, STEP = 0.5, TURN = Math.cos(0.03), BATCH = 14, FREE = 40; // frames, frames, how much less often small things are asked about, metres, camera turn, questions a frame about hidden and about drawn meshes
 
 /** What to do with one heavy mesh this frame. `c` holds what the last answer was based on. Returns 'draw' | 'ask' | 'skip'. */
-export function plan(c, { frame, moved, facing, room, near = false }) {
+export function plan(c, { frame, moved, facing, room, near = false, slow = 1 }) {
   if (near) { c.hidden = false; c.empty = 0; return 'draw'; }
   if (c.waiting) return c.hidden ? 'skip' : 'draw';
-  if (!c.hidden) return room && (c.empty > 0 || frame - c.asked >= AGAIN) ? 'ask' : 'draw';
+  if (!c.hidden) return room && (c.empty > 0 || frame - c.asked >= AGAIN * slow) ? 'ask' : 'draw';
   const turned = !c.whole && facing < TURN;
   if (turned || moved > STEP * 2) return 'ask'; // too long ago or partly unknown: never leave it out unasked
-  if (moved > STEP || frame - c.asked >= REST) return room ? 'ask' : 'skip';
+  if (moved > STEP || frame - c.asked >= REST * slow) return room ? 'ask' : 'skip';
   return 'skip';
 }
 
@@ -50,8 +50,8 @@ export function createSeen({ gl, camera, whole, near }) {
   }
   return {
     list,
-    add(item) {
-      const c = { item, mesh: item.mesh, hidden: false, empty: 0, asked: -((list.length * 7) % AGAIN), waiting: false, ask: false, whole: false, eye: null, way: null, query: null };
+    add(item, light = false) {
+      const c = { item, mesh: item.mesh, slow: light ? LIGHT : 1, hidden: false, empty: 0, asked: -((list.length * 7) % (AGAIN * (light ? LIGHT : 1))), waiting: false, ask: false, whole: false, eye: null, way: null, query: null };
       list.push(c); wrap(c);
       return c;
     },
@@ -61,12 +61,12 @@ export function createSeen({ gl, camera, whole, near }) {
       let left = BATCH, free = FREE;
       const here = [eye.x, eye.y, eye.z], look = [way.x, way.y, way.z];
       for (const c of list) {
-        if (c.waiting && gl.getQueryParameter(c.query, gl.QUERY_RESULT_AVAILABLE)) answer(c, !!gl.getQueryParameter(c.query, gl.QUERY_RESULT));
+        if (c.waiting && frame - c.asked > 1 && gl.getQueryParameter(c.query, gl.QUERY_RESULT_AVAILABLE)) answer(c, !!gl.getQueryParameter(c.query, gl.QUERY_RESULT));
         const moved = c.eye ? Math.hypot(here[0] - c.eye[0], here[1] - c.eye[1], here[2] - c.eye[2]) : 0;
         const facing = c.way ? look[0] * c.way[0] + look[1] * c.way[1] + look[2] * c.way[2] : 1;
         if (c.item.covered) { c.ask = false; continue; } // already known to be behind something
         // Asking about something that is drawn anyway costs nothing; asking about a hidden one means drawing it.
-        const what = plan(c, { frame, moved, facing, near: near(c.item), room: (c.hidden ? left : free) > 0 });
+        const what = plan(c, { frame, moved, facing, near: near(c.item), slow: c.slow, room: (c.hidden ? left : free) > 0 });
         c.ask = what === 'ask';
         if (c.ask) { c.hidden ? left-- : free--; c.nextEye = here; c.nextWay = look; c.nextWhole = whole(c.item); }
         show(c.item, what !== 'skip');

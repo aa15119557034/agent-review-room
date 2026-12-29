@@ -5,7 +5,7 @@ import { createSeen } from './gpu-seen.js';
 // three 自己会跳过视野外的整块，但被房子挡住的照样画：站在街上时，一千多次绘制、上千万三角形里大半看不见。
 //   1. 每画完一帧，把深度缩成 1/16，每格只留最远的那一点，异步读回来（不等显卡）；
 //   2. 每个东西的包围盒投到那一帧上，盒子最近处还在格子最远处的后面，就是被挡住了，主画面里不画；
-//   大块的（草地、树冠、整片树、远楼）另外直接问显卡有没有露出像素，见 gpu-seen.js。
+//   盒子试不出来的另外直接问显卡有没有露出像素，见 gpu-seen.js。
 //   3. 拿不准的一律照画：当时在画面外、离镜头太近、刚跳过镜头。走得越快，盒子放得越宽，免得边上突然冒出东西。
 // 阴影和倒影用的是别的视角，仍然画全部（主镜头不看第 30 层，阴影和倒影看）。
 
@@ -150,15 +150,16 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
       if (!mesh.isMesh || mesh.isSkinnedMesh || Array.isArray(mesh.material) || !(mesh.layers.mask & ~HIDDEN_MASK)) return;
       const { geometry: g } = mesh, corners = (g.index || g.attributes.position)?.count ?? 0;
       const copies = mesh.isInstancedMesh ? mesh.count : g.isInstancedBufferGeometry ? Math.min(g.instanceCount, 1e5) : 1;
-      if (corners / 3 * copies < 9000) return;
       for (let o = mesh; o; o = o.parent) if (o.name === 'dynamic') return; // trains and cars come into sight by themselves
       // Boxes of the shader-placed ones are not to be trusted.
+      const light = corners / 3 * copies < 9000; // little to draw, but every single draw costs the program time
+      if (light && !known.has(mesh)) return;
       const item = known.get(mesh) ?? { mesh, box: new THREE.Box3(), at: new Float64Array(16).fill(NaN), mask: 0, wide: true, loose: true };
       item.asks = true;
       if (item.loose) items.push(item);
       // After everything else, so that whatever hides them is already there.
-      if (!mesh.renderOrder && /sakura|vegetation|massing|skyline|town|foliage/.test(`${mesh.name} ${mesh.material.name}`)) mesh.renderOrder = 1;
-      seen.add(item);
+      if (!light && !mesh.renderOrder && /sakura|vegetation|massing|skyline|town|foliage/.test(`${mesh.name} ${mesh.material.name}`)) mesh.renderOrder = 1;
+      seen.add(item, light);
     });
   }
 

@@ -40,6 +40,7 @@ import { createLook } from './look.js';
 import { LEVELS } from './upscale.js';
 import { installPace } from './frame-pace.js';
 import { installOcclusion, splitWide } from './occlude.js';
+import { installDrawOrder } from './draw-order.js';
 import { spreadShadow, spreadWanted } from './spread.js';
 import { createSkyline } from './skyline.js';
 import { createCity } from './city.js';
@@ -704,6 +705,7 @@ async function init() {
     last = now;
     try {
       renderer.info.reset();
+      worldBase.drawOrder?.next();
       pace?.begin();
       station.update(dt, now / 1000, walker.worldPosition);
       weather.wind(dt);
@@ -830,11 +832,15 @@ async function init() {
     worldBase.lab.rain = createLabRain({ camera, scene, look, station, weather, cover,
       colour: () => ({ horizon: island.U.uSkyHorizon.value, night: labSky.period.night }) });
     if (spreadWanted()) worldBase.lab.spread = spreadShadow({ renderer, scene, light: sun });
+    // Before the occlusion test, which keeps a list of what there is.
+    const parts = [];
+    scene.traverse((o) => { if (/^(lab-shop|lab-wagashi|garden)$/.test(o.name) && o.isGroup) parts.push(o); });
     if (look.upscale) {
       look.upscale.animateNoise();
       if (!look.upscale.fixed) look.upscale.warm(LEVELS, renderer);
       splitWide(scene, /^vegetation-bush/);
       look.upscale.watch(scene.getObjectByName('art-r1-nobori-flags'), camera);
+      worldBase.drawOrder = installDrawOrder({ renderer, scene, roots: parts, still: [station.root.getObjectByName('static'), scene.getObjectByName('vegetation-scatter')] });
       worldBase.occlusion = installOcclusion({ renderer, scene, camera, pipeline: look.pipeline });
     }
     worldBase.pace = installPace({ gl: renderer.getContext(), upscale: look.upscale, levels: LEVELS });

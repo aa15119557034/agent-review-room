@@ -59,6 +59,8 @@ const root = path.resolve(__dirname, '..');
   assert.equal(plan({ ...c }, { frame: 2, ...still, near: true }), 'draw', 'close things are always drawn');
   answer(c, true); assert.equal(plan(c, { frame: 3, ...still }), 'draw');
 
+  assert.equal(plan({ ...c, hidden: true, asked: 0 }, { frame: 30, ...still, slow: 2.5 }), 'skip', 'small things are asked about less often');
+
   // Occlusion: a wall 10 m away hides what is behind it and nothing else.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pace-'));
   try {
