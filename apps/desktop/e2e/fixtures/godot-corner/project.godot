@@ -29,3 +29,5 @@ environment/ssao/quality=3
 environment/screen_space_reflection/half_size=false
 global_illumination/sdfgi/probe_ray_count=2
 global_illumination/sdfgi/frames_to_converge=2
+reflections/reflection_atlas/reflection_size=512
+reflections/reflection_atlas/reflection_count=4

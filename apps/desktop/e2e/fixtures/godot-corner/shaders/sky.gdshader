@@ -11,6 +11,8 @@ uniform vec3 cloud_bleed;
 uniform vec3 cloud_warm = vec3(1.0);
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform float cloud_amount = 1.0;
+// 云塔整体抬高多少（弧度），傍晚云盖住大半边天
+uniform float cloud_cover = 0.0;
 
 vec2 hash22(vec2 p) {
 	vec3 a = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -98,9 +100,9 @@ void sky() {
 		vec3 up = cross(right, d);
 		vec2 sun2 = vec2(dot(sun_dir, right), dot(sun_dir, up));
 		float front = 0.35 - dot(sun_dir, d) * 0.5;
-		vec4 c = cloud_layer(p, sun2, front, 4.0, 1.3, 0.24);
+		vec4 c = cloud_layer(p, sun2, front, 4.0, 1.3, 0.24 + cloud_cover);
 		col = mix(col, mix(c.rgb, middle, 0.22), c.a * cloud_amount);
-		c = cloud_layer(p, sun2, front, 9.0, 2.0, 0.13);
+		c = cloud_layer(p, sun2, front, 9.0, 2.0, 0.13 + cloud_cover * 0.4);
 		col = mix(col, mix(c.rgb, horizon, 0.10), c.a * cloud_amount);
 		c = cloud_layer(p, sun2, front, 2.0, 3.6, 0.05);
 		col = mix(col, mix(c.rgb, horizon, 0.25), c.a * cloud_amount);

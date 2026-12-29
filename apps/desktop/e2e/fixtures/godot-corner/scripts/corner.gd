@@ -14,13 +14,16 @@ const PRINTED := preload("res://shaders/printed.gdshader")
 const LEAFY := ["vegetation", "sakura", "foliage", "plaza-plants", "citrus", "petal"]
 ## 每个时刻的布光。太阳方向和颜色来自 scene.json，强度按 Godot 的曝光重定。
 const LOOKS := {
-	"14": {"sun": 2.35, "sun_tint": Color(1, 0.95, 0.86), "sky": 1.35, "lamp": 0.3, "leaf": 0.08, "fill": Vector3(0.05, 0.045, 0.045), "card": Color(1, 1, 1), "fog": 0.0015, "exposure": 0.92,
+	"14": {"sun": 2.05, "sun_tint": Color(1, 0.95, 0.86), "sky": 1.35, "lamp": 0.3, "leaf": 0.08, "fill": Vector3(0.095, 0.08, 0.065), "card": Color(1, 1, 1), "fog": 0.0015, "exposure": 0.92,
 		"contrast": 0.5, "saturation": 0.42, "shade": Vector3(0.012, 0.006, 0.018), "light": Vector3(0.035, 0.012, -0.045), "cloud_warm": Vector3(1, 1, 1)},
-	"17.3": {"sun": 4.4, "sun_tint": Color(1, 0.73, 0.68), "sky": 1.3, "lamp": 1.1, "leaf": 0.05, "fill": Vector3(0.085, 0.06, 0.1), "card": Color(0.95, 0.56, 0.66), "fog": 0.004, "exposure": 0.9,
-		"contrast": 0.6, "saturation": 0.55, "shade": Vector3(0.022, 0.0, 0.045), "light": Vector3(0.05, -0.012, -0.05), "cloud_warm": Vector3(1.0, 0.66, 0.85)},
-	"21": {"sun": 0.75, "sun_tint": Color(1, 1, 1), "sky": 2.6, "lamp": 2.0, "leaf": 0.02, "fill": Vector3(0.05, 0.05, 0.085), "card": Color(0.05, 0.08, 0.15), "fog": 0.004, "exposure": 1.15,
+	"17.3": {"sun": 3.0, "sun_tint": Color(1, 0.62, 0.34), "sky": 2.0, "lamp": 1.1, "leaf": 0.05, "fill": Vector3(0.1, 0.09, 0.1), "card": Color(0.95, 0.56, 0.66), "fog": 0.003, "exposure": 0.92,
+		"contrast": 0.5, "saturation": 0.35, "shade": Vector3(0.012, 0.01, 0.026), "light": Vector3(0.025, -0.012, -0.05), "cloud_warm": Vector3(1.0, 0.66, 0.85), "cloud_cover": 0.2, "far_tint": Color(1.12, 0.86, 0.86)},
+	"21": {"moon_size": 2.0, "sun": 0.5, "sun_tint": Color(1, 1, 1), "sky": 2.6, "lamp": 2.0, "leaf": 0.02, "fill": Vector3(0.05, 0.05, 0.085), "card": Color(0.05, 0.08, 0.15), "fog": 0.004, "exposure": 1.15,
 		"contrast": 0.3, "saturation": 0.35, "shade": Vector3(0.022, 0.014, 0.045), "light": Vector3(0.02, 0.0, -0.01), "cloud_warm": Vector3(0.32, 0.32, 0.4)},
 }
+
+const STREET_EYE := Vector3(-2.5, 2.0, 0.5)
+const STREET_FRAMES := 6
 
 var args := {"view": "lab-wagashi", "hour": "14", "frames": "40", "out": "", "size": "", "gi": "sdfgi"}
 var data: Dictionary
@@ -47,6 +50,7 @@ func _ready() -> void:
 	_add_lamps()
 	_add_environment()
 	_add_probe()
+	_add_street_shot()
 	_add_camera()
 	if args.has("bench"):
 		_bench(int(args.bench))
@@ -108,7 +112,7 @@ func _convert(src: BaseMaterial3D) -> ShaderMaterial:
 		if hourly:
 			m.set_shader_parameter("albedo_map", _mipped(load("res://assets/far-card-%s.png" % args.hour)))
 			m.set_shader_parameter("cutout", true)
-		var tint: Color = Color.WHITE if hourly else look.card if card else Color(1, 1, 1) * minf(0.95, 0.55 + look.lamp * 0.35)
+		var tint: Color = look.get("far_tint", Color.WHITE) if hourly else look.card if card else Color(1, 1, 1) * minf(0.95, 0.55 + look.lamp * 0.35)
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		return m
 	if cutout:
@@ -201,7 +205,7 @@ func _add_sun() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.light_color = _color(d.color).linear_to_srgb() * look.sun_tint
 	sun.light_energy = look.sun
-	sun.light_angular_distance = 0.3
+	sun.light_angular_distance = look.get("moon_size", 0.3)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 90.0
@@ -246,6 +250,7 @@ func _add_environment() -> void:
 			["cloud_lit", c.lit], ["cloud_shade", c.shade], ["cloud_bleed", c.bleed], ["sun_dir", _hour().directional.directionToLight]]:
 		sky_mat.set_shader_parameter(pair[0], _vec(pair[1]))
 	sky_mat.set_shader_parameter("cloud_warm", look.cloud_warm)
+	sky_mat.set_shader_parameter("cloud_cover", look.get("cloud_cover", 0.0))
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
@@ -333,6 +338,31 @@ func _add_probe() -> void:
 	probe.enable_shadows = true
 	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 	add_child(probe)
+
+
+## 朝西的橱窗反射：对街拍一张清楚的照片，玻璃着色器按反射方向去查。只拍一次。
+func _add_street_shot() -> void:
+	var shot := SubViewport.new()
+	shot.size = Vector2i(1536, 768)
+	shot.world_3d = get_world_3d()
+	shot.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(shot)
+	var cam := Camera3D.new()
+	cam.position = STREET_EYE
+	cam.rotation = Vector3(0, PI / 2, 0)
+	cam.fov = 80.0
+	cam.near = 0.1
+	cam.far = 2000.0
+	shot.add_child(cam)
+	cam.make_current()
+	for m: ShaderMaterial in materials.values():
+		if m.shader == TOON.glass:
+			m.set_shader_parameter("street_shot", shot.get_texture())
+			m.set_shader_parameter("street_eye", STREET_EYE)
+	# 等全局光收敛再定格
+	for i in STREET_FRAMES:
+		await RenderingServer.frame_post_draw
+	shot.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func _add_camera() -> void:

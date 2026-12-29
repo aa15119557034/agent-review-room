@@ -37,6 +37,9 @@ uniform float mottle_amount = 0.0;
 uniform float block_tone = 0.0;
 // 铺地贴图自身的反差：砖和砖的深浅、砖缝
 uniform float map_contrast = 1.0;
+// 对街的照片：从 street_eye 朝 -x 拍，竖向 80 度，宽是高的两倍
+uniform sampler2D street_shot : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec3 street_eye;
 uniform bool clip_loose_wires = false;
 
 // 三段明暗，数值取自 three.js 版 toon.json
@@ -110,7 +113,7 @@ void fragment() {
 	}
 	if (mottle_amount > 0.0) {
 		float m = texture(mottle_map, UV2 / 7.0).r - textureLod(mottle_map, UV2 / 7.0, 9.0).r;
-		c.rgb *= max(1.0 + m * mottle_amount * 1.6, 0.4);
+		c.rgb *= max(1.0 + m * mottle_amount * 1.6, 0.72);
 		rough = clamp(rough - smoothstep(0.0, 0.25, -m) * 0.35, 0.3, 0.95);
 	}
 	if (block_tone > 0.0) {
@@ -138,11 +141,12 @@ void fragment() {
 	// 斜向的反光带，新海诚式的玻璃
 	float along = (world_position.x + world_position.z) * 0.9 + world_position.y * 0.75;
 	float streak = smoothstep(0.42, 0.5, sin(along * 2.1) * 0.6 + sin(along * 5.3 + 1.0) * 0.4) * streaks;
-	ALPHA = clamp(haze + pow(1.0 - facing, 4.0) * 0.4 + streak * 0.05, 0.0, 0.9);
+	// 正对时反射三成，斜看更多；反光带里再多一些
+	float mirror = (0.30 + 0.45 * pow(1.0 - facing, 3.0) + streak * 0.22) * (1.0 - frost);
+	ALPHA = clamp(haze + mirror * 0.55, 0.0, 0.9);
 	PREMUL_ALPHA_FACTOR = 1.0;
 	c.rgb *= haze;
-	c.rgb += streak * 0.05;
-	rough = 0.05;
+	rough = 0.0;
 	SPECULAR = 1.0;
 #else
 	SPECULAR = 0.35;
@@ -152,9 +156,16 @@ void fragment() {
 	// 粗糙度 1 留给植物，后面的描边据此跳过
 	ROUGHNESS = foliage ? 1.0 : min(rough, 0.95);
 #ifdef GLASS
-	// 橱窗比真玻璃多反射一点，反射色由这份底色决定
-	METALLIC = 0.22 * (1.0 - frost);
-	ALBEDO = mix(c.rgb, vec3(0.75, 0.85, 1.0), 0.13 * (1.0 - frost));
+	// 当金属算，反射量就由底色直接决定
+	// 朝街的橱窗改用对街照片，不然反射糊成一片
+	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	vec3 r = reflect(normalize(world_position - CAMERA_POSITION_WORLD), wn);
+	float to_street = smoothstep(0.85, 0.95, -wn.x) * step(r.x, -0.05);
+	vec3 seen = world_position + r * ((-13.0 - world_position.x) / min(r.x, -0.05)) - street_eye;
+	vec2 at = 0.5 + vec2(-seen.z * 0.5, -seen.y) / (-seen.x * 2.0 * tan(radians(40.0)));
+	vec3 street = texture(street_shot, clamp(at, 0.002, 0.998)).rgb;
+	METALLIC = 1.0 - frost;
+	ALBEDO = mix(c.rgb, vec3(0.94, 0.97, 1.0) * mirror * (1.0 - to_street), 1.0 - frost);
 #else
 	METALLIC = metallic_value;
 #endif
@@ -163,7 +174,9 @@ void fragment() {
 		e *= texture(emission_map, UV).rgb;
 	}
 	EMISSION = e + c.rgb * fill + (foliage ? c.rgb * leaf_glow : vec3(0.0));
-#ifndef GLASS
+#ifdef GLASS
+	EMISSION += street * mirror * to_street * 1.1;
+#else
 	if (foliage) {
 		BACKLIGHT = c.rgb * 0.35;
 	}
