@@ -30,7 +30,6 @@ export function shaderOrder(programOf) {
 
 const own = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
 
-/** Merge the still parts of `root` that share material and flags. Returns how many meshes went away. */
 const plain = (o) => {
   const { geometry: g, material: m } = o;
   return o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(m) && !m.isShaderMaterial && !m.transparent && !g.isInstancedBufferGeometry && !o.children.length
@@ -120,6 +119,7 @@ function oneMaterial(from) {
   return m;
 }
 
+/** Merge the still parts of `root` that share material and flags. Returns how many meshes went away. */
 export function mergeStill(root, size = 0) {
   root.updateWorldMatrix(true, true);
   const back = root.matrixWorld.clone().invert(), groups = new Map();
@@ -151,12 +151,38 @@ export function mergeStill(root, size = 0) {
   return gone;
 }
 
+/** Plants sway by the height above their own root, so they keep their own shape and place: the same tuft drawn many times becomes instances. */
+export function instancePlants(root) {
+  root.updateWorldMatrix(true, true);
+  const back = root.matrixWorld.clone().invert(), groups = new Map(), move = new THREE.Matrix4();
+  root.traverse((o) => {
+    const { geometry: g, material: m } = o;
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(m) || !/^vegetation-/.test(m.name) || m.transparent || m.isShaderMaterial || g.isInstancedBufferGeometry || o.children.length || !o.visible
+      || !o.frustumCulled || own(o, 'onBeforeRender') || own(o, 'onAfterRender') || o.customDepthMaterial || o.userData.sway || o.matrixWorld.determinant() <= 0) return;
+    const key = [g.uuid, m.uuid, flags(o)].join('|');
+    groups.has(key) ? groups.get(key).push(o) : groups.set(key, [o]);
+  });
+  let gone = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const from = list[0], mesh = new THREE.InstancedMesh(from.geometry, from.material, list.length);
+    list.forEach((o, i) => { mesh.setMatrixAt(i, move.multiplyMatrices(back, o.matrixWorld)); o.removeFromParent(); });
+    for (const k of ['name', 'castShadow', 'receiveShadow', 'renderOrder', 'userData']) mesh[k] = from[k];
+    mesh.layers.mask = from.layers.mask;
+    mesh.computeBoundingSphere(); mesh.computeBoundingBox();
+    root.add(mesh);
+    mesh.updateMatrixWorld(true);
+    gone += list.length - 1;
+  }
+  return gone;
+}
+
 export function installDrawOrder({ renderer, scene, roots, still = [] }) {
   if (new URLSearchParams(location.search).get('order') === 'off') return null;
   const order = shaderOrder((material) => renderer.properties.get(material).currentProgram?.id);
   renderer.setOpaqueSort(order.sort);
-  const stats = { merged: 0, colours: 0 };
-  for (const [root, size] of roots) if (root) { stats.colours += mergeColours(root, size); stats.merged += mergeStill(root, size); }
+  const stats = { merged: 0, colours: 0, plants: 0 };
+  for (const [root, size] of roots) if (root) { stats.colours += mergeColours(root, size); stats.merged += mergeStill(root, size); if (!size) stats.plants += instancePlants(root); }
   // The street and the bushes stand still, but three walks through every object of the scene each frame to see whether it moved.
   scene.updateMatrixWorld();
   for (const root of still) if (root) root.updateMatrixWorld = function (force) { if (force) THREE.Object3D.prototype.updateMatrixWorld.call(this, true); };

@@ -254,8 +254,8 @@ async function init() {
   Object.assign(sun.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 1, far: 400 });
   sun.shadow.bias = -0.0002;
   // At grazing incidence the W-beam folds shadow each other within the
-  // PCF footprint. Offset evening receivers by one shadow texel.
-  sun.shadow.normalBias = timeOfDay === 'evening' ? (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x : 0.035;
+  // PCF footprint. Offset evening receivers by one shadow texel. The lab goes through all hours, so always there.
+  sun.shadow.normalBias = timeOfDay === 'evening' || new URLSearchParams(location.search).get('lab') === '1' ? (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x : 0.035;
   skyFill = night ? new THREE.HemisphereLight(0x789bdf, 0x3b405c, 0.62)
     : evening ? new THREE.HemisphereLight(0xa6b4e8, 0x80758e, 1.42) : new THREE.HemisphereLight(0xcfe0ff, 0xa89c94, 1.05);
   scene.add(sun, sun.target, skyFill);
