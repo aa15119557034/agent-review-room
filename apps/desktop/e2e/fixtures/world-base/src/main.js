@@ -703,7 +703,9 @@ async function init() {
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       // Use the new pose, including jumps and turns. Retain a missed update
       // until the first frame that can sample it, even between regular ticks.
-      if (shadowDue && canSeeSunShadow()) {
+      // In the lab a refresh waits for a round of reflections to end, and for clouds that hide the sun to open again.
+      const lab = worldBase.lab, wait = lab && worldBase.ready && (!lab.shots.idle || lab.sky.sun < 0.15);
+      if (shadowDue && !wait && canSeeSunShadow()) {
         renderer.shadowMap.needsUpdate = true;
         shadowDue = false;
       }
@@ -739,7 +741,7 @@ async function init() {
       if (shadowStatic || shadowEvery > 0) {
         shadowFrames++;
         if (shadowFrames === 3) renderer.shadowMap.autoUpdate = false;
-        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) {
+        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % (worldBase.lab && deferOffscreen ? 2 * shadowEvery : shadowEvery) === 0) {
           if (deferOffscreen) shadowDue = true;
           else renderer.shadowMap.needsUpdate = true;
         }

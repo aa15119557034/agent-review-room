@@ -6,8 +6,9 @@ import { fxUniforms } from './fx-lab.js';
 // 实验区的天气（只在 ?lab=1 时安装）。风云雨雾尘雪和强度滑条沿用主世界的那套，云和天色在 light-sky.js，这里补三样：
 //   1 水池：雨点涟漪和风浪（涟漪分层参考 Lagarde 的雨天系列）；
 //   2 园子里朝上的面积雪、淋雨后变暗（主世界那套只管原有的街道和屋顶）；
-//   3 天气变了就重拍玻璃、路面和水池的反射，每六帧拍一个面；渐变途中只拍离人近的那一组（街面或水池），最多约十秒一轮，停下来后两组都补一轮。
+//   3 天气变了就重拍玻璃、路面和水池的反射，每六帧拍一个面；渐变途中只拍离人近的那一组（街面或水池），最多约十秒一轮，停下来后近的先补一轮，约四秒后再补远的那组。
 
+const REST = 240; // steady frames before the far group follows
 const ROUND = 600; // frames between two rounds of reflections while the weather is changing
 
 export function createLabWeather({ station, worldBase, weather, shots, sun }) {
@@ -17,7 +18,7 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
   labUniforms.uLbGroundY.value = at.y + worldBase.garden.floor;
   const water = worldBase.garden.water.material.uniforms;
   const look = () => ['cloud', 'rain', 'fog', 'dust', 'snow', 'wet'].map((k) => weather.state[k]);
-  let shot = look(), last = shot, still = 0, since = ROUND, pending = false; // pending: only the near group has seen the latest change
+  let shot = look(), last = shot, still = 0, since = ROUND, pending = false, far = ''; // pending: the change is not over; far: the group that still shows the old weather
   let fxWet, applied;
   return {
     update() {
@@ -48,12 +49,10 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
       last = now;
       since++;
       // Fading: a new round now and then. Settled: one more if the last one missed the end of the change.
-      if (still === 3 && pending) { pending = false; shot = now; since = 0; shots.start(); }
-      else if (off(shot, 0.2) && since > ROUND) {
-        const eye = worldBase.camera.position;
-        shot = now; since = 0; pending = true;
-        shots.start(Math.hypot(eye.x - at.x - POND.x, eye.z - at.z - POND.z) < 18 ? 'pond' : 'street');
-      } else if (still === 10 && off(shot, 0.02)) { shot = now; since = 0; shots.start(); }
+      const eye = worldBase.camera.position, near = Math.hypot(eye.x - at.x - POND.x, eye.z - at.z - POND.z) < 10 ? 'pond' : 'street';
+      if (far && still > REST) { shots.start(far); far = ''; }
+      else if (still === 3 && pending || still === 10 && off(shot, 0.02)) { pending = false; far = near === 'pond' ? 'street' : 'pond'; shot = now; since = 0; shots.start(near); }
+      else if (off(shot, 0.2) && since > ROUND) { pending = true; shot = now; since = 0; shots.start(near); }
       if (!worldBase.lab.sky.volume?.rushing) shots.step(); // reflect the new sky, and not in the same frames
     },
   };

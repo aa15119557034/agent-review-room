@@ -125,7 +125,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   const tint = vec(), c = vec(), haze = worldBase.look.pipeline.finalMat.uniforms.uLandHaze.value;
   const shape = Object.fromEntries(CLOUD_KEYS.map((key) => [key, 0])), sheetSun = vec();
   let turn = 0, beam = 1;
-  const lab = { table, patched, volume, looks: null, fill: 1, air: 0, period, get paints() { return paints; }, setHour(clock) { Object.assign(period, clock.period); beam = clock.beam; } };
+  const lab = { table, patched, volume, looks: null, fill: 1, sun: 1, air: 0, period, get paints() { return paints; }, setHour(clock) { Object.assign(period, clock.period); beam = clock.beam; } };
 
   // Runs in place of the weather's own sky tinting. clear = this hour's values without any weather.
   weather.setSkyPainter((dt, clear, air) => {
@@ -152,6 +152,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     }
     lab.air = sum.air;
     lab.fill = sum.fill * (1 - 0.45 * period.night);
+    lab.sun = sum.sun;
     streetBeamK.value = beam * sum.sun; // the painted sun patch on the road needs a sun
     const flash = weather.uniforms.uClimateFx.value.x;
 
