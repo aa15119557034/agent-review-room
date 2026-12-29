@@ -35,6 +35,8 @@ import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
 import { installLeaves } from './lab-leaves.js';
+import { createLabDressing } from './lab-dressing.js';
+import { installLabRoad } from './lab-road.js';
 import { installSmallThings } from './lab-small.js';
 import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
 import * as layoutModule from '../upstream/sakuragaoka/src/world/layout.js';
@@ -374,6 +376,8 @@ async function init() {
     worldBase.labVans = await createLabVans({ scene, station });
     worldBase.labUpper = await createLabUpper({ scene, station, garden: GARDEN_LOT, hour: () => worldBase.lab?.hour ?? 14 });
     worldBase.labStreetEnd = await createLabStreetEnd({ scene, station });
+    if (new URLSearchParams(location.search).get('dressing') !== 'old') worldBase.labDressing = await createLabDressing({ scene, station });
+    worldBase.labDressing?.update(worldBase.lab?.hour ?? 14);
     if (station.homePanes) worldBase.labHomes = createHomeLights({ station, hour: worldBase.lab?.hour ?? 14 });
   }
   // Round 11: the shop-room boxes are installed after the town edge is built (the laundromat registers its room there). No program
@@ -564,6 +568,7 @@ async function init() {
   if (toonEnabled() && signLinesEnabled(worldBase.toon27?.params)) worldBase.toonSigns = markSignMaterials(scene);
   // Stone tones, brush patches and joints per material; before the cubes so they see them too.
   worldBase.surfacePaint = paintSurfaces(scene);
+  if (labEnabled() && new URLSearchParams(location.search).get('road') !== 'old') worldBase.labRoad = installLabRoad(station);
   // Round 22: render the zone cubes last, once the whole world (glows, signs, weathering, toon chunks) is final and before the
   // first frame, so every screenshot after worldBase.ready sees the same cubes.
   const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
@@ -832,6 +837,7 @@ async function init() {
       weather.update(0, worldBase.walker);
       setSunBounce(state.hour);
       worldBase.labHomes?.update(state.hour);
+      worldBase.labDressing?.update(state.hour);
       tintSunBounce(sun.color, sun.intensity);
       shots.start();
       return state;
