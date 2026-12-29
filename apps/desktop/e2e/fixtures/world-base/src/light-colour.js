@@ -88,9 +88,9 @@ function warmSakura(scene) {
           ${all}`)
           .replace('vec3( 0.13, 0.12, 0.17 )', 'uSakuraFill * vec3( 0.24, 0.10, 0.09 )')
           // Pink petals pass the red part of the sky light on to each other; without that, shade turns violet.
-          .replace('vec3 outgoingLight =', 'reflectedLight.indirectDiffuse *= vec3( 1.16, 0.95, 0.74 );\n\tvec3 outgoingLight =');
+          .replace('vec3 outgoingLight =', 'reflectedLight.indirectDiffuse *= vec3( 1.09, 0.97, 0.88 );\n\tvec3 outgoingLight =');
       };
-      material.color.multiply(new THREE.Color().setRGB(1.24, 0.95, 0.82)); // 紫往粉拉
+      material.color.multiply(new THREE.Color().setRGB(1.06, 0.99, 0.96)); // 紫往粉拉一点；多了会变成橙粉
       material.needsUpdate = true;
     }
   });

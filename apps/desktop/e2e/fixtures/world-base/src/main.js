@@ -29,6 +29,7 @@ import { createLabSky } from './light-sky.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
+import { installLeaves } from './lab-leaves.js';
 import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
 import * as layoutModule from '../upstream/sakuragaoka/src/world/layout.js';
 import { createStation } from './station.js';
@@ -453,7 +454,7 @@ async function init() {
     { name: 'lab-ramen-near', label: '实验区 · 拉面店食品柜', fov: 40, position: toWorld([4.4, 2.35, 45.0]), target: toWorld([6.4, 1.85, 45.2]) },
     { name: 'lab-cafe-near', label: '实验区 · 咖啡店露台', fov: 52, position: toWorld([4.0, 1.65, 8.6]), target: toWorld([7.2, 1.05, 9.6]) },
     { name: 'lab-books-near', label: '实验区 · 书店杂志架', fov: 52, position: toWorld([-3.7, 2.2, 34.4]), target: toWorld([-6.6, 1.55, 33.6]) },
-    { name: 'lab-back', label: '实验区 · 园子北侧', fov: 52, position: toWorld([13.5, 3.6, 33]), target: toWorld([10.5, 1.2, 22]) },
+    { name: 'lab-back', label: '实验区 · 园子北侧', fov: 52, position: toWorld([12.7, 2.5, 30.2]), target: toWorld([10.2, 1.5, 22.6]) },
     { name: 'sample-e-harbour', label: 'E · 拉克港码头', fov: 57, position: [-49.3148, 6.0969, 1121.5], target: [-24, 7.2, 1123.5] },
     { name: 'sample-f-hillside', label: 'F · 东部山麓草坡', fov: 57, position: [1040.6682, 61.5086, 591.5865], target: [1062, 102.7783, 490] },
     { name: 'sample-g-rail', label: 'G · 铁路北侧小路', fov: 57, position: [337.8563, 9.6, 844.5], target: [268, 10.55, 857] },
@@ -488,6 +489,7 @@ async function init() {
     if (view) setView(view.name);
   });
   worldBase.sakuraCanopy5c = upgradeSakuraCanopy(station, labEnabled());
+  if (labEnabled() && new URLSearchParams(location.search).get('leaves') !== 'old') worldBase.labLeaves = installLeaves(scene, station);
   if (evening) {
     worldBase.eveningGlow = applyEveningGlow(scene, look);
     if (night) worldBase.stationNightArt = applyStationNightArt(scene);

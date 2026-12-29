@@ -9,13 +9,33 @@ import { heightAt as stationHeight } from '../upstream/sakuragaoka/src/world/lay
 // 水面：平面反射（镜像相机再画一遍）＋几组正弦波扰动＋Schlick 菲涅耳。
 
 /** The cleared lot in station-local metres. */
-export const LOT = Object.freeze({ x0: 6.05, x1: 18.2, z0: 21.6, z1: 33.2 });
+// Lot E3 itself: the side wall of the sweet shop (E2) stands at z 21.75 and the house beyond (E4) begins at z 30.4. Both stay whole.
+export const LOT = Object.freeze({ x0: 6.05, x1: 18.2, z0: 22.0, z1: 30.35 });
 export const POND = { x: 11.4, z: 26.6, rx: 3.6, rz: 3.2 };
 
 // Awning, banners and vending stands of the removed shop hang over the pavement: clear those above knee height too.
-// The removed house's block wall also runs a few metres past the lot along the pavement.
-const inLot = (x, z, up = 0) => (x > (up > 0.3 ? 4.9 : LOT.x0) && x < LOT.x1 && z > LOT.z0 && z < LOT.z1)
-  || (x > 4.9 && x < 8.6 && z >= LOT.z1 && z < 36.5 && up > 0.05 && up < 1.8);
+const inLot = (x, z, up = 0) => x > (up > 0.3 ? 4.9 : LOT.x0) && x < LOT.x1 && z > LOT.z0 && z < LOT.z1;
+
+/** The parts of a triangle outside the lot, as polygons of corner weights. Big paving triangles would leave a hole or a flap otherwise. */
+function outsideLot(corners) {
+  const at = (w, axis) => w[0] * corners[0][axis] + w[1] * corners[1][axis] + w[2] * corners[2][axis];
+  const cut = (poly, axis, limit, sign) => { // keep sign * (value - limit) >= 0
+    const out = [];
+    poly.forEach((a, i) => {
+      const b = poly[(i + 1) % poly.length], da = sign * (at(a, axis) - limit), db = sign * (at(b, axis) - limit);
+      if (da >= 0) out.push(a);
+      if (da * db < 0) out.push(a.map((v, k) => v + (b[k] - v) * da / (da - db)));
+    });
+    return out;
+  };
+  let rest = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const pieces = [];
+  for (const [axis, limit, sign] of [[0, LOT.x0, -1], [0, LOT.x1, 1], [1, LOT.z0, -1], [1, LOT.z1, 1]]) {
+    pieces.push(cut(rest, axis, limit, sign));
+    rest = cut(rest, axis, limit, -sign);
+  }
+  return rest.length > 2 ? pieces.filter((p) => p.length > 2) : null; // null: the triangle does not touch the lot
+}
 
 /** Drop every triangle and instance whose centre stands on the lot. Ground shaders stay. */
 function clearLot(scene, origin, keep, floor) {
@@ -49,15 +69,29 @@ function clearLot(scene, origin, keep, floor) {
     const total = index ? index.count : position.count;
     const groups = Array.isArray(mesh.material) && geometry.groups.length
       ? geometry.groups : [{ start: 0, count: total, materialIndex: 0 }];
-    const kept = [], keptGroups = [];
+    const kept = [], keptGroups = [], added = []; // added: [corner, corner, corner, weights]
     let removed = 0;
     for (const group of groups) {
       const start = kept.length;
       for (let t = group.start; t + 2 < Math.min(group.start + group.count, total); t += 3) {
         centre.set(0, 0, 0);
-        for (let k = 0; k < 3; k++) centre.add(v.fromBufferAttribute(position, at(t + k)).applyMatrix4(mesh.matrixWorld));
+        const corners = [];
+        let low = Infinity, high = -Infinity;
+        for (let k = 0; k < 3; k++) {
+          centre.add(v.fromBufferAttribute(position, at(t + k)).applyMatrix4(mesh.matrixWorld));
+          corners.push([v.x - origin.x, v.z - origin.z]);
+          low = Math.min(low, v.y); high = Math.max(high, v.y);
+        }
         centre.divideScalar(3);
-        if (inLot(centre.x - origin.x, centre.z - origin.z, centre.y - floor)) removed++;
+        const [a, b, c] = corners, area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+        const pieces = area > 0.8 && high - low < 0.6 && low - floor < 0.3 ? outsideLot(corners) : null;
+        if (pieces) {
+          for (const piece of pieces) for (let k = 1; k + 1 < piece.length; k++) for (const w of [piece[0], piece[k], piece[k + 1]]) {
+            kept.push(position.count + added.length);
+            added.push([at(t), at(t + 1), at(t + 2), w]);
+          }
+          removed++;
+        } else if (inLot(centre.x - origin.x, centre.z - origin.z, centre.y - floor)) removed++;
         else kept.push(at(t), at(t + 1), at(t + 2));
       }
       keptGroups.push({ start, count: kept.length - start, materialIndex: group.materialIndex });
@@ -65,6 +99,18 @@ function clearLot(scene, origin, keep, floor) {
     if (!removed) return;
     triangles += removed;
     const next = geometry.clone();
+    if (added.length) for (const [key, from] of Object.entries(geometry.attributes)) {
+      const n = from.itemSize, whole = from.normalized || !(from.array instanceof Float32Array);
+      const data = new from.array.constructor((from.count + added.length) * n);
+      for (let i = 0; i < from.count; i++) for (let j = 0; j < n; j++) data[i * n + j] = from.array[from.isInterleavedBufferAttribute ? i * from.data.stride + from.offset + j : i * n + j];
+      added.forEach(([p, q, r, w], i) => {
+        for (let j = 0; j < n; j++) {
+          const value = data[p * n + j] * w[0] + data[q * n + j] * w[1] + data[r * n + j] * w[2];
+          data[(from.count + i) * n + j] = whole ? Math.round(value) : value;
+        }
+      });
+      next.setAttribute(key, new THREE.BufferAttribute(data, n, from.normalized));
+    }
     next.setIndex(kept);
     next.clearGroups();
     if (Array.isArray(mesh.material)) for (const g of keptGroups) next.addGroup(g.start, g.count, g.materialIndex);
@@ -82,9 +128,9 @@ function blossomTexture(size = 512) {
   let seed = 7;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (const [count, radius, colours] of [
-    [70, 0.40, ['#d97f9e', '#e492ae']],
-    [60, 0.37, ['#f6b0c6', '#fcc4d5']],
-    [34, 0.30, ['#ffdfea', '#fff1f5']],
+    [70, 0.40, ['#e8a3ba', '#efb3c6']],
+    [60, 0.37, ['#f8cbd9', '#fcd9e3']],
+    [34, 0.30, ['#ffeff4', '#fffafb']],
   ]) {
     for (let i = 0; i < count; i++) {
       const a = random() * Math.PI * 2, d = Math.sqrt(random()) * radius * size;
@@ -99,7 +145,7 @@ function blossomTexture(size = 512) {
         g.ellipse(0, -r * 0.62, r * 0.46, r * 0.66, 0, 0, Math.PI * 2);
         g.fill();
       }
-      g.fillStyle = '#bd5580';
+      g.fillStyle = '#cf7896';
       g.beginPath();
       g.arc(0, 0, r * 0.2, 0, Math.PI * 2);
       g.fill();
@@ -111,6 +157,20 @@ function blossomTexture(size = 512) {
   texture.flipY = false;
   texture.anisotropy = 4;
   return texture;
+}
+
+/** Petals are thin: they pass the light on, so the side away from the sun stays pink instead of going maroon. */
+function blossomMaterial(toon) {
+  const material = toon({ map: blossomTexture(), alphaTest: 0.45, side: THREE.DoubleSide, name: 'vegetation-garden' });
+  material.customProgramCacheKey = () => 'garden-blossom';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      reflectedLight.directDiffuse *= vec3(.56, .6, .74);
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.42, .31, .33) * dot(irradiance, vec3(.21, .72, .07));
+    `);
+  };
+  return material;
 }
 
 function transplant(scene, parent, name, box, from, to, turn) {
@@ -450,6 +510,12 @@ export async function createGarden({ scene, station, island, city }) {
   const lawn = add(new THREE.ShapeGeometry(lawnShape).rotateX(-Math.PI / 2), toon(hd ? scanned('grass', 0x7ba552, 0.6, 0.6) : { map: grass }), cx, floor, cz, 'garden-lawn');
   lawn.castShadow = false;
 
+  // The lawn lies up to 20 cm above the pavement: a stone edging closes the step on all four sides.
+  const curb = surface('stone', 0xd2cabd, 1, 1);
+  for (const [long, deep, x, z] of [[0.16, d + 0.32, LOT.x0 - 0.08, cz], [0.16, d + 0.32, LOT.x1 + 0.08, cz], [w, 0.16, cx, LOT.z0 - 0.08], [w, 0.16, cx, LOT.z1 + 0.08]]) {
+    add(new THREE.BoxGeometry(long, 0.55, deep), curb, x, floor - 0.235, z, 'garden-curb');
+  }
+
   // Pond bed with pebbles, then the raised stone rim.
   const pebbles = speckle('#3c5a58', [['#6f8c84', 260, 5], ['#c9b991', 90, 4], ['#27413f', 160, 6]]);
   pebbles.repeat.set(0.5, 0.5);
@@ -466,7 +532,7 @@ export async function createGarden({ scene, station, island, city }) {
 
   // Stepping stones from the pavement to the bench side.
   for (let i = 0; i < 6; i++) {
-    const slab = add(new THREE.CylinderGeometry(0.42, 0.45, 0.07, 7), stones[(i + 1) % 3], 6.6 + i * 0.34, floor + 0.035, 31.9 - i * 0.12 - (i % 2) * 0.35, 'garden-step');
+    const slab = add(new THREE.CylinderGeometry(0.42, 0.45, 0.07, 7), stones[(i + 1) % 3], 6.6 + i * 0.34, floor + 0.035, 30.0 - i * 0.12 - (i % 2) * 0.35, 'garden-step');
     slab.rotation.y = i * 1.7;
   }
 
@@ -510,25 +576,24 @@ export async function createGarden({ scene, station, island, city }) {
     return object;
   };
   const jobs = [
-    plant('CommonTree_1', 16.9, 30.8, 4.6, 2.1),
+    plant('CommonTree_1', 17.0, 29.5, 4.6, 2.1),
     plant('CommonTree_3', 8.6, 22.7, 3.4, 1.2),
     plant('CommonTree_3', 17.2, 27.0, 3.9, 0.3),
   ].map((job) => job.then((tree) => { tree.scale.x *= 1.3; tree.scale.z *= 1.3; }));
   // The cherry: the kit's twisted tree with painted blossom clusters instead of its leaves.
   jobs.push(plant('TwistedTree_2', 15.6, 23.4, 5.2, 0.8).then((cherry) => {
-    const blossom = toon({ map: blossomTexture(), alphaTest: 0.45, side: THREE.DoubleSide,
-      emissive: 0x3a1a18, color: 0xfff4f0, name: 'vegetation-garden' });
+    const blossom = blossomMaterial(toon);
     cherry.scale.x *= 1.5;
     cherry.scale.z *= 1.5;
     cherry.traverse((o) => { if (o.isMesh && o.material.alphaTest > 0) o.material = blossom; });
   }));
-  for (const [i, [x, z]] of [[17.4, 25.2], [17.3, 29.1], [15.2, 31.9], [7.2, 23.4], [14.9, 22.4]].entries()) {
+  for (const [i, [x, z]] of [[17.4, 25.2], [17.6, 28.4], [13.3, 29.95], [7.2, 23.4], [14.9, 22.4]].entries()) {
     jobs.push(plant(i % 2 ? 'Bush_Common_Flowers' : 'Bush_Common', x, z, 0.85 + 0.25 * (i % 3), i * 2.3));
   }
   for (let i = 0; i < 90; i++) {
     const a = i * 2.39996, ring = 0.55 + (i % 5) * 0.19, [x, z] = shore(a, ring);
     const px = POND.x + x, pz = POND.z + z;
-    if (px < LOT.x0 + 0.5 || px > LOT.x1 - 0.3 || pz > LOT.z1 - 0.4 || pz < LOT.z0 + 0.3 || (px < 9 && pz > 30.8)) continue;
+    if (px < LOT.x0 + 0.5 || px > LOT.x1 - 0.3 || pz > LOT.z1 - 0.4 || pz < LOT.z0 + 0.3 || (px < 9 && pz > 28.9)) continue;
     const kind = i % 9;
     const name = kind === 0 ? 'Flower_3_Group' : kind === 3 || kind === 6 ? 'Flower_4_Group'
       : i % 2 ? 'Grass_Common_Short' : 'Grass_Wispy_Short';
@@ -550,7 +615,7 @@ export async function createGarden({ scene, station, island, city }) {
 
   // Stone lanterns: real emitters, so the light bake and the reflection both see them.
   const glow = toon({ color: 0xffd9a0, emissive: 0xffa94d, emissiveIntensity: 2.8 });
-  for (const [x, z] of [[7.4, 27.4], [15.4, 25.0], [12.6, 30.9], [8.7, 23.6], [16.9, 29.0]]) {
+  for (const [x, z] of [[7.4, 27.4], [15.4, 25.0], [12.4, 30.05], [8.7, 23.6], [16.0, 29.9]]) {
     add(new THREE.CylinderGeometry(0.11, 0.17, 0.62, 6), stones[1], x, floor + 0.31, z, 'garden-lantern');
     add(new THREE.BoxGeometry(0.3, 0.26, 0.3), glow, x, floor + 0.75, z, 'garden-lantern');
     add(new THREE.ConeGeometry(0.34, 0.2, 4), stones[0], x, floor + 0.98, z, 'garden-lantern').rotation.y = Math.PI / 4;
@@ -561,8 +626,8 @@ export async function createGarden({ scene, station, island, city }) {
   const copied = {};
   for (const [key, from, half, to, turn] of [
     ['picnic', [-41.6, 1119.1], [1.55, 1.6], [15.6, 28.2], -Math.PI / 2],
-    ['sign', [-41.35, 1125.12], [0.75, 1.3], [7.6, 30.4], Math.PI / 2 + 0.5],
-    ['lifebuoy', [-43.58, 1125.1], [0.85, 0.85], [9.9, 30.9], 2.6],
+    ['sign', [-41.35, 1125.12], [0.75, 1.3], [9.0, 29.95], Math.PI / 2 + 0.5],
+    ['lifebuoy', [-43.58, 1125.1], [0.85, 0.85], [10.9, 30.0], 2.6],
   ]) {
     const y = terrainY(from[0], from[1]);
     const box = new THREE.Box3(new THREE.Vector3(from[0] - half[0], y + 0.015, from[1] - half[1]),
@@ -571,28 +636,11 @@ export async function createGarden({ scene, station, island, city }) {
       new THREE.Vector3(origin.x + to[0], floor, origin.z + to[1]), turn);
   }
 
-  // Town work from batch 6c: the laundromat's stone steps (with their lamp hoods) and the rear-lane pennant string.
+  // Town work from batch 6c: the rear-lane pennant string.
   const shop = city.placements.find((p) => p.name === 'town-apartment-4f');
-  const stair = city.stats.connections.stairs.find((s) => s.name === 'town-apartment-4f-entry');
   const at = (x, y, z) => new THREE.Vector3(origin.x + x, y, origin.z + z);
   const local = (x0, y0, z0, x1, y1, z1) => new THREE.Box3(at(x0, origin.y + y0, z0), at(x1, origin.y + y1, z1));
-  const STEPS = { x: 11.6, z: 21.75 };
-  const rise = stair.top - stair.bottom;
-  copied.steps = transplant(scene, root, 'laundry-masonry',
-    local(stair.x - 1.75, stair.bottom - 0.15, stair.highZ - 0.1, stair.x + 1.75, stair.top + 0.15, stair.highZ + stair.steps * stair.tread + 0.15),
-    at(stair.x, origin.y + stair.bottom, stair.highZ), new THREE.Vector3(origin.x + STEPS.x, floor, origin.z + STEPS.z), 0);
-  // The treads are thin slabs; give them a solid stair and a small landing underneath.
-  for (let k = 0; k < stair.steps; k++) {
-    const h = (stair.steps - k) * stair.rise - 0.035;
-    add(new THREE.BoxGeometry(stair.width, h, stair.tread), stones[1], STEPS.x, floor + h / 2, STEPS.z + (k + 0.5) * stair.tread, 'garden-stair');
-  }
   const wood = surface('wood', 0x8a6650, 1, 1);
-  // The neighbouring shop lost the house that hid its open side: close it with a plaster wall, timber foot and tiled cap.
-  const wall = { x0: 6.1, x1: 10.45, z: LOT.z0 - 0.02 };
-  const wx = (wall.x0 + wall.x1) / 2, ww = wall.x1 - wall.x0;
-  add(new THREE.BoxGeometry(ww, 2.6, 0.14), surface('plaster', 0xe4d8c0, 2, 1.2), wx, floor + 1.3, wall.z, 'garden-wall');
-  add(new THREE.BoxGeometry(ww, 0.7, 0.18), wood, wx, floor + 0.35, wall.z, 'garden-wall');
-  add(new THREE.BoxGeometry(ww + 0.12, 0.14, 0.36), toon({ color: 0x55626a }), wx, floor + 2.67, wall.z, 'garden-wall');
   const BUNTING = { x: 15.4, z: 29.7, y: 2.35 };
   for (const [i, x] of [-1.02, 1.02].entries()) {
     add(new THREE.CylinderGeometry(0.05, 0.07, BUNTING.y + 0.1, 8), wood, BUNTING.x + x * 2, floor + (BUNTING.y + 0.1) / 2, BUNTING.z, 'garden-post');
