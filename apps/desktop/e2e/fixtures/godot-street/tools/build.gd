@@ -1,0 +1,295 @@
+extends SceneTree
+## 把 tools/pack.py 的中间文件存成 Godot 资源（assets/ 下的 .res、.scn、材质）。
+## 用法：godot --headless --path . --script res://tools/build.gd [-- --only=tex,mat,static,props,moving,plants,water,collision]
+
+const B := "res://build/"
+const A := "res://assets/"
+## 每种分类用的着色器和默认渲染顺序
+const CLASSES := {
+	"solid": ["toon", 0], "double": ["toon_double", 0], "cut": ["toon_cutout", 0], "leaf": ["toon_leaf", 0], "plant": ["toon_plant", 0], "plant2": ["toon_plant_double", 0],
+	"terrain": ["toon_terrain", 0], "wires": ["toon", 0], "ground": ["toon_ground", 0], "road": ["toon_road", 0], "glass": ["toon_glass", 5],
+	"blend0": ["toon_blend", 0], "blend1": ["toon_blend", 1], "blend2": ["toon_blend", 2], "blend3": ["toon_blend", 3],
+}
+## 能看见的最远距离（米，再加半个格子）。0 是不限。
+const BAND_RANGE := {0: 0.0, 1: 85.0, 2: 42.0, 3: 38.0}
+const NO_SHADOW := ["terrain", "wires", "glass", "blend0", "blend1", "blend2", "blend3"]
+
+var man: Dictionary
+var geo: FileAccess
+var mats := {}
+
+
+func _initialize() -> void:
+	var only := PackedStringArray()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			only = a.trim_prefix("--only=").split(",")
+	man = JSON.parse_string(FileAccess.get_file_as_string(B + "manifest.json"))
+	geo = FileAccess.open(B + "geometry.bin", FileAccess.READ)
+	for d in ["tex", "materials"]:
+		DirAccess.make_dir_recursive_absolute(A + d)
+	for step in ["tex", "mat", "static", "props", "moving", "plants", "water", "collision"]:
+		if only.size() and not step in only:
+			continue
+		var t := Time.get_ticks_msec()
+		call("_build_" + step)
+		print("%s %.1f s" % [step, (Time.get_ticks_msec() - t) / 1000.0])
+	quit()
+
+
+# ---- 贴图 ----
+
+func _build_tex() -> void:
+	for kind: String in man.textures:
+		var images: Array[Image] = []
+		images.resize(int(man.textures[kind]))
+		var work := func(i: int) -> void:
+			var img := Image.load_from_file(ProjectSettings.globalize_path(B + "tex/%s_%03d.png" % [kind, i]))
+			img.convert(Image.FORMAT_RGBA8)
+			img.generate_mipmaps(kind == "normal")
+			img.compress(Image.COMPRESS_BPTC, Image.COMPRESS_SOURCE_GENERIC)
+			images[i] = img
+		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(work, images.size(), 2))
+		var tex := Texture2DArray.new()
+		tex.create_from_images(images)
+		ResourceSaver.save(tex, A + "tex/array_%s.res" % kind, ResourceSaver.FLAG_COMPRESS)
+
+
+func _build_mat() -> void:
+	var n := int(man.params.count)
+	var img := Image.create_from_data(n, 4, false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(B + "params.bin"))
+	ResourceSaver.save(ImageTexture.create_from_image(img), A + "tex/params.res")
+	for cls: String in CLASSES:
+		var m := ShaderMaterial.new()
+		m.resource_name = cls
+		m.shader = load("res://shaders/%s.gdshader" % CLASSES[cls][0])
+		m.render_priority = CLASSES[cls][1]
+		m.set_shader_parameter("params", load(A + "tex/params.res"))
+		for s in ["2048", "1024", "512", "256"]:
+			m.set_shader_parameter("maps_" + s, load(A + "tex/array_%s.res" % s))
+		if cls in ["solid", "double", "plant2", "cut"]:
+			m.set_shader_parameter("normal_maps", load(A + "tex/array_normal.res"))
+		if cls == "ground" or cls == "road":
+			m.set_shader_parameter("mottle_map", load(A + "tex/surface-mottle.png"))
+		if cls == "ground":
+			m.set_shader_parameter("scan_color", load(A + "tex/scan-stone-color.jpg"))
+			m.set_shader_parameter("scan_normal", load(A + "tex/scan-stone-normal.jpg"))
+		if cls == "road":
+			m.set_shader_parameter("wet_mask", load(A + "tex/wet-road-mask.png"))
+		ResourceSaver.save(m, A + "materials/%s.tres" % cls)
+
+
+func _mat(cls: String) -> Material:
+	if not mats.has(cls):
+		mats[cls] = load(A + "materials/%s.tres" % cls)
+	return mats[cls]
+
+
+# ---- 网格 ----
+
+func _bytes(span: Array) -> PackedByteArray:
+	geo.seek(int(span[0]))
+	return geo.get_buffer(int(span[1]))
+
+
+func _arrays(s: Dictionary) -> Array:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = _bytes(s.pos).to_vector3_array()
+	a[Mesh.ARRAY_NORMAL] = _bytes(s.nrm).to_vector3_array()
+	a[Mesh.ARRAY_COLOR] = _bytes(s.col).to_color_array()
+	a[Mesh.ARRAY_TEX_UV] = _bytes(s.uv).to_vector2_array()
+	a[Mesh.ARRAY_TEX_UV2] = _bytes(s.uv2).to_vector2_array()
+	a[Mesh.ARRAY_CUSTOM0] = _bytes(s.mat).to_float32_array()
+	a[Mesh.ARRAY_INDEX] = _bytes(s.idx).to_int32_array()
+	return a
+
+
+func _mesh(surfaces: Dictionary, lods := true) -> ArrayMesh:
+	var im := ImporterMesh.new()
+	for cls: String in surfaces:
+		var flags: int = Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		if not surfaces[cls].fine: # 贴图坐标范围大的不压缩，招牌才不会错位
+			flags |= Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, _arrays(surfaces[cls]), [], {}, _mat(cls), cls, flags)
+	if lods:
+		im.generate_lods(25.0, 60.0, [])
+	return im.get_mesh()
+
+
+func _finish(n: GeometryInstance3D, cls: String, near: bool) -> void:
+	n.gi_mode = GeometryInstance3D.GI_MODE_STATIC if near and not cls in NO_SHADOW else GeometryInstance3D.GI_MODE_DISABLED
+	if cls in NO_SHADOW:
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _range(n: GeometryInstance3D, reach: float) -> void:
+	n.visibility_range_end = reach
+	n.visibility_range_end_margin = minf(6.0, reach * 0.12)
+	n.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+
+
+func _save(root: Node, file: String) -> void:
+	for n in root.find_children("*", "", true, false):
+		n.owner = root
+	var p := PackedScene.new()
+	p.pack(root)
+	print(file, " ", error_string(ResourceSaver.save(p, A + file, ResourceSaver.FLAG_COMPRESS)))
+
+
+func _build_static() -> void:
+	var root := Node3D.new()
+	root.name = "Static"
+	var meshes: Array = []
+	meshes.resize(man.static.size())
+	for i in man.static.size():
+		var e: Dictionary = man.static[i]
+		var n := MeshInstance3D.new()
+		n.name = e.name
+		n.mesh = _mesh({e.cls: e.surface}, not e.cls in ["leaf", "wires", "road", "ground", "terrain"] and not e.cls.begins_with("blend"))
+		_finish(n, e.cls, e.part != "far")
+		var band := int(e.band)
+		if BAND_RANGE[band] > 0.0:
+			var far_cell: bool = e.part == "far"
+			_range(n, BAND_RANGE[band] + (8.0 if band == 2 and not far_cell else 68.0 if far_cell else 17.0))
+			if band == 3: # 花团的另一半：不投影，另一半的影子已经够密
+				n.add_to_group("plant_detail", true)
+				n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if band >= 2: # 小件和花团的另一半放第 2 层，反射探头和橱窗照片不拍
+			n.layers = 2
+		if band == 2:
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if e.cls in ["leaf", "plant", "plant2"]:
+			n.add_to_group("wind", true)
+		if e.cls == "wires" and not e.part == "far":
+			_range(n, 130.0)
+		root.add_child(n)
+	var occ := OccluderInstance3D.new()
+	occ.name = "Occluder"
+	var shape := ArrayOccluder3D.new()
+	var v := _bytes(man.occluder).to_vector3_array()
+	var idx := PackedInt32Array(range(v.size()))
+	shape.set_arrays(v, idx)
+	occ.occluder = shape
+	root.add_child(occ)
+	_save(root, "street.scn")
+
+
+func _transform(m: Array) -> Transform3D:
+	return Transform3D(Vector3(m[0], m[1], m[2]), Vector3(m[3], m[4], m[5]), Vector3(m[6], m[7], m[8]), Vector3(m[9], m[10], m[11]))
+
+
+func _build_props() -> void:
+	var root := Node3D.new()
+	root.name = "Props"
+	for e: Dictionary in man.props:
+		var n := MeshInstance3D.new()
+		n.name = e.name
+		n.transform = _transform(e.matrix)
+		n.mesh = _mesh(e.surfaces)
+		n.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+		_range(n, clampf(float(e.size) * 45.0, 35.0, 180.0))
+		root.add_child(n)
+	_save(root, "props.scn")
+
+
+func _tree(e: Dictionary) -> Node3D:
+	var n: Node3D
+	if e.has("surfaces"):
+		var mi := MeshInstance3D.new()
+		mi.mesh = _mesh(e.surfaces, false)
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		var glassy: bool = e.surfaces.keys().all(func(k): return k in NO_SHADOW)
+		if glassy:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_range(mi, 130.0 if mi.mesh.get_aabb().size.length() < 6.0 else 300.0)
+		n = mi
+	else:
+		n = Node3D.new()
+	n.name = e.name
+	n.transform = _transform(e.matrix)
+	for c: Dictionary in e.children:
+		n.add_child(_tree(c))
+	return n
+
+
+func _build_moving() -> void:
+	var root := Node3D.new()
+	root.name = "Moving"
+	for item: Dictionary in man.moving:
+		var g := Node3D.new()
+		g.name = item.name
+		for c: Dictionary in item.children:
+			g.add_child(_tree(c))
+		root.add_child(g)
+	_save(root, "moving.scn")
+
+
+## 草、石子、轨枕：每种一个 MultiMesh，按格子切开
+func _build_plants() -> void:
+	var root := Node3D.new()
+	root.name = "Instances"
+	for e: Dictionary in man.instances:
+		var mesh := _mesh(e.surfaces, true)
+		var plant: bool = e.sway != null
+		for c: Dictionary in e.cells:
+			var f := _bytes(c.rows).to_float32_array()
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = mesh
+			mm.instance_count = int(c.count)
+			for i in int(c.count):
+				var r := f.slice(i * 15, i * 15 + 15)
+				mm.set_instance_transform(i, _transform(Array(r)))
+				mm.set_instance_color(i, Color(r[12], r[13], r[14]))
+			var n := MultiMeshInstance3D.new()
+			n.name = "%s_%s%s" % [String(e.name).validate_node_name(), c.cell, "" if c.near else "_far"]
+			n.multimesh = mm
+			n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			var tall: bool = float(e.height) > 2.5 or not c.near
+			if not e.shadow and not tall:
+				n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if c.near and not tall:
+				_range(n, (55.0 if plant else 40.0) + 17.0)
+				n.add_to_group("plant_detail", true)
+			if plant:
+				n.add_to_group("wind", true)
+			root.add_child(n, true)
+	_save(root, "instances.scn")
+
+
+func _build_water() -> void:
+	var root := Node3D.new()
+	root.name = "Water"
+	for e: Dictionary in man.water:
+		var s: Dictionary = e.surface
+		var a := _arrays(s)
+		a[Mesh.ARRAY_CUSTOM0] = null
+		var flags := 0
+		if s.has("flow"):
+			a[Mesh.ARRAY_CUSTOM0] = _bytes(s.flow).to_float32_array()
+			flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
+		var n := MeshInstance3D.new()
+		n.name = e.name
+		n.mesh = mesh
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		n.add_to_group("water", true)
+		root.add_child(n)
+	_save(root, "water.scn")
+
+
+func _build_collision() -> void:
+	var root := StaticBody3D.new()
+	root.name = "Ground"
+	for span: Array in man.collision:
+		var shape := ConcavePolygonShape3D.new()
+		shape.backface_collision = true
+		shape.set_faces(_bytes(span).to_vector3_array())
+		var c := CollisionShape3D.new()
+		c.shape = shape
+		root.add_child(c, true)
+	_save(root, "collision.scn")
