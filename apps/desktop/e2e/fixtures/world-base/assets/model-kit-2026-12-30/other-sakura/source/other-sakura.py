@@ -22,8 +22,7 @@ def dress(spec,lod,weeping):
     # Add a second spray along each terminal shoot. The 3-sided twigs
     # have two rings of four vertices plus two caps of three vertices.
     cards=3 if lod else 6
-    stems=[i for i,n in enumerate(wood.uv) if n==(0,1)]
-    starts=[i for i,j in zip(stems,stems[1:]+[len(wood.p)]) if j-i==14]
+    starts=[i for i,n in enumerate(wood.uv) if n==(0,1) and wood.uv[i+1]==(1/3,1)]
     assert len(starts)*cards*4==len(flowers.p)
     verts=flowers.p
     flowers.p=list(verts)
@@ -31,14 +30,44 @@ def dress(spec,lod,weeping):
     for i,start in enumerate(starts):
         root=wood.p[start:start+3].mean(0)
         tip=wood.p[start+7:start+10].mean(0)
-        for j in range(3 if lod else 7):
+        if weeping:
+            # Extend individual hanging stems below the scaffold; cards follow the stem.
+            end=root+(tip-root)*V(.83,1,.83)-Y*(.18+.41*(i%9)/8)
+            # Rotate the twig cross section with the droop direction.
+            old,new=unit(tip-root),unit(end-root)
+            x,y,z=np.cross(old,new)
+            skew=np.array([[0,-z,y],[z,0,-x],[-y,x,0]])
+            rot=np.eye(3)+skew+skew@skew/(1+old@new)
+            for j,p,q in [(start,root,root),(start+7,tip,end)]:
+                wood.p[j:j+7]=(wood.p[j:j+7]-p)@rot.T+q
+                wood.n[j:j+7]=wood.n[j:j+7]@rot.T
+            tip=end
+            facing=unit(V(tip[0],.7,tip[2]))
+            for j in range(cards):
+                idx=(i*cards+j)*4
+                p=verts[idx:idx+4]
+                center=root+(tip-root)*(.23+.76*j/(cards-1))
+                flowers.p[idx:idx+4]=center+(p-p.mean(0))*.72
+                flowers.n[idx:idx+4]=[facing]*4
+        extra=3 if lod else (8 if weeping else 11)
+        for j in range(extra):
             idx=(i*cards+j%cards)*4
             points=verts[idx:idx+4]
-            delta=(root-tip)*(.28+.055*j)
+            delta=(root-tip)*(.13+.68*j/extra)
             # Rotate the extra cluster around the stem, preserving petal size.
             axis=unit(tip-root)
             moved=2*np.outer((points-tip)@axis,axis)-(points-tip)
-            flowers.face(tip+delta+moved,flowers.uv[idx:idx+4],.83,[0,.55,1,.65])
+            if weeping:
+                moved=(moved-moved.mean(0))*.61
+            flowers.face(tip+delta+moved,flowers.uv[idx:idx+4],.91,[0,.55,1,.65])
+            flowers.n[-4:]=[flowers.n[idx]]*4
+    # Keep the authored outward normal on the front of each double-sided patch.
+    patches=np.asarray(flowers.p).reshape(-1,4,3)
+    normals=np.asarray(flowers.n)[::4]
+    geometric=np.cross(patches[:,1]-patches[:,0],patches[:,3]-patches[:,0])
+    reverse=np.sum(geometric*normals,axis=1)<0
+    patches[reverse]=patches[reverse][:,[0,3,2,1]]
+    flowers.p=patches.reshape(-1,3)
     allp=np.vstack([wood.p,flowers.p])
     scale=V(rx/max(abs(allp[:,0])),height/max(allp[:,1]),rz/max(abs(allp[:,2])))
     for m in parts.values():
@@ -55,4 +84,4 @@ items={}
 for name,spec in specs.items():
     for lod in [False,True]:
         items[name+('-lod1' if lod else '')]=dress(spec,lod,'weeping' in name)
-save(out/'other-sakura.glb',items,[material('warm-lenticel-bark'),material('sakura-sprays',1,alphaMode='MASK',alphaCutoff=.48,doubleSided=True)],textures())
+save(out/'other-sakura.glb',items,[material('warm-lenticel-bark',normalTexture=dict(index=2)),material('sakura-sprays',1,alphaMode='MASK',alphaCutoff=.48,doubleSided=True)],textures())
