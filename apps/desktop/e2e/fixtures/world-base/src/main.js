@@ -39,6 +39,8 @@ import { reflEnabled, bakeStreetZones, createReflControl } from './street-zones.
 import { createLook } from './look.js';
 import { LEVELS } from './upscale.js';
 import { installPace } from './frame-pace.js';
+import { installQuality } from './quality.js';
+import { createFrameCap } from './quality-options.js';
 import { installOcclusion, splitWide } from './occlude.js';
 import { installDrawOrder } from './draw-order.js';
 import { spreadShadow, spreadWanted } from './spread.js';
@@ -700,7 +702,9 @@ async function init() {
     look.pipeline.dispose();
     renderer.dispose();
   };
+  const frameCap = createFrameCap();
   function frame(now) {
+    if (!frameCap.pass(now)) { pendingFrame = requestAnimationFrame(frame); return; }
     const pace = worldBase.pace, dt = pace && worldBase.ready ? pace.smooth((now - last) / 1000) : Math.min((now - last) / 1000, 0.05);
     last = now;
     try {
@@ -761,7 +765,7 @@ async function init() {
       if (shadowStatic || shadowEvery > 0) {
         shadowFrames++;
         if (shadowFrames === 3) renderer.shadowMap.autoUpdate = false;
-        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % (worldBase.lab && deferOffscreen ? 2 * shadowEvery : shadowEvery) === 0) {
+        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % (worldBase.lab && deferOffscreen ? worldBase.quality?.shadowEvery ?? 2 * shadowEvery : shadowEvery) === 0) {
           if (deferOffscreen) shadowDue = true;
           else renderer.shadowMap.needsUpdate = true;
         }
@@ -844,6 +848,7 @@ async function init() {
       worldBase.occlusion = installOcclusion({ renderer, scene, camera, pipeline: look.pipeline });
     }
     worldBase.pace = installPace({ gl: renderer.getContext(), upscale: look.upscale, levels: LEVELS });
+    worldBase.quality = installQuality({ worldBase, look, sun, renderer, frameCap });
   }
   pendingFrame = requestAnimationFrame(frame);
 }

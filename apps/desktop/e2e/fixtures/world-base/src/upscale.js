@@ -226,6 +226,7 @@ export function installUpscale({ pipeline, camera }) {
     },
     out, fixed, target: now, materials: [[resolve, () => next], [sharpen, () => null]],
     get scale() { return pipeline.scale; },
+    get sharp() { return sharpen.uniforms.uSharp.value; }, set sharp(value) { sharpen.uniforms.uSharp.value = value; },
     /** The history is kept at screen size, so changing the internal size does not show as a jump. */
     setScale(scale) { if (scale !== pipeline.scale) useLevel(scale); },
     /** Make the buffers of every level now, so that a later change costs nothing. */

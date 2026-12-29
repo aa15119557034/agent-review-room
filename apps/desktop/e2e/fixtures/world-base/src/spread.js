@@ -45,6 +45,8 @@ export function spreadShadow({ renderer, scene, light, parts = 5 }) {
   return {
     get busy() { return !!job; },
     cancel() { job = null; ask = false; },
+    /** The map gets another size: the spare one is of no use any more. */
+    drop() { job = null; ask = false; spare?.dispose(); spare = null; },
     start() {
       if (job) return;
       const casters = [];

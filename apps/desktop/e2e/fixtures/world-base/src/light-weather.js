@@ -18,6 +18,7 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
   labUniforms.uLbGroundY.value = at.y + worldBase.garden.floor;
   const water = worldBase.garden.water.material.uniforms;
   const look = () => ['cloud', 'rain', 'fog', 'dust', 'snow', 'wet'].map((k) => weather.state[k]);
+  const follow = (group) => { if (worldBase.quality?.follow !== false) shots.start(group); };
   let shot = look(), last = shot, still = 0, since = ROUND, pending = false, far = ''; // pending: the change is not over; far: the group that still shows the old weather
   let fxWet, applied;
   return {
@@ -50,9 +51,9 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
       since++;
       // Fading: a new round now and then. Settled: one more if the last one missed the end of the change.
       const eye = worldBase.camera.position, near = Math.hypot(eye.x - at.x - POND.x, eye.z - at.z - POND.z) < 10 ? 'pond' : 'street';
-      if (far && still > REST) { shots.start(far); far = ''; }
-      else if (still === 3 && pending || still === 10 && off(shot, 0.02)) { pending = false; far = near === 'pond' ? 'street' : 'pond'; shot = now; since = 0; shots.start(near); }
-      else if (off(shot, 0.2) && since > ROUND) { pending = true; shot = now; since = 0; shots.start(near); }
+      if (far && still > REST) { follow(far); far = ''; }
+      else if (still === 3 && pending || still === 10 && off(shot, 0.02)) { pending = false; far = near === 'pond' ? 'street' : 'pond'; shot = now; since = 0; follow(near); }
+      else if (off(shot, 0.2) && since > ROUND) { pending = true; shot = now; since = 0; follow(near); }
       if (!worldBase.lab.sky.volume?.rushing) shots.step(); // reflect the new sky, and not in the same frames
     },
   };

@@ -84,10 +84,10 @@ export function createBeams({ look, camera, sun }) {
   material.needsUpdate = true;
   const toSun = new THREE.Vector3(), centre = new THREE.Vector3();
   return {
-    uniforms,
+    uniforms, on: true,
     /** air = density per metre, from the weather. */
     update(air) {
-      uniforms.uBeamAir.value = air;
+      uniforms.uBeamAir.value = this.on ? air : 0;
       const view = sun.shadow.camera;
       uniforms.uBeamSpan.value.set((view.right - view.left) / view.zoom, (view.top - view.bottom) / view.zoom, view.far - view.near);
       const k = sun.intensity * 0.9;

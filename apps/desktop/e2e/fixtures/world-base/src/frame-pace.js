@@ -9,7 +9,7 @@ export const BUDGET = Object.freeze({ over: 14, far: 17.5, room: 12 }); // GPU m
 
 /** Decides which level (0 = sharpest) to draw at from the measured GPU times. */
 export function createLevelControl({ levels, start, budget = BUDGET }) {
-  let level = start, quick = 0, slow = 0, hot = 0, since = 0, cameUp = false;
+  let level = start, quick = 0, slow = 0, hot = 0, since = 0, cameUp = false, best = 0, fixed = false;
   const barred = new Map(); // level → frames left
   // Measured on a 3060 (18.4 / 14.9 / 14.3 ms at 1 / 0.77 / 0.59): about a third of a frame follows the number of pixels, the rest is geometry.
   const expect = (ms, from, to) => ms * (0.65 + 0.35 * (levels[to] / levels[from]) ** 2);
@@ -21,6 +21,14 @@ export function createLevelControl({ levels, start, budget = BUDGET }) {
   return {
     get level() { return level; },
     get average() { return slow; },
+    /** The sharpest level it may use; `auto` off keeps to that one. Returns true when the level changed. */
+    limit(top, auto) {
+      best = top; fixed = !auto; barred.clear();
+      const to = fixed ? best : Math.max(level, best);
+      if (to === level) return false;
+      move(to); cameUp = false;
+      return true;
+    },
     /** One finished GPU frame. Returns true when the level changed. */
     add(ms) {
       since++;
@@ -28,7 +36,7 @@ export function createLevelControl({ levels, start, budget = BUDGET }) {
       if (!slow) quick = slow = ms;
       quick += (Math.min(ms, 40) - quick) * 0.2;
       slow += (Math.min(ms, 40) - slow) * 0.03;
-      if (since < 6) return false; // times measured before the change are still arriving
+      if (fixed || since < 6) return false; // times measured before the change are still arriving
       hot = quick > budget.over ? hot + 1 : 0;
       if (level < levels.length - 1 && (hot >= 8 || (quick > budget.far && hot >= 3))) {
         if (cameUp && since < 600) barred.set(level, 1800);
@@ -37,7 +45,7 @@ export function createLevelControl({ levels, start, budget = BUDGET }) {
         move(to);
         return true;
       }
-      if (level > 0 && since > 150 && !barred.has(level - 1) && Math.max(quick, expect(slow, level, level - 1)) < budget.over && expect(slow, level, level - 1) < budget.room) {
+      if (level > best && since > 150 && !barred.has(level - 1) && Math.max(quick, expect(slow, level, level - 1)) < budget.over && expect(slow, level, level - 1) < budget.room) {
         move(level - 1);
         return true;
       }
@@ -96,6 +104,7 @@ export function installPace({ gl, upscale, levels }) {
   const clock = createGpuClock(gl), smooth = createSmoothStep();
   const control = clock && upscale && !upscale.fixed ? createLevelControl({ levels, start: levels.indexOf(upscale.scale) }) : null;
   const history = new Float32Array(1200), cpu = new Float32Array(1200), draw = new Float32Array(1200);
+  const usual = levels.indexOf(upscale?.scale);
   let n = 0, frames = 0, began = 0, drawn = 0;
   return {
     smooth, history,
@@ -104,6 +113,12 @@ export function installPace({ gl, upscale, levels }) {
     drawing() { drawn = performance.now(); },
     get gpu() { return control?.average ?? history[(n + history.length - 1) % history.length]; },
     get scale() { return upscale?.scale ?? 1; },
+    /** The sharpest level allowed; auto off keeps to it. A card that cannot be timed starts no sharper than the usual level. */
+    limit(top, auto) {
+      if (!upscale || upscale.fixed) return;
+      if (!control) upscale.setScale(levels[auto ? Math.max(top, usual) : top]);
+      else if (control.limit(top, auto)) upscale.setScale(levels[control.level]);
+    },
     /** The last frame left room for work that can wait. */
     get calm() { return !n || history[(n - 1) % history.length] < 17; },
     begin() { began = performance.now(); clock?.begin(); },

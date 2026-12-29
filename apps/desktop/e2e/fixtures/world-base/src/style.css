@@ -165,3 +165,6 @@ kbd { font: 600 11px "Segoe UI"; border: 1px solid #ffffff8a; padding: 0 4px; bo
 }
 
 #fronts button:nth-last-child(-n+2) { grid-column: span 2 }
+select { font: inherit; font-size: 13px; color: var(--ink); width: 45%; min-height: 32px; padding: 3px 8px; border: 1px solid #254b5419; border-radius: 9px; background: #eaf2ed; cursor: pointer }
+#quality button { width: 100%; margin-top: 8px }
+#quality-load { margin-top: 8px; font-size: 12px; min-height: 3.7em }

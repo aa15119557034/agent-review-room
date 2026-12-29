@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadTable, loadModels, pickWeighted, makeMaterial, makeMaterialSet, makeBatch, makeBatches, partitionOpaqueInstances, limitInstancedDetailDistance, getAerial, getContext, hash32, rngFrom, fbm, noise2, smooth, focusFalloff } from './scatter-common.js';
+import { plantReach } from './quality-options.js';
 import { addStationLawn } from './transition.js';
 import { NANO_E } from '../upstream/sakuragaoka/src/world/environment/common.js';
 import { groundFor, SWARD_COOL, SWARD_WARM, SWARD_WARMTH, SWARD_DAPPLE, SWARD_PAINT_FIELD, SWARD_EXPOSURE } from './island-ground.js';
@@ -1073,17 +1074,18 @@ function makeTreeLod({ far: farModel, near, middle, list, params, materials, roo
     }
   }
   const nearDist = lodForce === 'far' ? -1 : lodForce === 'near' ? (params.nearForceDist ?? 400) : params.nearDist;
-  const cellList = [...cells.values()], reach = Math.max(0, nearDist + params.hysteresis);
-  let lastX = Infinity, lastZ = Infinity, nearCount = 0;
+  const cellList = [...cells.values()];
+  let far = 0, reach = 0, scale = 0, lastX = Infinity, lastZ = Infinity, nearCount = 0;
   const update = cam => {
     eye.set(cam.x, cam.z);
+    if (scale !== plantReach.value) { scale = plantReach.value; far = nearDist * scale; reach = Math.max(0, far + params.hysteresis); lastX = Infinity; }
     if (Math.hypot(cam.x - lastX, cam.z - lastZ) < params.step) return { near: nearCount, far: sorted.length - nearCount };
     lastX = cam.x; lastZ = cam.z;
     const cand = [];
     for (const c of cellList) {
       const dx = Math.max(c.minX - cam.x, 0, cam.x - c.maxX), dz = Math.max(c.minZ - cam.z, 0, cam.z - c.maxZ);
       if (dx * dx + dz * dz > reach * reach) continue;
-      for (const i of c.idx) { const t = sorted[i], d = Math.hypot(t.x - cam.x, t.z - cam.z); if (d < nearDist || (isNear[i] && d < reach)) cand.push([d, i]); }
+      for (const i of c.idx) { const t = sorted[i], d = Math.hypot(t.x - cam.x, t.z - cam.z); if (d < far || (isNear[i] && d < reach)) cand.push([d, i]); }
     }
     cand.sort((a, b) => a[0] - b[0]); if (cand.length > nearMax) cand.length = nearMax;
     const chosen = new Set(cand.map(c => c[1])), changed = new Set();
