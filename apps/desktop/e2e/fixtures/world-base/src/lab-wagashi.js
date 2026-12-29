@@ -1,62 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TAU, canvas, clearOld, flower, lathe, mergeByMaterial, random, woodGrain } from './shop-kit.js';
 
 // 实验区的样板店面：桜月堂（E2，和菓子店）门口（只在 ?lab=1 时安装，`?shopfront=old` 保留原来的）。
 // 拿掉圆球灌木、方盒子陈列台和旧立牌，换成 Poly Haven / Quaternius 的 CC0 盆、箱、桶、凳、灌木，
 // 免费包里没有的和菓子、纸灯笼、野点伞、立牌在这里用代码做。坐标是店铺自己的：x 沿街，z 朝马路，米。
 
-const TAU = Math.PI * 2;
 const inside = (x, z, y) => (x > -3.12 && x < -1.5 && z > -0.95 && z < -0.3 && y > 0.12 && y < 1.75) // display stand
   || (x > -3.25 && x < -2.1 && z > 0.22 && z < 0.95 && y > 0.06 && y < 1.3 && !(Math.hypot(x + 2.55, z - 0.6) < 0.03)) // ball bushes, not the flag pole
   || (x > -1.0 && x < -0.2 && z > 0.35 && z < 1.1 && y > 0.06 && y < 1.3); // the old folding board
-
-/** Drop the old pieces from the merged street meshes: every triangle whose centre lies in `inside`. */
-function clearOld(scene, frame, keep, ground) {
-  const toShop = frame.clone().invert(), box = new THREE.Box3(new THREE.Vector3(-3.3, -0.2, -1), new THREE.Vector3(-0.1, 1.8, 1.2)).applyMatrix4(frame);
-  const m = new THREE.Matrix4(), v = new THREE.Vector3(), c = new THREE.Vector3(), bounds = new THREE.Box3();
-  let triangles = 0;
-  scene.traverse((mesh) => {
-    if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || keep.has(mesh)) return;
-    const geometry = mesh.geometry, position = geometry.attributes.position, index = geometry.index;
-    if (!position || geometry.isInstancedBufferGeometry || Array.isArray(mesh.material)) return;
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
-    if (!bounds.copy(geometry.boundingBox).applyMatrix4(mesh.matrixWorld).intersectsBox(box)) return;
-    m.multiplyMatrices(toShop, mesh.matrixWorld);
-    const total = index ? index.count : position.count, at = (i) => (index ? index.getX(i) : i), kept = [];
-    for (let t = 0; t + 2 < total; t += 3) {
-      c.set(0, 0, 0);
-      for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(position, at(t + k)));
-      c.divideScalar(3).applyMatrix4(m);
-      if (!inside(c.x, c.z, c.y - ground(c.x, c.z))) kept.push(at(t), at(t + 1), at(t + 2));
-    }
-    if (kept.length === total) return;
-    triangles += (total - kept.length) / 3;
-    const next = geometry.clone();
-    next.setIndex(kept);
-    mesh.geometry = next;
-  });
-  return triangles;
-}
-
-function canvas(w, h, draw) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-/** Small repeatable random numbers. */
-const random = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-
-function flower(g, x, y, r, colour, heart = '#e06f92') {
-  g.save(); g.translate(x, y); g.fillStyle = colour;
-  for (let i = 0; i < 5; i++) { g.rotate(TAU / 5); g.beginPath(); g.ellipse(0, -r * 0.55, r * 0.4, r * 0.55, 0, 0, TAU); g.fill(); }
-  g.fillStyle = heart; g.beginPath(); g.arc(0, 0, r * 0.16, 0, TAU); g.fill(); g.restore();
-}
 
 // A cherry leaf wrapped round the back and underside of a rice cake.
 function leafGeometry() {
@@ -68,35 +20,6 @@ function leafGeometry() {
   }
   g.computeVertexNormals();
   return g;
-}
-
-function lathe(points, segments = 20) { return new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), segments); }
-
-/** Nothing here moves: one mesh per material instead of a hundred and fifty. */
-function mergeByMaterial(root) {
-  const groups = new Map(), back = root.matrixWorld.clone().invert(), done = [];
-  root.traverse((o) => {
-    if (!o.isMesh || o.isInstancedMesh) return;
-    const key = `${o.material.uuid}|${o.castShadow}`;
-    if (!groups.has(key)) groups.set(key, { material: o.material, cast: o.castShadow, parts: [] });
-    const from = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, part = new THREE.BufferGeometry();
-    for (const name of ['position', 'normal', 'uv']) {
-      const a = from.attributes[name];
-      const flat = new Float32Array(a.count * a.itemSize); // the kits may store packed or interleaved numbers
-      for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) flat[i * a.itemSize + k] = a.getComponent(i, k);
-      part.setAttribute(name, new THREE.BufferAttribute(flat, a.itemSize));
-    }
-    groups.get(key).parts.push(part.applyMatrix4(new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld)));
-    done.push(o);
-  });
-  for (const o of done) o.removeFromParent();
-  for (const { material, cast, parts } of groups.values()) {
-    const mesh = new THREE.Mesh(mergeGeometries(parts), material);
-    mesh.name = 'lab-wagashi';
-    mesh.castShadow = cast;
-    mesh.receiveShadow = true;
-    root.add(mesh);
-  }
 }
 
 export async function createLabWagashi({ scene, station, island }) {
@@ -119,7 +42,9 @@ export async function createLabWagashi({ scene, station, island }) {
   island.root.traverse((o) => keep.add(o));
   for (const mesh of station.groundBlend.meshes) keep.add(mesh);
   const base = { stand: ground(-1.35, -0.25), pots: ground(-3.3, 0.6), board: ground(-1.2, 0.7) };
-  const removed = clearOld(scene, root.matrixWorld, keep, (x, z) => (z < 0.1 ? base.stand : x < -1.5 ? base.pots : base.board));
+  const removed = clearOld({ scene, frame: root.matrixWorld, keep, inside,
+    area: new THREE.Box3(new THREE.Vector3(-3.3, -0.2, -1), new THREE.Vector3(-0.1, 1.8, 1.2)),
+    ground: (x, z) => (z < 0.1 ? base.stand : x < -1.5 ? base.pots : base.board) });
 
   const gradientMap = ctx.mat.gradientMap;
   const toon = (options) => new THREE.MeshToonMaterial({ gradientMap, ...options });
@@ -178,17 +103,7 @@ export async function createLabWagashi({ scene, station, island }) {
   const stand = new THREE.Group();
   stand.position.set(-2.3, base.stand, -0.6);
   root.add(stand);
-  const woodMap = canvas(256, 256, (g, w, h) => {
-    const r = random(11);
-    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 150; i++) {
-      const y = r() * h, a = 0.05 + r() * 0.13;
-      g.strokeStyle = `rgba(70,38,20,${a})`; g.lineWidth = 0.6 + r() * 2.2;
-      g.beginPath(); g.moveTo(0, y);
-      for (let x = 0; x <= w; x += 32) g.lineTo(x, y + Math.sin(x * 0.02 + i) * 3);
-      g.stroke();
-    }
-  });
+  const woodMap = woodGrain();
   const dark = toon({ color: 0x6b4630, map: woodMap }), light = toon({ color: 0xd9ad78, map: woodMap }), pale = toon({ color: 0xf0d3a2, map: woodMap });
   const W = 1.56;
   for (const x of [-W / 2 + 0.03, W / 2 - 0.03]) {
@@ -423,7 +338,7 @@ export async function createLabWagashi({ scene, station, island }) {
     for (const side of [1, -1]) {
       const leaf = new THREE.Group();
       leaf.position.set(0, 0.95, 0); leaf.rotation.set(-side * 0.2, side < 0 ? Math.PI : 0, 0);
-      if (side < 0) leaf.rotation.x = -0.2;
+      if (side < 0) { leaf.rotation.order = 'YXZ'; leaf.rotation.x = -0.2; } // the back leaf opens the other way
       board.add(leaf);
       const plate = add(new THREE.PlaneGeometry(0.47, 0.79), face, 0, -0.45, 0.018, leaf);
       plate.castShadow = false;
@@ -435,7 +350,7 @@ export async function createLabWagashi({ scene, station, island }) {
 
   await Promise.all(jobs);
   root.updateMatrixWorld(true);
-  mergeByMaterial(root);
+  mergeByMaterial(root, 'lab-wagashi');
   let triangles = 0, meshes = 0;
   root.traverse((o) => { if (o.isMesh) { meshes++; triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3 * (o.count ?? 1); } });
   return { root, removed, meshes, triangles: Math.round(triangles) };

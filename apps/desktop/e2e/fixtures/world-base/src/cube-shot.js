@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 
 // 立方体反射贴图分摊到多帧拍：一次拍完六个面会让那一帧卡六七十毫秒。
-// 贴图很小，拍的时候跳过在里面不到三个像素的东西和铺满全岛的草花、铁轨零件。`?shots=full` 不跳过，用来对比。
+// 贴图很小，拍的时候跳过在里面不到五个像素的东西和铺满全岛的草花、铁轨零件。`?shots=full` 不跳过，用来对比。
 
 const FULL = typeof location !== 'undefined' && new URLSearchParams(location.search).get('shots') === 'full';
 const COVER = /^(vegetation-|riverbank-|env-flora|rw-(clips|plates|stones))/;
-const SMALLEST = 3; // texels
+// 任何距离都不画：草皮；店门口的小摆件（花、书、面碗，倒影里认不出）；新雪面（下面的地本来就刷白了）。远处的草木整片不画，远山和地形还在。
+const NEVER = /sward|grass|^lab-snow$|^lab-shop$/, GREEN = /^vegetation-/, GREEN_REACH = 60; // metres
+const SMALLEST = 5; // texels
 const sphere = new THREE.Sphere(), eye = new THREE.Vector3();
 
 /** Hide what cannot be made out in a cube map of this size; returns the meshes to show again. */
@@ -20,7 +22,8 @@ function hideSmall(cube, scene) {
     if (!source.boundingSphere) source.computeBoundingSphere();
     sphere.copy(source.boundingSphere).applyMatrix4(mesh.matrixWorld);
     const small = 2 * sphere.radius < SMALLEST * texel * sphere.center.distanceTo(eye);
-    if (small || (COVER.test(mesh.name) && sphere.radius > 60)) hidden.push(mesh);
+    const far = GREEN.test(mesh.name) && sphere.center.distanceTo(eye) - sphere.radius > GREEN_REACH;
+    if (small || far || NEVER.test(mesh.name) || (COVER.test(mesh.name) && sphere.radius > 60)) hidden.push(mesh);
   });
   for (const mesh of hidden) mesh.visible = false;
   return hidden;
