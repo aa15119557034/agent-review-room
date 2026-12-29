@@ -121,6 +121,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
   - 绿篱和灌木的叶片（`src/lab-leaves.js`）原来只铺到 62 米，现在铺满整条街；`?leaves=old` 对照。
   - 住宅夜灯（`src/lab-homes.js`）：约一半的窗入夜亮起，全部窗合成一个网格，白天不画；`?homes=old` 对照。
   - 尽头的海边（`src/lab-street-end.js`，模型 `assets/street-kit-2026-12-29/street-end.glb`）：铺地、护栏、转弯镜、箭头牌、长椅、救生圈、松树，共两个网格，人能走到护栏边；`?end=old` 对照。
+  - 海边公寓的楼梯间（`src/facade-blocks.js` 的 `dressStairCore`，只在 `?lab=1`）：每层开窗、楼层缝、压顶、落水管、通风口、底层小门，并进原有网格，不加绘制次数；对全部用到 01/03/04 号立面的楼生效。`?cores=old` 对照，图 `49-stair-cores.jpg`。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ### 帧率目标和省性能的做法（2026-12-29 起）
