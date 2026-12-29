@@ -4,6 +4,7 @@ import { precipitation } from './precipitation.js';
 import { createWeatherSky } from './weather-sky.js';
 import { createWeatherRoofs } from './weather-roofs.js';
 import { createWeatherGround } from './weather-ground.js';
+import { fill } from './glass.js';
 import { createWeatherWind } from './weather-wind.js';
 
 function weatherPanel(model, apply, reset, signal) {
@@ -44,7 +45,7 @@ function weatherPanel(model, apply, reset, signal) {
     auto.checked = target.auto;
     for (const { button, field, key } of buttons) button.setAttribute('aria-pressed', String(target[field] === key));
     for (const { input, output, key, scale } of sliders) {
-      input.value = String(Math.round(target[key] * scale));
+      input.value = String(Math.round(target[key] * scale)); fill(input);
       output.value = input.value + (scale === 1 ? '°' : '%');
     }
     const sky = target.preset === 'custom' ? '自定' : presets[target.preset][0];

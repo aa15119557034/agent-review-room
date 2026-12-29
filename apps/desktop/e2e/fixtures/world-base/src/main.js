@@ -451,6 +451,7 @@ async function init() {
     { name: 'lab-shops', label: '实验区 · 店门口', fov: 50, position: toWorld([0.8, 1.7, 19]), target: toWorld([4.2, 1.6, 14]) },
     { name: 'lab-van', label: '实验区 · 小货车', fov: 50, position: toWorld([0.1, 1.55, 17.2]), target: toWorld([2.2, 0.95, 12.6]) },
     { name: 'lab-van-back', label: '实验区 · 小货车背面', fov: 50, position: toWorld([0.2, 1.55, 8.2]), target: toWorld([2.2, 0.95, 12.4]) },
+    { name: 'lab-vending', label: '实验区 · 贩卖机', fov: 46, position: toWorld([-1.9, 1.5, 15.6]), target: toWorld([-5.3, 0.95, 13.6]) },
     { name: 'lab-wagashi', label: '实验区 · 桜月堂正面', fov: 56, position: toWorld([-0.6, 1.75, 17.4]), target: toWorld([5.6, 1.75, 17.9]) },
     { name: 'lab-wagashi-near', label: '实验区 · 桜月堂陈列台', fov: 50, position: toWorld([3.75, 1.6, 16.2]), target: toWorld([5.45, 0.95, 15.92]) },
     { name: 'lab-cafe', label: '实验区 · 喫茶はるいろ正面', fov: 60, position: toWorld([-1.4, 1.75, 8.9]), target: toWorld([5.6, 1.75, 8.5]) },
@@ -758,7 +759,8 @@ async function init() {
         samples++;
       }
       worldBase.cameraMode = walker.view;
-      document.querySelector('#camera').textContent = `${walker.view === 'first' ? '第一' : '第三'}人称 · V`;
+      const label = `${walker.view === 'first' ? '第一' : '第三'}人称 · V`, button = document.querySelector('#camera');
+      if (button.textContent !== label) button.textContent = label; // an unchanged label must not redraw the glass
       if (samples && now - sampleStart >= 700) {
         const fps = 1000 * samples / (now - sampleStart);
         worldBase.frameStats = { fps, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };

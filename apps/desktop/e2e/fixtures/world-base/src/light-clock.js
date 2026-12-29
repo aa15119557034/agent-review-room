@@ -14,7 +14,7 @@ const KEYS = [
 ];
 const PERIOD = { afternoon: 'day', evening: 'dusk', night: 'night' };
 const LIGHTS = {
-  afternoon: { sun: [0xffe4c4, 2.1], fill: [0xcfe0ff, 0xa89c94, 1.05] },
+  afternoon: { sun: [0xfff8f0, 1.8], fill: [0xcfe0ff, 0xa89c94, 1.05] },
   evening: { sun: [0xffb367, 4.45], fill: [0xa6b4e8, 0x80758e, 1.42] },
   night: { sun: [0x9abaff, 0.38], fill: [0x789bdf, 0x3b405c, 0.62] },
 };

@@ -14,12 +14,13 @@ def reset():
     PALETTE.clear()
 
 parts = []  # (object, swatch or None, material group)
+item = ['']  # set item[0] to put the parts that follow into one of several models in the file
 def link(bm, name='part'):
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o)
     return o
 def add(o, colour, group='body', smooth=38, bend=True):
-    o['colour'] = colour or ''; o['group'] = group; o['smooth'] = smooth; o['bend'] = bend
+    o['colour'] = colour or ''; o['group'] = group; o['smooth'] = smooth; o['bend'] = bend; o['item'] = item[0]
     parts.append(o); return o
 def drop(*objects):
     for o in objects: bpy.data.objects.remove(o, do_unlink=True)
@@ -164,7 +165,7 @@ def warp(o, f):
     for v in o.data.vertices: v.co = f(v.co)
 
 # ------------------------------------------------------------ finishing
-def finish(out, name, bend=None, decal=None, glass=((.55, .68, .72), .22), ao=48, lamps=None):
+def finish(out, name, bend=None, decal=None, glass=((.55, .68, .72), .22), ao=48, lamps=None, floor=True):
     """One mesh per material group. Plain colours come from a palette texture, so the whole body is one material; baked shade sits in the vertex colours."""
     from PIL import Image
     import os, tempfile
@@ -190,7 +191,7 @@ def finish(out, name, bend=None, decal=None, glass=((.55, .68, .72), .22), ao=48
             t.links.new(c.outputs[0], b.inputs['Base Color']); t.links.new(q.outputs[0], s.inputs[0]); t.links.new(s.outputs[1], b.inputs['Roughness']); t.links.new(s.outputs[2], b.inputs['Metallic'])
             if group.startswith('lamp') or group.startswith('emissive'):
                 t.links.new(c.outputs[0], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = (lamps or {}).get(group, .25)
-        m.use_backface_culling = group != 'decal'
+        m.use_backface_culling = group not in ('decal', 'leaves')
         return m
     groups = {}
     for o in parts:
@@ -211,39 +212,42 @@ def finish(out, name, bend=None, decal=None, glass=((.55, .68, .72), .22), ao=48
         if not o.name.startswith(('panel', 'lathe')) and bm.calc_volume(signed=True) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces); bm.to_mesh(me)
         bm.free()
         me.shade_smooth(); me.set_sharp_from_angle(angle=math.radians(o['smooth']))
-        me.materials.clear(); groups.setdefault(o['group'], []).append(o)
-    root = bpy.data.objects.new(name, None); bpy.context.collection.objects.link(root)
-    made = {}
-    for group, list_ in groups.items():
+        me.materials.clear(); groups.setdefault((o['item'] or name, o['group']), []).append(o)
+    roots, materials, made = {}, {}, {}
+    for (which, group), list_ in groups.items():
+        if which not in roots: roots[which] = bpy.data.objects.new(which, None); bpy.context.collection.objects.link(roots[which])
+        if group not in materials: materials[group] = material(group)
         bpy.ops.object.select_all(action='DESELECT')
         for o in list_: o.select_set(True)
         bpy.context.view_layer.objects.active = list_[0]
         if len(list_) > 1: bpy.ops.object.join()
-        o = bpy.context.view_layer.objects.active; o.name = o.data.name = f'{name}-{group}'; o.data.materials.append(material(group)); o.parent = root; made[group] = o
+        o = bpy.context.view_layer.objects.active; o.name = o.data.name = f'{which}-{group}'; o.data.materials.append(materials[group]); o.parent = roots[which]; made[which, group] = o
         if group in ('body',) or group.startswith('lamp'):
             m = o.modifiers.new('n', 'WEIGHTED_NORMAL'); m.keep_sharp = True; m.weight = 60; bpy.ops.object.modifier_apply(modifier='n')
     if ao:
         scene = bpy.context.scene; scene.render.engine = 'CYCLES'; scene.cycles.samples = ao; scene.cycles.device = 'CPU'
         scene.world = bpy.data.worlds.new('w'); scene.world.light_settings.distance = .5
         ground = box((8, .01, 8), (0, -.005, 0)); ground.data.transform(Matrix.Rotation(math.pi / 2, 4, 'X'))
-        for g in ('glass', 'decal'):
-            if g in made: made[g].hide_render = True
-        o = made['body']; o.data.color_attributes.new('shade', 'FLOAT_COLOR', 'CORNER'); o.data.color_attributes.active_color_index = 0
-        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
-        scene.render.bake.target = 'VERTEX_COLORS'; bpy.ops.object.bake(type='AO')
-        for d in o.data.color_attributes['shade'].data:
-            q = min(1, d.color[0] / .92)
-            k = .35 + .65 * q; d.color = (k, k, k, 1)
-        drop(ground)
-        for g in ('glass', 'decal'):
-            if g in made: made[g].hide_render = False
-        t = o.data.materials[0].node_tree; b = t.nodes['Principled BSDF']; c = b.inputs['Base Color'].links[0].from_socket
+        bodies = [o for (_, g), o in made.items() if g == 'body']
+        if not floor: drop(ground)
+        scene.render.bake.target = 'VERTEX_COLORS'
+        for (which, group), o in made.items():
+            if group != 'body': continue
+            for (other, g), x in made.items(): x.hide_render = other != which or g in ('glass', 'decal')
+            o.data.color_attributes.new('shade', 'FLOAT_COLOR', 'CORNER'); o.data.color_attributes.active_color_index = 0
+            bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+            bpy.ops.object.bake(type='AO')
+            for d in o.data.color_attributes['shade'].data:
+                q = min(1, d.color[0] / .92); k = .35 + .65 * q; d.color = (k, k, k, 1)
+        for x in made.values(): x.hide_render = False
+        if floor: drop(ground)
+        t = materials['body'].node_tree; b = t.nodes['Principled BSDF']; c = b.inputs['Base Color'].links[0].from_socket
         v = t.nodes.new('ShaderNodeVertexColor'); v.layer_name = 'shade'; mix = t.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs[0].default_value = 1
         t.links.new(c, mix.inputs[6]); t.links.new(v.outputs[0], mix.inputs[7]); t.links.new(mix.outputs[2], b.inputs['Base Color'])
     bpy.ops.object.select_all(action='SELECT')
     os.makedirs(os.path.dirname(out), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_yup=True, use_selection=True, export_apply=True, export_vertex_color='MATERIAL', export_animations=False, export_cameras=False, export_lights=False, export_extras=False)
-    tris = {g: sum(len(p.vertices) - 2 for p in o.data.polygons) for g, o in made.items()}
+    tris = {g: sum(len(p.vertices) - 2 for p in o.data.polygons) for (_, g), o in made.items()} if len(roots) == 1 else {w: sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for (x, _), o in made.items() if x == w) for w in roots}
     print('MODEL', name, tris, sum(tris.values()), os.path.getsize(out)); return made
 
 def picture(path, eye, look, size=(1100, 800), fov=35, samples=48, sun=(2.2, 3.4, 2.6)):

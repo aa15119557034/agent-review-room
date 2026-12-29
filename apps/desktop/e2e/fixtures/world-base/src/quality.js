@@ -2,6 +2,7 @@ import { OPTIONS, PRESETS, SHADOWS, clean, presetOf, plantReach, readQuality, st
 import { LEVELS } from './upscale.js';
 import { fxUniforms } from './fx-lab.js';
 import { showPage } from './island-ui.js';
+import { segmented } from './glass.js';
 
 // 画质设置面板（设置 → 画质，只在 ?lab=1 时有）。只接已有的开关；选择记在浏览器里。
 
@@ -41,26 +42,29 @@ export function installQuality({ worldBase, look, sun, renderer, frameCap }) {
   section.setAttribute('role', 'tabpanel');
   section.setAttribute('aria-labelledby', 'tab-quality');
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-  const select = (choices, label) => {
-    const s = el('select', { ariaLabel: label });
-    choices.forEach(([, text], i) => s.append(el('option', { value: String(i), textContent: text })));
-    return s;
-  };
-  const names = Object.keys(PRESETS), preset = select([...names.map((n) => [n, PRESETS[n].label]), [null, '自定义']], '画质档位');
-  preset.lastChild.disabled = true;
-  const list = el('div', { className: 'options' }, el('label', { className: 'first' }, '画质档位', preset));
+  const names = Object.keys(PRESETS), own = el('small', { textContent: '自定义：下面有单独改过的项' });
+  const preset = segmented(names.map((n) => [n, PRESETS[n].label]), '画质档位', (name) => change({ ...PRESETS[name].values }));
+  const list = el('div', { className: 'options' }), first = el('div', { className: 'options' }, el('div', {}, el('span', {}, '画质档位', own), preset.element));
   for (const option of OPTIONS) {
-    const s = select(option.choices, option.label), hint = [option.hint, option.saves && `调低主要省${option.saves}`].filter(Boolean).join('；');
-    s.addEventListener('change', () => change({ ...values, [option.id]: option.choices[Number(s.value)][0] }));
-    list.append(el('label', {}, el('span', {}, option.label, el('small', { textContent: hint })), s));
-    rows.set(option.id, s);
+    const pick = (v) => change({ ...values, [option.id]: v }), hint = [option.hint, option.saves && `调低主要省${option.saves}`].filter(Boolean).join('；');
+    const text = el('span', {}, option.label, el('small', { textContent: hint }));
+    if (typeof option.choices[0][0] === 'boolean') {
+      const box = el('input', { type: 'checkbox' });
+      box.addEventListener('change', () => pick(box.checked));
+      list.append(el('label', {}, text, box));
+      rows.set(option.id, { set value(v) { box.checked = v; } });
+    } else {
+      const s = segmented(option.choices, option.label, pick);
+      list.append(el('div', {}, text, s.element));
+      rows.set(option.id, s);
+    }
   }
-  preset.addEventListener('change', () => change({ ...PRESETS[names[Number(preset.value)]].values }));
   const load = el('p', { id: 'quality-load', role: 'status', textContent: '正在读取帧数…' });
   const again = el('button', { textContent: '重新载入，让云的设置生效', hidden: true });
   again.addEventListener('click', () => location.reload());
-  section.append(load, list, again);
-  const tab = el('button', { id: 'tab-quality', textContent: '画质' });
+  section.append(first, load, list, again);
+  const tab = el('button', { id: 'tab-quality' });
+  tab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" style="--tile:#5e5ce6"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16v4M17 18h4"/></svg>画质';
   tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', 'quality');
   document.querySelector('#settings .tabs').prepend(tab);
   document.querySelector('#settings .pages').prepend(section);
@@ -68,8 +72,8 @@ export function installQuality({ worldBase, look, sun, renderer, frameCap }) {
 
   function show() {
     const name = presetOf(values);
-    preset.value = String(name ? names.indexOf(name) : names.length);
-    for (const { id, choices } of OPTIONS) rows.get(id).value = String(choices.findIndex(([v]) => v === values[id]));
+    preset.value = name; own.hidden = !!name;
+    for (const { id } of OPTIONS) rows.get(id).value = values[id];
     again.hidden = values.clouds === loaded || !start.keep;
   }
   function change(next) {

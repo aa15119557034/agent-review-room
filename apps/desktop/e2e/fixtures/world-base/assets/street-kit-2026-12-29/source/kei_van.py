@@ -26,7 +26,7 @@ CORNER = .085
 
 def build():
     reset(); parts.clear()
-    PAINT = swatch('paint', '#e2dccd', .28); LOWER = swatch('lower', '#8a8d92', .55); TRIM = swatch('trim', '#26272b', .6); RUBBER = swatch('rubber', '#1b1b1e', .85); TYRE = swatch('tyre', '#2a2a2d', .9)
+    PAINT = swatch('paint', '#e8e8e6', .28); LOWER = swatch('lower', '#8a8d92', .55); TRIM = swatch('trim', '#26272b', .6); RUBBER = swatch('rubber', '#1b1b1e', .85); TYRE = swatch('tyre', '#2a2a2d', .9)
     STEEL = swatch('steel', '#b9bdc1', .35, .8); CHROME = swatch('chrome', '#dfe3e6', .12, 1); SEAT = swatch('seat', '#5b6072', .9); DASH = swatch('dash', '#3f4048', .75); LINER = swatch('liner', '#a9a498', .85)
     CARD = swatch('card', '#c39f6d', .9); TAPE = swatch('tape', '#dcc89b', .5); PIPE = swatch('pipe', '#b6bcc0', .5); DARK = swatch('dark', '#0f1012', .95); WHITE = swatch('white', '#f4f1ea', .4)
     RED = swatch('red', '#c0202a', .25); AMBER = swatch('amber', '#f08a1c', .25); CLEAR = swatch('clear', '#f7f4e8', .2); BLUE = swatch('blue', '#3d6f9f', .6); ALU = swatch('alu', '#c6cbcf', .4, .7); FLOOR = swatch('floor', '#55565c', .9)

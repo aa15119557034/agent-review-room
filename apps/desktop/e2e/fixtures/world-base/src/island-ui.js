@@ -1,3 +1,5 @@
+import { layPane, matchScene } from './glass.js';
+
 const panel = document.querySelector('#panel');
 const world = document.querySelector('#world');
 const toggles = panel.querySelectorAll('.toggle');
@@ -123,6 +125,21 @@ tablist.addEventListener('keydown', event => {
   showPage(tab); tab.focus();
 });
 
+// The glass under the buttons flows into the card that opens, and back. Its place follows the open card, or the buttons.
+const bar = panel.querySelector('.bar');
+const lay = () => { const menu = panel.querySelector('section:not([hidden])'); layPane(menu ?? bar, !!menu); };
+const watch = new ResizeObserver(() => requestAnimationFrame(lay)); // not in the callback itself: it resizes an observed element
+for (const element of [bar, ...panel.querySelectorAll('section')]) watch.observe(element);
+addEventListener('resize', lay);
+let scene;
+function showing(menu) {
+  clearInterval(scene);
+  if (!menu) return;
+  const look = () => matchScene(world, menu, panel);
+  look(); scene = setInterval(look, 3000);
+  menu.querySelector('.close').focus({ preventScroll: true });
+}
+
 let mapped = false;
 function showMenu(menu) {
   if (credits.open) {
@@ -134,6 +151,8 @@ function showMenu(menu) {
     toggle.setAttribute('aria-expanded', String(target === menu));
     target.hidden = target !== menu;
   }
+  lay();
+  showing(menu);
   if (menu === atlas && !mapped) {
     drawMap();
     mapped = true;
