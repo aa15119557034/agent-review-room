@@ -1,4 +1,5 @@
 import { createKoi } from './koi.js';
+import { buildPond, pondStyle } from './lab-pond.js';
 import { shootFace, PARTS } from './cube-shot.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -385,13 +386,13 @@ function cubeMirror(water, centre, box, hidden) {
   };
 }
 
-function createWater(centre, hidden, box) {
+function createWater(centre, hidden, box, grow = 0.05) {
   const target = new THREE.WebGLRenderTarget(option('mirrorSize', 768, 128, 2048), option('mirrorSize', 768, 128, 2048), { type: THREE.HalfFloatType });
   const uniforms = {
     uReflection: { value: target.texture }, uTextureMatrix: { value: new THREE.Matrix4() },
     uTime: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0 }, uDistort: { value: new THREE.Vector2(1, 1) }, uDeep: { value: new THREE.Color(0x0d3b44) }, uCentre: { value: centre.clone() },
   };
-  const geometry = new THREE.ShapeGeometry(pondShape(0.05)).rotateX(-Math.PI / 2);
+  const geometry = new THREE.ShapeGeometry(pondShape(grow)).rotateX(-Math.PI / 2);
   const water = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, depthWrite: false,
     // The destination alpha carries the outline mask: blend colour only.
@@ -523,8 +524,9 @@ export async function createGarden({ scene, station, island, city }) {
   const bed = add(new THREE.ShapeGeometry(pondShape(0.05)).rotateX(-Math.PI / 2), toon(hd ? scanned('pebble', 0x5c7470, 0.6, 0.6) : { map: pebbles }), POND.x, floor + 0.01, POND.z, 'garden-bed');
   bed.castShadow = false;
   const stones = [0xc4b8a7, 0xa89e91, 0xd6cab3].map((color) => surface('stone', color));
+  const drawn = pondStyle();
   const rock = new THREE.DodecahedronGeometry(1, 0);
-  for (let i = 0; i < 46; i++) {
+  if (!drawn) for (let i = 0; i < 46; i++) {
     const a = (i / 46) * Math.PI * 2, [x, z] = shore(a, 0.2);
     const stone = add(rock, stones[i % 3], POND.x + x, floor + 0.12, POND.z + z, 'garden-rim');
     stone.scale.set(0.27 + 0.07 * Math.sin(i * 7), 0.17 + 0.05 * Math.sin(i * 11), 0.24);
@@ -576,7 +578,7 @@ export async function createGarden({ scene, station, island, city }) {
     root.add(object);
     return object;
   };
-  const jobs = [
+  const jobs = drawn ? [] : [
     plant('CommonTree_1', 17.0, 29.5, 4.6, 2.1),
     plant('CommonTree_3', 8.6, 22.7, 3.4, 1.2),
     plant('CommonTree_3', 17.2, 27.0, 3.9, 0.3),
@@ -604,17 +606,37 @@ export async function createGarden({ scene, station, island, city }) {
 
   // Lily pads, and koi swimming underneath.
   const pad = toon({ color: 0x4f8a4a, side: THREE.DoubleSide });
-  for (const [i, [x, z, r]] of [[11.2, 25.4, 0.3], [11.7, 25.0, 0.2], [13.9, 28.1, 0.34], [13.3, 28.5, 0.22], [10.6, 27.6, 0.24]].entries()) {
+  if (!drawn) for (const [i, [x, z, r]] of [[11.2, 25.4, 0.3], [11.7, 25.0, 0.2], [13.9, 28.1, 0.34], [13.3, 28.5, 0.22], [10.6, 27.6, 0.24]].entries()) {
     add(new THREE.CircleGeometry(r, 16, i, Math.PI * 1.85).rotateX(-Math.PI / 2), pad, x, floor + 0.215, z, 'garden-pad');
   }
   root.add(createKoi({ toon, centre: new THREE.Vector3(origin.x + POND.x, floor + 0.135, origin.z + POND.z), rx: POND.rx, rz: POND.rz }));
 
   // Stone lanterns: real emitters, so the light bake and the reflection both see them.
   const glow = toon({ color: 0xffd9a0, emissive: 0xffa94d, emissiveIntensity: 2.8 });
-  for (const [x, z] of [[7.4, 27.4], [15.4, 25.0], [12.4, 30.05], [8.7, 23.6], [16.0, 29.9]]) {
+  if (!drawn) for (const [x, z] of [[7.4, 27.4], [15.4, 25.0], [12.4, 30.05], [8.7, 23.6], [16.0, 29.9]]) {
     add(new THREE.CylinderGeometry(0.11, 0.17, 0.62, 6), stones[1], x, floor + 0.31, z, 'garden-lantern');
     add(new THREE.BoxGeometry(0.3, 0.26, 0.3), glow, x, floor + 0.75, z, 'garden-lantern');
     add(new THREE.ConeGeometry(0.34, 0.2, 4), stones[0], x, floor + 0.98, z, 'garden-lantern').rotation.y = Math.PI / 4;
+  }
+
+  if (drawn) {
+    const barkMap = await new THREE.TextureLoader().loadAsync(`${VEG}Bark_NormalTree.png`);
+    barkMap.colorSpace = THREE.SRGBColorSpace;
+    barkMap.wrapS = barkMap.wrapT = THREE.RepeatWrapping;
+    const from = (x, z) => [x - POND.x, z - POND.z];
+    buildPond({ root, toon, shore, barkMap, at: new THREE.Vector3(origin.x + POND.x, floor, origin.z + POND.z),
+      stoneMaterial: toon({ ...(hd ? scanned('stone', 0xc4b8a7) : { color: 0xc4b8a7 }), vertexColors: true }),
+      // Fresh green, and one red-leaved kind.
+      trees: [[...from(17.0, 29.5), 4.4, 2.6, [0.5, 0.78, 0.22]], [...from(8.6, 22.9), 3.5, 2.0, [0.52, 0.8, 0.22]], [...from(17.0, 26.9), 3.5, 2.3, [0.86, 0.22, 0.14]]],
+      lanterns: [['kasuga', ...from(7.35, 27.4), 0.3], ['yukimi', ...from(15.35, 25.0), 0.2], ['kasuga', ...from(12.4, 30.05), 0], ['yukimi', ...from(8.75, 23.95), 0.9], ['kasuga', ...from(16.0, 29.9), 0.5]] });
+  }
+
+  // The sweet shop's side wall has a hairline joint here, and the pale window lattice inside shone through as a thin line. A drain pipe covers it.
+  if (drawn) {
+    const line = new THREE.CatmullRomCurve3([[3.62, -0.06], [3.62, 0.03], [3.57, 0.045], [3.45, 0.05], [2, 0.05], [0.2, 0.05]].map(([y, z]) => new THREE.Vector3(0, y, z)), false, 'catmullrom', 0.1);
+    const metal = toon({ color: 0x5a4a40 });
+    add(new THREE.TubeGeometry(line, 48, 0.036, 14), metal, 12.835, origin.y, 21.75, 'garden-pipe');
+    for (const y of [0.75, 1.93, 3.1]) add(new THREE.CylinderGeometry(0.044, 0.044, 0.05, 16).translate(0, 0, 0.05), metal, 12.835, origin.y + y, 21.75, 'garden-pipe');
   }
 
   // Recent harbour work (#344), copied from Larkhaven quay: picnic set, fish-market sign, life station.
@@ -658,7 +680,7 @@ export async function createGarden({ scene, station, island, city }) {
 
   const groundMeshes = [island.terrain.mainView.mesh, island.transition, ...station.groundBlend.meshes, lawn, bed];
   const water = createWater(new THREE.Vector3(origin.x + POND.x, floor + 0.2, origin.z + POND.z), groundMeshes, new THREE.Box3(
-    new THREE.Vector3(origin.x + LOT.x0, floor, origin.z + LOT.z0), new THREE.Vector3(origin.x + LOT.x1, floor + 7, origin.z + LOT.z1)));
+    new THREE.Vector3(origin.x + LOT.x0, floor, origin.z + LOT.z0), new THREE.Vector3(origin.x + LOT.x1, floor + 7, origin.z + LOT.z1)), drawn ? 0.15 : 0.05);
   root.add(water);
   return { cleared, copied, floor: +(floor - origin.y).toFixed(3), water };
 }

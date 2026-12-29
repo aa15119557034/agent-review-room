@@ -16,6 +16,8 @@ function fish() {
     uv.push(k * 0.78, s / SIDES);
   }
   for (let r = 0; r < RINGS; r++) for (let s = 0; s < SIDES; s++) { const a = r * (SIDES + 1) + s, b = a + SIDES + 1; index.push(a, a + 1, b, b, a + 1, b + 1); }
+  // Close the snout.
+  { const n = position.length / 3; position.push(0.515 * LENGTH, 0, 0); uv.push(0, 0.5); for (let s = 0; s < SIDES; s++) index.push(n, s + 1, s); }
   // Flat fins, drawn from both sides: tail (forked), back fin, two side fins.
   const fin = (points, v = 0.5) => { const n = position.length / 3; for (const [x, y, z] of points) { position.push(x * LENGTH, y * LENGTH, z * LENGTH); uv.push(0.86, v); } for (let i = 1; i + 1 < points.length; i++) index.push(n, n + i, n + i + 1); };
   // Seen from above, so the tail is laid over a little instead of standing on edge.
