@@ -1,6 +1,6 @@
 // Installed after the look, so the authored crown, sward and shoreline
 // replacements have already run. All weather controls remain live uniforms.
-const windGLSL = /* glsl */ `
+let windGLSL = /* glsl */ `
 vec2 wbWindBend(vec2 p) {
   vec2 dir = uClimateWind.xy;
   float t = uClimateWind.w;
@@ -81,8 +81,9 @@ function blades(shader, kind) {
 }
 
 function canopy(shader, kind) {
-  const tree = shader.vertexShader.includes('varying float vStationCrown;');
-  const cherry = kind === 'cherry';
+  const crown = shader.vertexShader.includes('varying float vStationCrown;');
+  const tree = crown || kind === 'cherry-sprays';
+  const cherry = kind.startsWith('cherry');
   const grass = kind === 'tuft';
   const wood = kind === 'wood';
   const varying = 'varying vec2 vWbFoliage;\n';
@@ -114,7 +115,7 @@ function canopy(shader, kind) {
     }
   }
   ${project}`);
-  const leaf = tree ? 'vStationCrown' : wood ? '0.' : '1.';
+  const leaf = crown ? 'vStationCrown' : wood ? '0.' : '1.';
   const evergreen = kind === 'conifer' ? '.97' : grass ? '.36' : '.0';
   fs = replace(fs, opaque, `outgoingLight = wbLeafSeason(outgoingLight, vWbFoliage.x, vWbFoliage.y,
     ${leaf}, ${evergreen}, ${cherry ? '.94' : '0.'});
@@ -228,12 +229,14 @@ function plantKind(mesh, material) {
   if (n === 'vegetation-west-wood') return 'wood';
   if (n === 'vegetation-west-leaf') return 'west';
   if (/^vegetation-conifer/.test(n)) return 'conifer';
+  if (n === 'sakura:sprays-swaying') return 'cherry-sprays';
   if (/^sakura:(blob|cards)$|^vegetation-cherry/.test(n)) return 'cherry';
   if (/^(env-sway-|sakura:flora|vegetation-(grass|flower|short-sward))/.test(n)) return 'tuft';
   if (/^(vegetation($|-)|foliage-|env-tree)/.test(n)) return 'leaf';
 }
 
-export function createWeatherWind({ island, scene, uniforms, cascadeMaterials }) {
+export function createWeatherWind({ island, scene, uniforms, cascadeMaterials, bend }) {
+  if (bend) windGLSL = bend; // the lab's travelling gusts (light-gust.js)
   const shared = {};
   for (const name of ['uClimateWater','uClimateSeason','uClimateWind','uClimateFx']) shared[name] = uniforms[name];
   const sea = island.water.material.uniforms.uSea;

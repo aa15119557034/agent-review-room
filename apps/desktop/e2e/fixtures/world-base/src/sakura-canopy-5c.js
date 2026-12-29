@@ -3,9 +3,9 @@ import { GeoBuilder } from '../upstream/sakuragaoka/src/world/sakura/util.js';
 
 // Preserve the painted blossom atlas, petal sprays and twigs across all three
 // bands. The low sky light reaches the sides of the hanging lobes too.
-function shadeCrown(material) {
+function shadeCrown(material, full) {
   const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + '|sakura-relief';
+  material.customProgramCacheKey = () => key + '|sakura-relief' + (full ? '|full' : '');
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer);
     const start = shader.fragmentShader.indexOf('float relief = dot( sprays');
@@ -18,6 +18,12 @@ function shadeCrown(material) {
           float side = smoothstep(-.52 - edge, -.52 + edge, value);
           float top = smoothstep(.12 - edge, .12 + edge, value);
           ` + shader.fragmentShader.slice(end);
+    // Under a full cover the core only shows between flowers: read as the shade inside the crown, not as a pale lump.
+    if (full) {
+      const body = 'mix( cherryBody, cherryLeafFace, leaf )';
+      if (!shader.fragmentShader.includes(body)) throw new Error('Cherry shading output changed');
+      shader.fragmentShader = shader.fragmentShader.replace(body, 'mix(cherryBody * vec3(.55, .4, .48), cherryLeafFace, leaf)');
+    }
   };
 }
 
@@ -95,7 +101,7 @@ function makeSprays(ctx) {
   return material;
 }
 
-function dressCrown(mesh, ctx, material) {
+function dressCrown(mesh, ctx, material, full) {
   // The stored normals follow the broad outline. Grow from the actual
   // surface instead, including the undersides of individual hanging pads.
   const { position, color } = mesh.geometry.attributes;
@@ -111,30 +117,39 @@ function dressCrown(mesh, ctx, material) {
     if (color.getY(i) >= 3.5) continue;
     p.fromBufferAttribute(position, i);
     n.fromBufferAttribute(normal, i).normalize();
-    if (n.y > .72) continue;
+    if (!full && n.y > .72) continue;
     // Sample each surface cell once so a finer mesh cannot fill the gaps.
     const density = Math.sin(p.x * 2 + p.z);
-    const key = [p.x, p.y, p.z].map(x => Math.floor(x / .42)).join(',');
+    // The two street trees stand close to the eye: small enough cells that the sprays overlap everywhere.
+    const cell = !full ? .42 : Math.abs(p.x) < 13 && p.z > -22 ? .25 : .36;
+    const key = [p.x, p.y, p.z].map(x => Math.floor(x / cell)).join(',');
     if (anchors.has(key)) continue;
     anchors.add(key);
-    if (rng() < .18 + .16 * density) continue;
+    if (rng() < (full ? .04 : .18 + .16 * density)) continue;
     const size = .38 + .26 * rng() - .08 * density;
     for (let layer = 0; layer < 2; layer++) {
       const angle = rng() * Math.PI;
       const across = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
       const axis = n.clone().addScaledVector(up, -.65 - rng()).normalize();
+      if (full && !layer && n.y > .5) {
+        // On top there is nothing to hang from: the spray stands up and leans outwards.
+        axis.set(-across.z, .5 + .5 * rng(), across.x).normalize();
+      }
       if (layer) {
         // Fold the second spray back over the surface to break up the solid core.
-        across.crossVectors(axis, across).normalize();
+        // In the full cover it lies flat on the surface everywhere, which is what hides the core.
+        if (full) across.crossVectors(Math.abs(n.dot(across)) > .8 ? up : across, n).normalize();
+        else across.crossVectors(axis, across).normalize();
         axis.crossVectors(across, n).normalize().multiplyScalar(rng() < .5 ? -1 : 1);
       }
       const root = p.clone().addScaledVector(n, layer ? .085 : -.05);
       const length = size * (layer ? 1.39 : .92);
-      const cell = Math.floor(4 * rng()), base = batch.count;
-      const tint = .72 + .28 * rng();
+      const art = Math.floor(4 * rng()), base = batch.count;
+      // The core used to bring the pale pink; now the flowers have to.
+      const tint = (full ? .95 : .72) + .28 * rng();
       for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
         const q = root.clone().addScaledVector(axis, length * (layer ? v - .51 : v)).addScaledVector(across, length * (u - .5));
-        batch.v(q.x, q.y, q.z, n.x, n.y * .58 - .26, n.z, (cell % 2 + u) / 2, (2 - (cell >> 1) - v) / 2, tint, tint * .94, tint * 1.19);
+        batch.v(q.x, q.y, q.z, n.x, n.y * .58 - .26, n.z, (art % 2 + u) / 2, (2 - (art >> 1) - v) / 2, tint, tint * .94, tint * 1.19);
       }
       batch.t(base, base + 1, base + 2);
       batch.t(base, base + 2, base + 3);
@@ -150,15 +165,18 @@ function dressCrown(mesh, ctx, material) {
   return batch.count / 8;
 }
 
-export function upgradeSakuraCanopy(station) {
+/** full: flowers on the tops of the crowns as well, so that the core never shows (lab only for now). */
+export function upgradeSakuraCanopy(station, full = false) {
   const sprays = makeSprays(station.ctx);
+  // This name makes the wind move the flowers with the core (weather-wind.js). Without it the core sways out through them.
+  if (full) sprays.name = 'sakura:sprays-swaying';
   const materials = new Set();
   let anchors = 0;
   station.root.traverse(mesh => {
     if (!mesh.isMesh || !mesh.name.startsWith('sakura-mass-')) return;
     materials.add(mesh.material);
-    anchors += dressCrown(mesh, station.ctx, sprays);
+    anchors += dressCrown(mesh, station.ctx, sprays, full);
   });
-  for (const material of materials) shadeCrown(material);
+  for (const material of materials) shadeCrown(material, full);
   return { anchors, materials: materials.size };
 }

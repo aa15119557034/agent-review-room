@@ -195,7 +195,6 @@ float wbBand(float n) {
 // Parameters live in toon.json ("grade"). Alpha is not touched (the output pass writes alpha 1; the outline mask is read upstream).
 const GRADE = /* glsl */`
 uniform float uGradeOn;
-uniform float uClear; // 1 = lab: no final desaturation or shadow lift
 uniform vec4 uGA, uGB, uGC, uGD, uGE; // pivot contrast floor toe / gain gainLo gainHi knee / cap peakKnee peakCap vibrance / vibPow skinKeep skyKeep skyGain / contrastHi greenCut greenLumaLo greenLumaHi
 vec3 wbGrade(vec3 c, float sky) {
   float gain = uGB.x*mix(1.0, uGD.w, sky);
@@ -291,7 +290,7 @@ export function createLook(renderer, camera) {
     uLnOn: { value: 0 }, uLn: { value: new THREE.Vector4() }, uLnS: { value: new THREE.Vector4() }, uLnC: { value: 0 }, uLnCol: { value: new THREE.Vector3() }, uLnF: { value: new THREE.Vector4(0,0,0,0.35) }, uLnFl: { value: new THREE.Vector3() }, uLnE: { value: new THREE.Vector4() },
     uShOn: { value: 0 }, uShAO: { value: new THREE.Vector3(1, 1, 1) }, uShMul: { value: new THREE.Vector3(1, 1, 1) },
     uShLift: { value: new THREE.Vector3() }, uShRange: { value: new THREE.Vector3(0.06, 0.42, 1) },
-    uClear: { value: 0 }, uGradeOn: { value: 0 }, uGA: { value: new THREE.Vector4() }, uGB: { value: new THREE.Vector4() }, uGC: { value: new THREE.Vector4() }, uGD: { value: new THREE.Vector4() }, uGE: { value: new THREE.Vector4() },
+    uGradeOn: { value: 0 }, uGA: { value: new THREE.Vector4() }, uGB: { value: new THREE.Vector4() }, uGC: { value: new THREE.Vector4() }, uGD: { value: new THREE.Vector4() }, uGE: { value: new THREE.Vector4() },
   });
   mat.fragmentShader = insert(mat.fragmentShader, 'void main(){', `${OUTLINES}\n${LINES}\n${GRADE}\nvoid main(){`, 'composite entry');
   // Restore low-contrast brush marks in the resolved scene. Keep the
@@ -402,12 +401,12 @@ export function createLook(renderer, camera) {
     float wbSky = step(uFar*0.9, wbDepth(uv)) * uHaze;
     // Saturated paint already carries its own colour. Avoid clipping individual
     // channels before the display grade, especially red tile and yellow brass.
-    col = mix(col, mix(vec3(wbL), col, 0.91 + 0.12*smoothstep(0.08, 0.45, wbChroma)), uToon*(1.0-wbSky)*(1.0-uClear));
+    col = mix(col, mix(vec3(wbL), col, 0.91 + 0.12*smoothstep(0.08, 0.45, wbChroma)), uToon*(1.0-wbSky));
     // ZZZ skies are hazy and pale behind the city (refs 1, 5, 7).
-    col = mix(col, mix(vec3(wbL), col, 0.86) + 0.022, wbSky*uToon*(1.0-uClear));
-    col = mix(col, col*vec3(0.92,0.98,1.07), (1.0-smoothstep(0.10,0.50,wbL))*0.6*uToon*(1.0-uClear));
+    col = mix(col, mix(vec3(wbL), col, 0.86) + 0.022, wbSky*uToon);
+    col = mix(col, col*vec3(0.92,0.98,1.07), (1.0-smoothstep(0.10,0.50,wbL))*0.6*uToon);
     col += vec3(0.035,0.016,-0.022)*smoothstep(0.50,1.0,wbL)*uToon;
-    col = mix(col, col*1.04+0.012, (1.0-smoothstep(0.0,0.25,wbL))*uToon*(1.0-uClear));
+    col = mix(col, col*1.04+0.012, (1.0-smoothstep(0.0,0.25,wbL))*uToon);
     {
       // Round 24: dark end goes cool blue-violet and is lifted by the sky, sky pixels and bright lights untouched.
       float wbSh = (1.0 - smoothstep(uShRange.x, uShRange.y, wbL))*uShRange.z*uShOn*uToon*(1.0 - wbSky);

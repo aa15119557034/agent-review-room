@@ -350,7 +350,7 @@ export function createWeatherGround({ island, station, scene, uniforms }) {
     attach(targets);
   }
   return {
-    installStreets,
+    installStreets, shared,
     update(dt, state, walker) {
       const w = shared.uClimateWater.value;
       shared.uSediment.value = state.sediment;

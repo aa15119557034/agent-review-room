@@ -62,16 +62,16 @@ function weatherPanel(model, apply, reset, signal) {
 
 // Bind the final island variants before the town starts loading. The same
 // uniform objects are shared by the deferred station and foliage materials.
-export function prepareWeatherMaterials({ island, station, scene, cascadeMaterials }) {
+export function prepareWeatherMaterials({ island, station, scene, cascadeMaterials, bend }) {
   const uniforms = {};
   for (const name of ['Water', 'Air', 'Wind', 'Season', 'Fx']) {
     uniforms['uClimate' + name] = { value: new THREE.Vector4(0, 0, 0, 0) };
   }
-  const args = { island, station, scene, uniforms, cascadeMaterials };
+  const args = { island, station, scene, uniforms, cascadeMaterials, bend };
   return { uniforms, wind: createWeatherWind(args), ground: createWeatherGround(args) };
 }
 
-export function createWeather({ island, station, scene, worldBase, materials, rooms }) {
+export function createWeather({ island, station, scene, worldBase, materials, rooms, gustAt }) {
   const model = climate();
   const { state: s, target } = model;
   const { uniforms, wind, ground } = materials;
@@ -99,6 +99,7 @@ export function createWeather({ island, station, scene, worldBase, materials, ro
     const prev = target.preset, dir = target.bearing;
     model.update(dt);
     const { camera } = worldBase;
+    if (gustAt) s.gust = gustAt(s, camera.position.x, camera.position.z); // the lab's travelling gusts, where you stand
     station.toLocal(walker.enabled ? walker.worldPosition : camera.position, local);
     const inside = station.indoorCamera?.contains(local) || particles.inside(walker.enabled ? walker.worldPosition : camera.position);
     s.outdoor = inside ? 0 : 1;
@@ -115,7 +116,7 @@ export function createWeather({ island, station, scene, worldBase, materials, ro
   }
   update(0, worldBase.walker);
   return {
-    state: s, set, reset, update, rebaseSky: sky.rebase, roofs: roofs.stats,
+    state: s, groundSteps: ground.shared, set, reset, update, rebaseSky: sky.rebase, setSkyPainter: sky.setPainter, uniforms, roofs: roofs.stats,
     prepareParticles: particles.prepare,
     wind(dt) { wind.update(dt, s); },
     dispose() {

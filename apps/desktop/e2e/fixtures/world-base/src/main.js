@@ -7,15 +7,25 @@ import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandSha
 import { toonLitUniforms, loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, installToonHook, toonLineUniforms, maskGlassAlpha, signLinesEnabled, markSignMaterials, installFlatColour, toonFlatUniforms } from './toon.js';
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
-import { labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
+import { setSunBounce, tintSunBounce, labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
 import { installFx, installLitFx, fxUniforms } from './fx-lab.js';
 import { createGarden } from './garden.js';
+import { createLabShops } from './lab-shops.js';
+import { createLabWagashi } from './lab-wagashi.js';
+import { createBeams } from './light-beams.js';
+import { createShotQueue } from './cube-shot.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
+import { gustAt, LAB_BEND } from './light-gust.js';
+import { installLabWind } from './light-wind.js';
+import { coverMap, createLabRain } from './light-rain.js';
+import { createLabSnow } from './light-snow.js';
+import { createLabAir } from './light-air.js';
 import { installStreetScans, loadScans, scansEnabled } from './light-textures.js';
 import { installMaterialTable } from './light-materials.js';
 import { installClearColour } from './light-colour.js';
+import { createLabSky } from './light-sky.js';
 import { createClock, installLabControls } from './light-clock.js';
 import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from './evening-glow.js';
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
@@ -258,7 +268,7 @@ async function init() {
   worldBase.station = station;
   const cascadeMaterials = look.prepareCascadeMaterials(island, cascadeRocks);
   if (night) applyNightRidge(island.terrain.material);
-  const materials = prepareWeatherMaterials({ island, station, scene, cascadeMaterials });
+  const materials = prepareWeatherMaterials({ island, station, scene, cascadeMaterials, bend: labEnabled() ? LAB_BEND : null });
   // The first frame uses the final island programs. Their directional
   // shadows are in place, and station lots have yet to load.
   {
@@ -344,6 +354,8 @@ async function init() {
   // ?lab=1：清出一块宅基做水景园。要在店内盒子和光照烘焙之前。
   if (labEnabled()) {
     worldBase.garden = await createGarden({ scene, station, island, city: worldBase.city });
+    worldBase.wagashi = await createLabWagashi({ scene, station, island });
+    worldBase.shops = await createLabShops({ scene, station, island });
   }
   // Round 11: the shop-room boxes are installed after the town edge is built (the laundromat registers its room there). No program
   // using the lit chunks has compiled yet: the first render is after init.
@@ -423,6 +435,20 @@ async function init() {
     // Keep their world-space poses fixed so an environment change can be compared at the same eye position.
     { name: 'lab-garden', label: '实验区 · 水景园', fov: 52, position: toWorld([-0.2, 4.6, 34.2]), target: toWorld([11.4, 0.9, 25.8]) },
     { name: 'lab-sky', label: '实验区 · 天空', fov: 62, position: toWorld([1.5, 3.2, 40]), target: toWorld([3, 14, 0]) },
+    { name: 'lab-beams', label: '实验区 · 光束', fov: 52, position: toWorld([3.2, 1.7, 20]), target: toWorld([-12, 7.4, 26]) },
+    { name: 'lab-beams-side', label: '实验区 · 光束侧面', fov: 58, position: toWorld([1.2, 1.7, 37]), target: toWorld([-3.2, 4.2, 22]) },
+    { name: 'lab-shops', label: '实验区 · 店门口', fov: 50, position: toWorld([0.8, 1.7, 19]), target: toWorld([4.2, 1.6, 14]) },
+    { name: 'lab-wagashi', label: '实验区 · 桜月堂正面', fov: 56, position: toWorld([-0.6, 1.75, 17.4]), target: toWorld([5.6, 1.75, 17.9]) },
+    { name: 'lab-wagashi-near', label: '实验区 · 桜月堂陈列台', fov: 50, position: toWorld([3.75, 1.6, 16.2]), target: toWorld([5.45, 0.95, 15.92]) },
+    { name: 'lab-cafe', label: '实验区 · 喫茶はるいろ正面', fov: 60, position: toWorld([-1.4, 1.75, 8.9]), target: toWorld([5.6, 1.75, 8.5]) },
+    { name: 'lab-florist', label: '实验区 · 花店正面', fov: 56, position: toWorld([0.6, 1.75, 19.4]), target: toWorld([-5.6, 1.75, 19]) },
+    { name: 'lab-books', label: '实验区 · 书店正面', fov: 58, position: toWorld([1.2, 1.95, 36.2]), target: toWorld([-5.6, 1.9, 35.8]) },
+    { name: 'lab-ramen', label: '实验区 · 拉面店正面', fov: 58, position: toWorld([-1.4, 2.05, 43.7]), target: toWorld([5.6, 2, 43.3]) },
+    { name: 'lab-bicycle', label: '实验区 · 自行车店正面', fov: 58, position: toWorld([1.2, 2.2, 54]), target: toWorld([-5.6, 2.1, 53.5]) },
+    { name: 'lab-florist-near', label: '实验区 · 花店花架', fov: 52, position: toWorld([-3.6, 1.65, 20.4]), target: toWorld([-6.0, 0.95, 21.2]) },
+    { name: 'lab-ramen-near', label: '实验区 · 拉面店食品柜', fov: 40, position: toWorld([4.4, 2.35, 45.0]), target: toWorld([6.4, 1.85, 45.2]) },
+    { name: 'lab-cafe-near', label: '实验区 · 咖啡店露台', fov: 52, position: toWorld([4.0, 1.65, 8.6]), target: toWorld([7.2, 1.05, 9.6]) },
+    { name: 'lab-books-near', label: '实验区 · 书店杂志架', fov: 52, position: toWorld([-3.7, 2.2, 34.4]), target: toWorld([-6.6, 1.55, 33.6]) },
     { name: 'lab-back', label: '实验区 · 园子北侧', fov: 52, position: toWorld([13.5, 3.6, 33]), target: toWorld([10.5, 1.2, 22]) },
     { name: 'sample-e-harbour', label: 'E · 拉克港码头', fov: 57, position: [-49.3148, 6.0969, 1121.5], target: [-24, 7.2, 1123.5] },
     { name: 'sample-f-hillside', label: 'F · 东部山麓草坡', fov: 57, position: [1040.6682, 61.5086, 591.5865], target: [1062, 102.7783, 490] },
@@ -457,7 +483,7 @@ async function init() {
     const view = worldBase.views[Number(event.key) - 1];
     if (view) setView(view.name);
   });
-  worldBase.sakuraCanopy5c = upgradeSakuraCanopy(station);
+  worldBase.sakuraCanopy5c = upgradeSakuraCanopy(station, labEnabled());
   if (evening) {
     worldBase.eveningGlow = applyEveningGlow(scene, look);
     if (night) worldBase.stationNightArt = applyStationNightArt(scene);
@@ -511,7 +537,7 @@ async function init() {
   const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
   const weather = worldBase.weather = createWeather({
     island, station, scene, worldBase, materials,
-    rooms: shopInteriorBoxes(layoutModule, station, .08),
+    rooms: shopInteriorBoxes(layoutModule, station, .08), gustAt: labEnabled() ? gustAt : null,
   });
   // The final resolve now includes the atmosphere. Queue it against the
   // display, not the HDR scene target, before submitting the street passes.
@@ -677,9 +703,19 @@ async function init() {
       worldBase.vegetation?.update?.(camera); // X-51: near / far tree LOD (only when ?veg is on)
       // Use the new pose, including jumps and turns. Retain a missed update
       // until the first frame that can sample it, even between regular ticks.
-      if (shadowDue && canSeeSunShadow()) {
+      // In the lab a refresh waits for a round of reflections to end, and for clouds that hide the sun to open again.
+      const lab = worldBase.lab, wait = lab && worldBase.ready && (lab.shots.busy || lab.sky.sun < 0.15);
+      if (shadowDue && !wait && canSeeSunShadow()) {
         renderer.shadowMap.needsUpdate = true;
         shadowDue = false;
+      }
+      if (!worldBase.ready && worldBase.lab) {
+        // Draw the rain and the snow once behind the loading screen: their programs and buffers are then ready when the weather turns.
+        const { rain, snow } = worldBase.lab, first = [...(rain?.meshes ?? []), ...(snow ? [snow.group, ...snow.group.children] : [])];
+        const before = first.map((o) => [o.visible, o.frustumCulled]);
+        for (const o of first) { o.visible = true; o.frustumCulled = false; }
+        look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
+        first.forEach((o, i) => { [o.visible, o.frustumCulled] = before[i]; });
       }
       look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
       drainPendingPrograms();
@@ -705,7 +741,7 @@ async function init() {
       if (shadowStatic || shadowEvery > 0) {
         shadowFrames++;
         if (shadowFrames === 3) renderer.shadowMap.autoUpdate = false;
-        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % shadowEvery === 0) {
+        else if (shadowFrames > 3 && shadowEvery > 0 && shadowFrames % (worldBase.lab && deferOffscreen ? 2 * shadowEvery : shadowEvery) === 0) {
           if (deferOffscreen) shadowDue = true;
           else renderer.shadowMap.needsUpdate = true;
         }
@@ -715,42 +751,46 @@ async function init() {
   }
   if (labEnabled()) {
     stage('正在烘焙实验区光照…');
-    worldBase.lab.stats = bakeLightLab(scene, station.root);
+    worldBase.lab.stats = bakeLightLab(scene, station.root, renderer);
     if (scansEnabled()) {
       await loadScans();
       worldBase.lab.scannedMaterials = installStreetScans(scene);
     }
     worldBase.lab.materialTable = installMaterialTable(scene);
-    if (new URLSearchParams(location.search).get('color') !== 'old') {
-      worldBase.lab.warmSakura = installClearColour(look, worldBase.grade?.params, scene);
-    }
-    // The old clouds (the baked cumulus map) come out until the new sky layers are in. ?clouds=old keeps them.
-    if (new URLSearchParams(location.search).get('clouds') !== 'old') {
-      const clear = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-      clear.needsUpdate = true;
-      island.rebakeClouds = () => {};
-      island.sky.cloudTex.value = clear;
-    }
+    const clearColour = new URLSearchParams(location.search).get('color') !== 'old';
+    if (clearColour) worldBase.lab.colour = await installClearColour(look, scene);
+    const labSky = worldBase.lab.sky = await createLabSky({ renderer, scene, island, worldBase, weather, sun, fill: skyFill });
+    island.rebakeClouds = () => {}; // the painted sky follows the sun by itself
     const setClock = await createClock({ renderer, sun, skyFill, island });
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
+    const faces = [0, 1, 2, 3, 4, 5], shoot = worldBase.garden.water.userData.shoot;
+    const shots = createShotQueue({
+      street: live ? faces.map((face) => () => live.capture(face)) : [],
+      pond: shoot ? faces.map((face) => () => shoot(renderer, scene, camera, face)) : [],
+    });
+    worldBase.lab.shots = shots;
     const lamps = createLampSwitch({ scene, sun, skyFill, island });
     lamps.set(new URLSearchParams(location.search).get('lamps') !== '0');
-    let hourNow = 17.3;
+    worldBase.lab.hour = 17.3;
     worldBase.lab.lamps = lamps;
     worldBase.lab.setHour = (hour) => {
-      hourNow = hour;
+      worldBase.lab.hour = hour;
       let state;
       weather.rebaseSky(() => {
         state = setClock(hour);
         lamps.afterClock(state.hour);
+        labSky.setHour(state);
       }, hour >= 19 || hour < 6 ? 'night' : hour >= 16.5 || hour < 8 ? 'evening' : 'afternoon');
       weather.update(0, worldBase.walker);
-      live?.capture();
-      worldBase.garden.water.userData.stale = true;
+      setSunBounce(state.hour);
+      tintSunBounce(sun.color, sun.intensity);
+      shots.start();
       return state;
     };
-    worldBase.lab.weather = createLabWeather({ scene, station, worldBase, weather, live });
+    // For still pictures: finish what is normally spread over the next frames.
+    worldBase.lab.settle = () => { labSky.volume?.finish(); weather.update(0, worldBase.walker); shots.start(); shots.finish(); };
+    worldBase.lab.weather = createLabWeather({ station, worldBase, weather, shots, sun });
     addEventListener('keydown', (event) => {
       if (event.code !== 'KeyL' || event.repeat) return;
       lamps.set(!lamps.on);
@@ -758,8 +798,18 @@ async function init() {
       worldBase.lab.go();
     });
     installLabControls(worldBase.lab);
+    worldBase.lab.beams = createBeams({ look, camera, sun });
     installFx({ look, camera, island, sun, floorY: station.root.position.y });
     worldBase.lab.fx = fxUniforms;
+    worldBase.lab.wind = installLabWind({ scene, garden: worldBase.garden, weather, station });
+    const cover = coverMap({ renderer, scene, boxes: shopInteriorBoxes(layoutModule, station, .08), floor: station.root.position.y });
+    fxUniforms.uFxCover.value = cover.texture;
+    fxUniforms.uFxCoverBox.value.set(cover.x0, cover.z0, 1 / (cover.cell * 1024), cover.floor);
+    worldBase.lab.air = createLabAir({ scene, camera, look, station, weather, colour: () => ({ horizon: island.U.uSkyHorizon.value, sun: sun.color, direction: island.U.uSunDir.value }) });
+    worldBase.lab.cover = cover;
+    worldBase.lab.snow = createLabSnow({ scene, station, weather, cover, ramp: station.ctx.mat.gradientMap });
+    worldBase.lab.rain = createLabRain({ camera, scene, look, station, weather, cover,
+      colour: () => ({ horizon: island.U.uSkyHorizon.value, night: labSky.period.night }) });
   }
   pendingFrame = requestAnimationFrame(frame);
 }

@@ -75,12 +75,12 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 
 ## 光影实验区（?lab=1）
 
-一小段站前街和旁边的水景园。不带 `?lab=1` 时画面与原来一致。启动时在 CPU 上把几何体素化，给 0.4 m 间距的探针预算两样与时间无关的量：天空可见度、灯和招牌等发光面照到哪里（带体素阴影的一次直接光，没有反弹光）。云端软件渲染机上烘焙约 9 秒，探针贴图约 4 MB。代码在 `src/light-lab.js`，时间轴在 `src/light-clock.js`。
+一小段站前街和旁边的水景园。不带 `?lab=1` 时画面与原来一致。启动时在 CPU 上把几何体素化，给 0.4 m 间距的探针预算与时间无关的量：天空可见度、灯和招牌等发光面照到哪里、反弹光。天空可见度再在显卡上按 0.1 m 体素、0.2 m 探针细算一遍，补出墙脚、石头底、桌下的接触阴影，灯光和反弹光按同一比例压暗（`?bake=coarse` 不做这一步）。云端软件渲染机上 CPU 部分约 9 秒，贴图约 11 MB。代码在 `src/light-lab.js`，时间轴在 `src/light-clock.js`。
 
 - `?lab=1&hour=21`：指定钟点；`[` `]` 每次走半小时；`B` 切换原画面和实验画面。
 - 实验区现在是站区 z 3～36 m：站前街一小段加东侧拆掉一间房后做的水景园（`src/garden.js`：平面反射水面、树草花、石灯笼、从港口复制的长桌/路牌/救生架）。固定机位 `lab-garden`。
 - 并排试的做法（`src/fx-lab.js`，`?fx=agx,gtao` 打开，都是简化版）：[AgX](https://www.github.com/MrLixm/AgXc)、[Khronos PBR Neutral](https://gamedev.net/news/khronos-pbr-neutral-tone-mapper-released-for-true-to-life-color-rendering-of-3d-objects-r2733)、[GTAO](https://research.activision.com/publications/archives/practical-real-time-strategies-for-accurate-indirect-occlusion)、[高度雾](https://iquilezles.org/articles/fog/)、[湿地面](https://www.fxguide.com/?p=43362)、明暗交界暖边（自己的近似；卡通分层背景见[罪恶装备 Xrd 分享](https://www.ggxrd.com/Motomura_Junya_GuiltyGearXrd.pdf)）。泛光没有另做，现有管线已是 [COD:AW](https://www.iryoku.com/?p=1707) 那种 13 抽头降采样。
-- 已知局限：分辨率 0.4 m，细小的接触阴影做不出来；玻璃反射和路面倒影仍是傍晚那套；实验区外的地形阴影不随时间动。
+- 已知局限：接触阴影的分辨率是 0.2 m，更细的缝做不出来；岛上的地面材质按顶点取样，没有接触阴影；玻璃反射和路面倒影仍是傍晚那套；实验区外的地形阴影不随时间动。
 - 真显卡帧时尚未测。
 
 做法参照的公开资料：按天空可见度和预存探针做间接光，见《全境封锁》的 [GDC 2016 分享](https://gamedeveloper.com/business/video-globally-illuminating-i-tom-clancy-s-the-division-i-)；《大表哥2》的[画面拆解](https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2/)。本实现是简化版，不是照搬。
@@ -88,15 +88,25 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 实验区默认开 `gtao` 和 `wet`（`G` / `V` 键切换，`?fx=none` 全关）。园子北侧（机位 `lab-back`）补了邻店侧墙，并搬入批 6c 的洗衣店石阶和后巷挂旗，加了一串灯泡；帧时还没有在真显卡上测过。
 
 后续补的几项（都只在实验区）：
-- 反弹光：天空、灯、太阳打在墙和地上弹一次（太阳按三个钟点预算）。`?bounce=0` 对比。
-- 反射：按当前时刻现拍一张街景给橱窗和湿路面，原来是静态图。`?glass=0` 对比。
+- 反弹光：天空、灯、太阳打在墙和地上弹三次（太阳按三个钟点预算）。`?bounce=0` 对比。
+- 反射：按当前时刻现拍一张街景给橱窗和湿路面，原来是静态图；和水池倒影一起排队重拍，每三帧一个面，太小看不清的东西和全岛的草花、铁轨零件不画（`src/cube-shot.js`，`?shots=full` 全画）。`?glass=0` 对比。
 - 总开关：`L` 键或 `?lamps=0` 关掉所有灯和发光物，夜里应当几乎全黑。
-- 水池倒影默认用一张预先拍好的立方体贴图（换时间或天气时重拍，重拍那一帧会卡一下）。`?mirror=planar` 换回实时倒影（只画看得见的部分），`?mirror=full` 实时且画全部；`?mirrorEvery=2`、`?mirrorSize=512` 是实时倒影的试验开关。
+- 水池倒影默认用一张预先拍好的立方体贴图（换时间或天气时重拍，分摊到多帧）。`?mirror=planar` 换回实时倒影（只画看得见的部分），`?mirror=full` 实时且画全部；`?mirrorEvery=2`、`?mirrorSize=512` 是实时倒影的试验开关。
 - 扫描材质（Poly Haven，CC0，`src/scan/`）：园子的墙、木头、石头、草地、池底直接用；街上的人行道、抹灰墙、石挡墙只叠亮度起伏和凹凸。湿路面已经用满 16 个贴图位，不叠。`?hd=0` 对比。
-- 天气（`light-weather.js`）：沿用主世界的天气面板（雨、雪、风、雾、尘、云量），实验区另画了阴天云层、水面雨点和风浪、园子积雪和打湿；天气变化明显时重拍反射。原来的积云贴图和噪声云已去掉（`?clouds=old` 看旧的），新云层还没做。
+- 天气（`light-weather.js`）：沿用主世界的天气面板（雨、雪、风、雾、尘、云量），实验区另画了水面雨点和风浪、园子积雪和打湿；天气变化明显时重拍反射。
+- 雨（`light-rain.js`）：小雨细短慢飘，大雨长而密，雷暴跟着阵风斜扫。启动时从天上往下拍一张 128 m 见方、12.5 cm 一格的高度图（`cover`，树叶、旗子、电线不算），雨丝在哪儿停、水花溅在哪儿、哪里滴檐水、哪块地面不湿都从它来。远处雨幕、贴地水汽和闪电周围的亮云在最后合成时按距离算。雷暴的分叉闪电落在视线前方 1.5 km 处，每次形状不同。积水倒影被涟漪打碎（`fx-lab.js` 的 `wbFxRipple`）。`?rain=old` 换回原来的雨丝。
+- 风（`light-gust.js` + `light-wind.js`）：全场共用一个顺风移动的阵风场，显卡和处理器各算一份、结果一致。树草花、店门口的旗子、电线、三角旗、车站原有的布和晾衣物、雨丝、花瓣、风声都从它取值。检查脚本 `scripts/check-lab-wind.cjs`，机位 `lab-shops`。
+- 积雪（`light-snow.js` + `light-snow-field.js`）：用雨那张顶视高度图铺一张 60 m 见方、12.5 cm 一格的雪面（约 44 万三角形，25 块，没雪时不画）。天上看得到的朝上的面按积雪量长出厚度（最深约 27 cm 上下起伏），边上圆下去；屋檐下、店里、水池和细杆不积，樱花树冠朝上的花簇盖一层白。脚印沿用天气系统的步点。`?snow=old` 换回只刷白的做法。检查脚本 `scripts/check-lab-snow.cjs`。
+- 雾和尘（`light-air.js`）：最后合成时沿视线走十步，按空气里有多少东西算，不撒粒子。雾贴地浓、往上变薄，一团团顺风流；夜里从烘好的灯光图取值，店面和路灯把附近的雾照亮。尘是土黄色的大团，顺风滚过来，近地面另有流沙。接触阴影和积水倒影改到雾之前算，否则雾里会透出黑边。`?air=old` 换回原来整屏罩一层加粒子的做法。
+- 样板店面（`lab-wagashi.js`，桜月堂）：拿掉圆球灌木、方盒子陈列台和旧立牌，换成 Poly Haven 的 CC0 盆、箱、桶、凳（`src/props-ph/`）和 Quaternius 的灌木；和菓子、包装盒、价签、纸灯笼、野点伞、立牌是代码做的。`?shopfront=old` 对比，机位 `lab-wagashi`、`lab-wagashi-near`。
+- 整条街的店面（`lab-shops.js`，立牌和封面的画在 `lab-shop-art.js`，共用工具在 `shop-kit.js`）：花店、咖啡店、书店、拉面店、自行车店按桜月堂的做法换掉圆球灌木、方块花桶和白底立牌，便利店只换立牌。花瓣、书、面碗、杂志封面、灯笼、串灯是代码做的，盆、箱、长椅、花箱、工具箱、打气筒是 Poly Haven 的 CC0 模型。清旧摆件时，三个角都在框里的三角形才删，脚边朝上的大平面当地面留下。`?shopfront=old` 对比，机位 `lab-florist`、`lab-cafe`、`lab-books`、`lab-ramen`、`lab-bicycle`，前四个各有 `-near` 近景。
+- 天空（`light-sky.js` + `light-sky.json`）：八种天气各一套云形、天色、阳光和环境光，白天、傍晚、夜里分开定色，换天气时几秒内渐变（权重在 `light-looks.js`，检查脚本 `scripts/check-lab-sky.cjs`）。上好色的结果画进一张 4096×1024 贴图，天空、海面和河面都读它。
+- 体积云（`light-clouds.js`）：在 3D 噪声里步进出有厚度的云，朝太阳方向算自身阴影。全景切成 256 小块，每帧只算一两块，约 4.5 秒算完一圈后和上一圈交叉淡入，所以云会慢慢翻滚；跳时间时用十几帧赶算一遍再换上。云形参数在 `light-sky.json` 各天气的 `cloud`。晴天和海风用另一种堆积的高塔云（`heap` 为 1）：启动时用一堆球拼出距离场，再加三层细胞噪声做鼓包，参照江浩给的照片。云的颜色分亮面、背阳面和明暗交界处透出的暖色（`bleed`）。`?cloudres=2048` 降低分辨率；`?clouds=painted` 换成手绘底稿（`src/sky-paint/`，由 `scripts/bake-sky-paint.py <工作目录>` 从 Poly Haven 的 CC0 天空照片画成，要 numpy、opencv、numba）。
+- 光束（`light-beams.js`，丁达尔效应）：成图时沿视线查 16 次太阳阴影，屋檐和树冠挡住的空气暗、照到的亮；树冠在阴影贴图里是实心的，所以每棵街边樱花另放 18 根平行于阳光的光柱（位置固定、人工排的，不是逐片叶子算的），直接算视线穿过每根的亮度。雾和尘里明显，晴天很淡且不画在天空上；浓度在 `light-sky.json` 各天气的 `air`。`?beams=0` 关掉，固定机位 `lab-beams`（逆光）、`lab-beams-side`（侧面）。
 - 材质表（`light-materials.js`）：按材质名给沥青、混凝土、石、抹灰、瓷砖、金属、木、油漆不同的粗糙度和反射率，下雨时吸水的变暗变亮。晴天路面不做镜面倒影，下雨后才有。不新增贴图位。
-- 去灰调色（`light-colour.js`）：暗部不再整体抬亮、不叠蓝紫和降饱和，樱花往暖粉拉。`?color=old` 看改之前的。
+- 调色（`light-colour.js` + `light-grade.json`）：色调曲线之后只剩一步调色，白天、傍晚、夜里、下雨各一版参数，按时间和天气混合，替掉原来叠着的几层；樱花背光面往暖粉拉。`?color=old` 换回实验区外的那几层。
 - 园子的树、灌木、花草换成 Quaternius 的 CC0 免费包（`src/veg-q/`）；樱花是同一包的树形加程序画的花簇。
+- 樱花树冠（`src/sakura-canopy-5c.js` 的 `full`）：花枝盖满整个树冠，近处两棵加密，底下的实心体压暗，并和花一起随风动（`weather-wind.js`），不再露出粉色块。全岛仍是原来的做法。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ## 街景补充

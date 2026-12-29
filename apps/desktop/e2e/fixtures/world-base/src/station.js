@@ -363,7 +363,8 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
       if (worldFeet) station.toLocal(worldFeet, ctx.player.position);
       ctx.time = time;
       ctx.shared.uTime.value = time;
-      ctx.shared.uGust.value = 0.5 + 0.28 * Math.sin(time * 0.37) + 0.14 * Math.sin(time * 1.13 + 1.7) + 0.08 * Math.sin(time * 2.9 + 0.4);
+      const breeze = 0.5 + 0.28 * Math.sin(time * 0.37) + 0.14 * Math.sin(time * 1.13 + 1.7) + 0.08 * Math.sin(time * 2.9 + 0.4);
+      ctx.shared.uGust.value = ctx.weatherGust?.(breeze) ?? breeze; // set by the lab (light-wind.js)
       for (const update of ctx._updates) update(dt, time);
       ctx.physics.refreshDynamic();
       renderer.getDrawingBufferSize(bufferSize);

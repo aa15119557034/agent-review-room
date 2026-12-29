@@ -1,0 +1,7 @@
+{
+  "note": "Lab colour grade (light-colour.js): the only colour step after the tone curve, in sRGB. day / dusk / night follow the clock, rain is blended in by cloud and rain. balance = channel gains (white balance and exposure); pivot, contrast (below the pivot) and contrastHi (above it) shape luma only, so hues stay; floor = luma of black; saturation applies to everything, vibrance mostly to weak colours; shadow / highlight = colour added to the dark and the bright end.",
+  "day": { "balance": [1.05, 1.04, 1.02], "pivot": 0.42, "contrast": 1.85, "contrastHi": 1.18, "floor": 0.01, "saturation": 1.1, "vibrance": 0.32, "shadow": [0, 0.004, 0.012], "highlight": [0.012, 0.006, -0.008] },
+  "dusk": { "balance": [1.06, 1.02, 0.98], "pivot": 0.44, "contrast": 2.05, "contrastHi": 1.2, "floor": 0.01, "saturation": 1.18, "vibrance": 0.4, "shadow": [0.004, 0, 0.008], "highlight": [0.024, 0.008, -0.016] },
+  "night": { "balance": [1.05, 1.05, 1.06], "pivot": 0.38, "contrast": 1.22, "contrastHi": 1.12, "floor": 0.016, "saturation": 1.04, "vibrance": 0.24, "shadow": [0, 0.003, 0.012], "highlight": [0.012, 0.004, -0.008] },
+  "rain": { "balance": [1.02, 1.05, 1.06], "pivot": 0.42, "contrast": 1.38, "contrastHi": 1.14, "floor": 0.02, "saturation": 1.0, "vibrance": 0.2, "shadow": [0, 0.005, 0.01], "highlight": [-0.004, 0.002, 0.004] }
+}

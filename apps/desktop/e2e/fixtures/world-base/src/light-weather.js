@@ -1,49 +1,29 @@
-import { labUniforms } from './light-lab.js';
+import { labUniforms, tintSunBounce } from './light-lab.js';
 import { LOT, POND } from './garden.js';
 import { materialUniforms } from './light-materials.js';
 import { fxUniforms } from './fx-lab.js';
 
-// 实验区的天气（只在 ?lab=1 时安装）。风云雨雾尘雪和强度滑条沿用主世界的那套，这里补三样：
-//   1 云层：原来阴雨天是一片平灰。改成两层扭曲噪声，朝太阳方向偏移采样得到受光面和背光面，薄处镶亮边
-//     （思路来自 Guerrilla 的 Nubis 云，简化成单层二维，不做体积步进）；
-//   2 水池：雨点涟漪和风浪（涟漪分层参考 Lagarde 的雨天系列）；
-//   3 园子里朝上的面积雪、淋雨后变暗（主世界那套只管原有的街道和屋顶）；
-//   4 天气变了就重拍一次玻璃和路面反射。
+// 实验区的天气（只在 ?lab=1 时安装）。风云雨雾尘雪和强度滑条沿用主世界的那套，云和天色在 light-sky.js，这里补三样：
+//   1 水池：雨点涟漪和风浪（涟漪分层参考 Lagarde 的雨天系列）；
+//   2 园子里朝上的面积雪、淋雨后变暗（主世界那套只管原有的街道和屋顶）；
+//   3 天气变了就重拍玻璃、路面和水池的反射，每六帧拍一个面；渐变途中只拍离人近的那一组（街面或水池），最多约十秒一轮，停下来后近的先补一轮，约四秒后再补远的那组。
 
-const FROM = '  if (cover > 0.0) {\n    // A lower, wind-driven layer on a curved sky.';
-const TO = '  // Obliterate the hot solar disc';
+const REST = 240; // steady frames before the far group follows
+const ROUND = 600; // frames between two rounds of reflections while the weather is changing
 
-// 原来的云（烘焙的积云贴图和噪声云层）按江浩的要求先去掉，第二批换手绘风天幕层。
-// 现在只让天色随天气变：阴天合成一层平的灰幕，雾和尘从地平线合拢。
-const DECK = /* glsl */`  if (cover > 0.0) {
-    cl = mix(cl, vec4(base * (1.1 + 0.2 * horizon), 1.0), smoothstep(0.3, 0.95, cover));
-  }
-  cl = mix(cl, vec4(base, 1.0), min(1.0, uDeckMotion.z * 1.5) * (1.0 - smoothstep(0.03, 0.5, d.y)));
-`;
-
-export function createLabWeather({ scene, station, worldBase, weather, live }) {
+export function createLabWeather({ station, worldBase, weather, shots, sun }) {
   const at = station.root.position;
   labUniforms.uLbLot.value.set(at.x + LOT.x0, at.z + LOT.z0, at.x + LOT.x1, at.z + LOT.z1);
   labUniforms.uLbPond.value.set(at.x + POND.x, at.z + POND.z, POND.rx, POND.rz);
   labUniforms.uLbGroundY.value = at.y + worldBase.garden.floor;
-  const materials = new Set();
-  scene.traverse((o) => { for (const m of [].concat(o.material || [])) if (m.isShaderMaterial) materials.add(m); });
-  let patched = 0;
-  for (const m of materials) {
-    const a = m.fragmentShader.indexOf(FROM), b = m.fragmentShader.indexOf(TO);
-    if (a < 0 || b < a) continue;
-    m.fragmentShader = m.fragmentShader.slice(0, a) + DECK + m.fragmentShader.slice(b);
-    m.needsUpdate = true;
-    patched++;
-  }
-  if (!patched) throw new Error('Sky deck shader changed, cannot install experiment clouds');
   const water = worldBase.garden.water.material.uniforms;
   const look = () => ['cloud', 'rain', 'fog', 'dust', 'snow', 'wet'].map((k) => weather.state[k]);
-  let shot = look();
+  let shot = look(), last = shot, still = 0, since = ROUND, pending = false, far = ''; // pending: the change is not over; far: the group that still shows the old weather
   let fxWet, applied;
   return {
-    patched,
     update() {
+      const { looks, period } = worldBase.lab.sky;
+      worldBase.lab.colour?.update(period, Math.min(1, looks.rain + looks.storm + 0.6 * looks.overcast + 0.4 * (looks.snow + looks.mist)), worldBase.lab.sky.fill, weather.state.snow);
       water.uRain.value = weather.state.rain;
       water.uWind.value = weather.state.wind;
       labUniforms.uLbWeather.value.set(weather.state.snow, weather.state.wet);
@@ -56,8 +36,24 @@ export function createLabWeather({ scene, station, worldBase, weather, live }) {
       if (fxWet === undefined) fxWet = fxUniforms.uFxWet.value;
       else if (fxUniforms.uFxWet.value !== applied) fxWet = fxUniforms.uFxWet.value > 0 ? 1 : 0; // V key
       applied = fxUniforms.uFxWet.value = fxWet * wet;
+      // The fog already carries the light of the open air; the beams only add what shines through the crowns.
+      worldBase.lab.beams?.update(worldBase.lab.sky.air * (worldBase.lab.air ? (1 - 0.6 * weather.state.fog) * (1 - 0.5 * period.night * weather.state.fog) : 1));
+      worldBase.lab.rain?.update();
+      worldBase.lab.snow?.update();
+      worldBase.lab.air?.update();
+      fxUniforms.uFxRain.value.set(weather.state.rain, weather.state.time, weather.state.gust);
+      tintSunBounce(sun.color, sun.intensity);
       const now = look();
-      if (now.some((v, i) => Math.abs(v - shot[i]) > 0.2)) { shot = now; live?.capture(); worldBase.garden.water.userData.stale = true; }
+      const off = (from, by) => now.some((v, i) => Math.abs(v - from[i]) > by);
+      still = off(last, 1e-4) ? 0 : still + 1;
+      last = now;
+      since++;
+      // Fading: a new round now and then. Settled: one more if the last one missed the end of the change.
+      const eye = worldBase.camera.position, near = Math.hypot(eye.x - at.x - POND.x, eye.z - at.z - POND.z) < 10 ? 'pond' : 'street';
+      if (far && still > REST) { shots.start(far); far = ''; }
+      else if (still === 3 && pending || still === 10 && off(shot, 0.02)) { pending = false; far = near === 'pond' ? 'street' : 'pond'; shot = now; since = 0; shots.start(near); }
+      else if (off(shot, 0.2) && since > ROUND) { pending = true; shot = now; since = 0; shots.start(near); }
+      if (!worldBase.lab.sky.volume?.rushing) shots.step(); // reflect the new sky, and not in the same frames
     },
   };
 }

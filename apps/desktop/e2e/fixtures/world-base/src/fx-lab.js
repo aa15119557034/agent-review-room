@@ -17,11 +17,27 @@ export const fxUniforms = {
   uFxAgx: { value: 0 }, uFxNeutral: { value: 0 }, uFxGtao: { value: 0 }, uFxFog: { value: 0 }, uFxWet: { value: 0 }, uFxRamp: { value: 0 },
   uFxView: { value: new THREE.Matrix4() }, uFxSun: { value: new THREE.Vector3(0, 1, 0) }, uFxSunColor: { value: new THREE.Color(1, 0.7, 0.4) },
   uFxSkyColor: { value: new THREE.Color(0.35, 0.45, 0.7) }, uFxFloor: { value: 0 },
+  uFxCover: { value: null }, uFxCoverBox: { value: new THREE.Vector4() }, // height map from light-rain.js: roofs keep the ground dry
+  uFxRain: { value: new THREE.Vector3() }, // rain, time, gust
 };
 
 const PARS = /* glsl */`
 uniform float uFxAgx, uFxNeutral, uFxGtao, uFxFog, uFxWet, uFxFloor;
 uniform mat4 uFxView; // camera matrixWorld
+uniform vec3 uFxRain; // rain, time, gust
+uniform sampler2D uFxCover;
+uniform vec4 uFxCoverBox;
+// Share of this spot that is open to the sky, blended over the map's 12.5 cm cells.
+float wbFxOpen( vec3 at ) {
+  if ( uFxCoverBox.z <= 0.0 ) return 1.0;
+  vec2 q = ( at.xz - uFxCoverBox.xy ) * uFxCoverBox.z * 1024.0 - 0.5;
+  if ( min( q.x, q.y ) < 1.0 || max( q.x, q.y ) > 1022.0 ) return 1.0;
+  ivec2 c = ivec2( q );
+  vec2 f = fract( q );
+  float top = at.y - uFxCoverBox.w + 0.35;
+  vec4 h = step( vec4( texelFetch( uFxCover, c, 0 ).r, texelFetch( uFxCover, c + ivec2( 1, 0 ), 0 ).r, texelFetch( uFxCover, c + ivec2( 0, 1 ), 0 ).r, texelFetch( uFxCover, c + 1, 0 ).r ), vec4( top ) );
+  return mix( mix( h.x, h.y, f.x ), mix( h.z, h.w, f.x ), f.y );
+}
 uniform vec3 uFxSun, uFxSunColor, uFxSkyColor;
 
 float wbGtao( vec2 uv, vec3 P, vec3 N ) {
@@ -80,6 +96,27 @@ vec3 wbNeutral( vec3 c ) {
   return mix( c, vec3( newPeak ), g );
 }
 
+// Rain breaks the mirror: opening rings close by, a general tremble further off. Slope of the water film.
+vec2 wbFxRipple( vec2 p, float dist ) {
+  vec2 s = vec2( 0.0 );
+  float t = uFxRain.y;
+  for ( int layer = 0; layer < 3; layer++ ) {
+    float L = float( layer );
+    if ( uFxRain.x <= L * 0.25 ) break;
+    vec2 q = p * ( 2.9 + L * 0.8 ) + L * 17.31, cell = floor( q );
+    float h = fract( sin( dot( mod( cell, 289.0 ), vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
+    float life = t * ( 1.2 + 0.5 * h ) + h * 7.0, age = fract( life );
+    float k = fract( h * 57.3 + floor( life ) * 0.618 );
+    vec2 from = fract( q ) - 0.5 - ( vec2( k, fract( k * 31.7 ) ) - 0.5 ) * 0.45;
+    float r = length( from ), band = r - age * 0.42;
+    s += from / max( r, 0.02 ) * sin( band * 48.0 ) * exp( -band * band * 300.0 ) * ( 1.0 - age ) * smoothstep( 0.5, 0.35, r );
+  }
+  s *= 1.0 - smoothstep( 9.0, 22.0, dist );
+  vec2 w = p * 5.0;
+  s += 0.32 * vec2( sin( w.x * 1.7 + w.y * 0.6 + t * 6.1 ) + sin( w.y * 3.1 - w.x + t * 7.7 ), sin( w.y * 1.9 - w.x * 0.8 - t * 5.3 ) + sin( w.x * 2.7 + w.y * 1.3 - t * 8.9 ) );
+  return s * uFxRain.x;
+}
+
 vec3 wbFxScene( vec3 col, vec2 uv ) {
   float depth = wbDepth( uv );
   if ( depth > uFar * 0.9 ) return col;
@@ -94,12 +131,14 @@ vec3 wbFxScene( vec3 col, vec2 uv ) {
     vec3 N = wbNormal( uv, P );
     vec3 n = normalize( mat3( uFxView ) * N );
     float flat_ = smoothstep( 0.85, 0.96, n.y ) * ( 1.0 - smoothstep( uFxFloor + 0.5, uFxFloor + 0.9, world.y ) );
+    if ( flat_ > 0.0 ) flat_ *= wbFxOpen( world );
     if ( flat_ > 0.0 ) {
       // Puddle noise so the whole ground is not one mirror.
       vec2 p = world.xz;
-      float puddle = smoothstep( 0.1, 0.9, 0.5 + 0.35 * sin( p.x * 0.9 + sin( p.y * 0.7 ) * 2.0 ) + 0.3 * sin( p.y * 1.3 - p.x * 0.4 ) );
+      float puddle = smoothstep( 0.1 + 0.5 * ( 1.0 - uFxWet ), 0.9 + 0.2 * ( 1.0 - uFxWet ), 0.5 + 0.35 * sin( p.x * 0.9 + sin( p.y * 0.7 ) * 2.0 ) + 0.3 * sin( p.y * 1.3 - p.x * 0.4 ) );
       vec3 up = normalize( transpose( mat3( uFxView ) ) * vec3( 0.0, 1.0, 0.0 ) );
-      vec3 R = reflect( normalize( P ), up );
+      vec2 ripple = uFxRain.x > 0.0 ? wbFxRipple( p, depth ) : vec2( 0.0 );
+      vec3 R = reflect( normalize( P ), normalize( up + transpose( mat3( uFxView ) ) * vec3( ripple.x, 0.0, ripple.y ) * 0.045 ) );
       vec3 hit = vec3( 0.0 );
       float found = 0.0, stepLen = 0.12, t = 0.1;
       for ( int i = 0; i < 48; i++ ) {
@@ -121,7 +160,8 @@ vec3 wbFxScene( vec3 col, vec2 uv ) {
       float fresnel = 0.02 + 0.98 * pow( 1.0 - clamp( dot( -normalize( P ), up ), 0.0, 1.0 ), 5.0 );
       float wet = flat_ * uFxWet;
       col *= 1.0 - 0.3 * wet;
-      col = mix( col, mirror, wet * clamp( fresnel + 0.45 * puddle, 0.0, 0.85 ) );
+      col = mix( col, mirror, wet * clamp( fresnel + 0.45 * puddle, 0.0, 0.85 ) * ( 1.0 - 0.4 * uFxRain.x ) );
+      col += uFxSkyColor * wet * max( 0.0, ripple.x + ripple.y ) * 0.10 * ( 0.3 + puddle );
     }
   }
   if ( uFxFog > 0.0 ) {

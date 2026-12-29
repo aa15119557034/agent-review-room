@@ -53,6 +53,7 @@ X-51 美术第1轮（art r1）：新增的备货、摊位、幟旗、洗衣店�
 | Sakuragaoka（kiarashfa） | MIT | `upstream/sakuragaoka/` 源码与 LICENSE |
 | Petalwake 代码（Jacob Miller） | MIT | `upstream/petalwake/` 与 LICENSE。其中 Meshy/fal 生成的素材另算，见下表，不随代码进仓库 |
 | Poly Haven 贴图与道具（Plastic Crate 02、Worn Shutter、White Plaster 02、Rectangular Facade Tiles） | CC0 1.0 | `assets/art-preview/downloads/`（14 个文件）、prop-assets.json |
+| Poly Haven 天空照片 5 张（手绘云层的底稿，只取云形和明暗） | CC0 1.0 | `src/sky-paint/`（画好的 5 张 JPG，来源见其中 SOURCES.md；原 HDR 不入库） |
 | Kenney City Kit Commercial | CC0 | 仅有发行 ZIP 内的 LICENSE-Kenney.txt 与来源链接；原包不入库。Kenney Train Kit：仓库中查不到使用记录，未列为已用 |
 | Quaternius Downtown City MegaKit Standard（已退休） | CC0 | city-assets.json 的 retiredAssets.downtown；原文件只在本地历史目录 |
 | three.js r187 | MIT | `upstream/petalwake/vendor/three/LICENSE` |
