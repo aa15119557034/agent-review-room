@@ -840,7 +840,7 @@ async function init() {
       if (!look.upscale.fixed) look.upscale.warm(LEVELS, renderer);
       splitWide(scene, /^vegetation-bush/);
       look.upscale.watch(scene.getObjectByName('art-r1-nobori-flags'), camera);
-      worldBase.drawOrder = installDrawOrder({ renderer, scene, roots: parts, still: [station.root.getObjectByName('static'), scene.getObjectByName('vegetation-scatter')] });
+      worldBase.drawOrder = installDrawOrder({ renderer, scene, roots: [...parts.map((o) => [o]), [station.root.getObjectByName('static'), 48], [scene.getObjectByName('station-city-background'), 48]], still: [station.root.getObjectByName('static'), scene.getObjectByName('vegetation-scatter')] });
       worldBase.occlusion = installOcclusion({ renderer, scene, camera, pipeline: look.pipeline });
     }
     worldBase.pace = installPace({ gl: renderer.getContext(), upscale: look.upscale, levels: LEVELS });

@@ -117,11 +117,13 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
     items.push({ mesh, box: new THREE.Box3(), at: new Float64Array(16).fill(NaN), mask: 0, wide: false });
   });
   const size = new THREE.Vector3();
+  let tick = 0;
   function refreshBox(item) {
     const { mesh, box, at } = item, e = mesh.matrixWorld.elements;
     let same = true;
     for (let i = 0; i < 16; i++) if (at[i] !== e[i]) { same = false; at[i] = e[i]; }
     if (same) return;
+    item.moved = tick;
     const source = mesh.isInstancedMesh ? mesh : mesh.geometry;
     if (!source.boundingBox) source.computeBoundingBox();
     box.copy(source.boundingBox).applyMatrix4(mesh.matrixWorld);
@@ -143,18 +145,19 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
     }
     return true;
   }
-  const seen = new URLSearchParams(location.search).get('ask') === 'off' ? null : createSeen({ gl: renderer.getContext(), camera, whole: inPicture, near: (item) => { if (item.loose) return false; refreshBox(item); return item.box.distanceToPoint(eye) < 25; } });
+  const seen = new URLSearchParams(location.search).get('ask') === 'off' ? null : createSeen({ gl: renderer.getContext(), camera, whole: inPicture, near: (item) => { if (item.loose) return false; refreshBox(item); return item.box.distanceToPoint(eye) < 25 || (item.dynamic && tick - item.moved < 40); } });
   if (seen) {
     const known = new Map(items.map((item) => [item.mesh, item]));
     scene.traverse((mesh) => {
       if (!mesh.isMesh || mesh.isSkinnedMesh || Array.isArray(mesh.material) || !(mesh.layers.mask & ~HIDDEN_MASK)) return;
       const { geometry: g } = mesh, corners = (g.index || g.attributes.position)?.count ?? 0;
       const copies = mesh.isInstancedMesh ? mesh.count : g.isInstancedBufferGeometry ? Math.min(g.instanceCount, 1e5) : 1;
-      for (let o = mesh; o; o = o.parent) if (o.name === 'dynamic') return; // trains and cars come into sight by themselves
       // Boxes of the shader-placed ones are not to be trusted.
       const light = corners / 3 * copies < 9000; // little to draw, but every single draw costs the program time
       if (light && !known.has(mesh)) return;
       const item = known.get(mesh) ?? { mesh, box: new THREE.Box3(), at: new Float64Array(16).fill(NaN), mask: 0, wide: true, loose: true };
+      for (let o = mesh; o; o = o.parent) if (o.name === 'dynamic') item.dynamic = true; // trains and cars come into sight by themselves: only asked about while they stand still
+      if (item.dynamic && item.loose) return;
       item.asks = true;
       if (item.loose) items.push(item);
       // After everything else, so that whatever hides them is already there.
@@ -186,6 +189,7 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
 
   const render = pipeline.render.bind(pipeline);
   pipeline.render = (world, cam, dt) => {
+    tick++;
     cam.updateMatrixWorld(); cam.getWorldPosition(eye);
     if (!pipeline.hasPrev || !(eye.distanceToSquared(lastEye) < 4)) showAll(); // a cut
     else if (shot?.fresh) { test(); shot.fresh = false; }
