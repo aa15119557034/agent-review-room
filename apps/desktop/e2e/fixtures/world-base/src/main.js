@@ -707,6 +707,14 @@ async function init() {
         renderer.shadowMap.needsUpdate = true;
         shadowDue = false;
       }
+      if (!worldBase.ready && worldBase.lab) {
+        // Draw the rain and the snow once behind the loading screen: their programs and buffers are then ready when the weather turns.
+        const { rain, snow } = worldBase.lab, first = [...(rain?.meshes ?? []), ...(snow ? [snow.group, ...snow.group.children] : [])];
+        const before = first.map((o) => [o.visible, o.frustumCulled]);
+        for (const o of first) { o.visible = true; o.frustumCulled = false; }
+        look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
+        first.forEach((o, i) => { [o.visible, o.frustumCulled] = before[i]; });
+      }
       look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
       drainPendingPrograms();
       if (!worldBase.ready) {
@@ -755,10 +763,10 @@ async function init() {
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
     const faces = [0, 1, 2, 3, 4, 5], shoot = worldBase.garden.water.userData.shoot;
-    const shots = createShotQueue([
-      ...(live ? faces.map((face) => () => live.capture(face)) : []),
-      ...(shoot ? faces.map((face) => () => shoot(renderer, scene, camera, face)) : []),
-    ]);
+    const shots = createShotQueue({
+      street: live ? faces.map((face) => () => live.capture(face)) : [],
+      pond: shoot ? faces.map((face) => () => shoot(renderer, scene, camera, face)) : [],
+    });
     worldBase.lab.shots = shots;
     const lamps = createLampSwitch({ scene, sun, skyFill, island });
     lamps.set(new URLSearchParams(location.search).get('lamps') !== '0');

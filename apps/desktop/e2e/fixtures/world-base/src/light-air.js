@@ -21,15 +21,14 @@ vec3 wbAirLamp(vec3 world) {
   vec3 uvw = (world - uLbMin) * uLbInv, edge = min(uvw, 1. - uvw) / (uLbInv * 2.);
   float inside = clamp(min(edge.x, min(edge.y, edge.z)), 0., 1.);
   if (inside <= 0.) return vec3(0.);
-  vec3 lamp = texture(uLbLampTex, vec3(uvw.xy, clamp(uvw.z, uLbHalf, 1. - uLbHalf) * .5)).rgb * uLbLamp * inside;
+  vec3 lamp = textureLod(uLbLampTex, vec3(uvw.xy, clamp(uvw.z, uLbHalf, 1. - uLbHalf) * .5), 0.).rgb * uLbLamp * inside;
   return lamp / (1. + .9 * max(lamp.r, max(lamp.g, lamp.b)));
 }
-float wbAirHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+uniform mediump sampler3D uAirNoise;
 float wbAirNoise(vec3 p) {
   vec3 c = floor(p), f = p - c;
-  f = f * f * (3. - 2. * f);
-  return mix(mix(mix(wbAirHash(c), wbAirHash(c + vec3(1, 0, 0)), f.x), mix(wbAirHash(c + vec3(0, 1, 0)), wbAirHash(c + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(wbAirHash(c + vec3(0, 0, 1)), wbAirHash(c + vec3(1, 0, 1)), f.x), mix(wbAirHash(c + vec3(0, 1, 1)), wbAirHash(c + 1.), f.x), f.y), f.z);
+  // The card mixes the eight corners; the smoothed fraction keeps the banks round.
+  return textureLod(uAirNoise, (c + f * f * (3. - 2. * f) + .5) / 32., 0.).r;
 }
 // Density per metre of fog and of dust. at = metres from the station, y above its ground.
 vec2 wbAirDensity(vec3 at) {
@@ -66,6 +65,7 @@ vec3 wbAir(vec3 col, vec3 viewRay, float range, bool sky, vec3 lamps) {
     if (uLbLamp > 0.) tone += wbAirLamp(at + vec3(280., uAirMix.z, 920.)) * 1.7;
     light += through * part * (tone + uAirGlow * towards * .2);
     through *= 1. - part;
+    if (through < .01) break; // nothing behind this can be seen
   }
   // What lies further than the march: only the thin upper layer is left there.
   float rest = max(min(range, 900.) - span, 0.) * exp(-max(eye.y + dir.y * span, 0.) / 26.);
@@ -86,12 +86,26 @@ vec3 wbAir(vec3 col, vec3 viewRay, float range, bool sky, vec3 lamps) {
 }
 `;
 
+/** 32 x 32 x 32 random values, repeating. */
+function noiseBox() {
+  const data = new Uint8Array(32 ** 3);
+  let seed = 90210;
+  for (let i = 0; i < data.length; i++) { seed = (seed * 16807) % 2147483647; data[i] = (seed >> 8) & 255; }
+  const t = new THREE.Data3DTexture(data, 32, 32, 32);
+  t.format = THREE.RedFormat;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+}
+
 export function createLabAir({ scene, camera, look, station, weather, colour }) {
   if (new URLSearchParams(location.search).get('air') === 'old') return null;
   scene.getObjectByName('weather-dust')?.layers.disableAll();
   const material = look.pipeline.finalMat, uniforms = {
     uAirView: { value: camera.matrixWorld }, uAirMix: { value: new THREE.Vector4() }, uAirWind: { value: new THREE.Vector4(0, 1, 0, 0) },
-    uAirFog: { value: new THREE.Vector3() }, uAirDust: { value: new THREE.Vector3() }, uAirSun: { value: new THREE.Vector3() }, uAirGlow: { value: new THREE.Vector3() } };
+    uAirFog: { value: new THREE.Vector3() }, uAirDust: { value: new THREE.Vector3() }, uAirSun: { value: new THREE.Vector3() }, uAirGlow: { value: new THREE.Vector3() }, uAirNoise: { value: noiseBox() } };
   let source = material.fragmentShader;
   // Contact shade and puddles belong to the surfaces: they come first, or their dark creases would show through the thickest fog.
   const surfaces = 'col = wbFxScene(col, uv);', first = source.includes(surfaces) ? surfaces : '';

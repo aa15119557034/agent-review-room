@@ -47,17 +47,24 @@ export function shootFace(cube, renderer, scene, face) {
   renderer.setRenderTarget(before);
 }
 
-/** Runs a fixed list of shots, one every EVERY steps. The first round is done at once, so nothing is ever shown empty. */
-const EVERY = 3;
-export function createShotQueue(shots) {
-  let next = shots.length, first = true, again = false, wait = 0;
+/**
+ * Runs shots one every EVERY steps. `groups` = { name: [shot, …] }; `start(name)` takes one group, `start()` all of them.
+ * The first round is done at once, so nothing is ever shown empty.
+ */
+const EVERY = 6;
+export function createShotQueue(groups) {
+  const all = Object.values(groups).flat();
+  let shots = all, next = all.length, first = true, again = false, wait = 0;
   const queue = {
     get idle() { return next >= shots.length; },
     /** The next step draws a shot: leave other heavy work for the frame after. */
     get due() { return !queue.idle && wait === 0; },
     /** Asking again half way lets the round finish, then starts another. */
-    start() {
-      if (!queue.idle) { again = true; return; }
+    start(name) {
+      const wanted = name && !first ? groups[name] : all;
+      if (!queue.idle) { if (shots === all || wanted === all) again = all; else again = wanted; return; }
+      if (!wanted.length) return;
+      shots = wanted;
       next = 0;
       wait = 1; // the sky has already worked in this frame
       if (first) { first = false; queue.finish(); }
@@ -67,7 +74,7 @@ export function createShotQueue(shots) {
       if (wait > 0) { wait--; return; }
       wait = EVERY - 1;
       shots[next++]();
-      if (queue.idle && again) { again = false; next = 0; }
+      if (queue.idle && again) { shots = again; again = false; next = 0; }
     },
     finish() { while (!queue.idle) queue.step(); },
   };
