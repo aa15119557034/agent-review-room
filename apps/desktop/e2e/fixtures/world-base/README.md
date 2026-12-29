@@ -117,6 +117,10 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 街边两辆白色小货车（`src/lab-van.js`，模型在 `assets/street-kit-2026-12-29/`，Blender 脚本生成，Godot 版共用），`?van=old` 保留旧车。机位 `lab-van`、`lab-van-back`。
 - 店铺二楼（`src/lab-upper.js`，模型 `assets/street-kit-2026-12-29/shop-front.glb`，Blender 脚本生成，Godot 版共用）：窗、花箱、栏杆、空调外机换成有厚度的模型，每侧街按机身、叶子、玻璃各合成一个网格，云端 `lab-upper` 机位只多约 11 次绘制。夜里五扇窗亮三扇。`?upper=old` 保留旧件。机位 `lab-upper`、`lab-upper-west`、`lab-upper-south`。对比图 `evidence/light-lab-2026-12-28/46-shop-upper-floor.jpg`。
 - 贴着墙照的太阳（`src/shadow-graze.js`）：阴影图一格约 7 厘米，太阳几乎平行于墙时在墙上拉成近半米，墙自己的深度露成一排灰三角（林离在水景园右侧窗墙复现）。只对这种掠射面把法线偏移加到最多 2.6 倍，正对太阳的面不变。`?graze=old` 对照，图 `47-grazing-shadow.jpg`。
+- 街尾（机位 `lab-street-end`、`lab-street-houses`、`lab-street-crest`、`lab-street-sea`、`lab-street-back`，对比图 `evidence/light-lab-2026-12-28/48-street-end.jpg`）：
+  - 绿篱和灌木的叶片（`src/lab-leaves.js`）原来只铺到 62 米，现在铺满整条街；`?leaves=old` 对照。
+  - 住宅夜灯（`src/lab-homes.js`）：约一半的窗入夜亮起，全部窗合成一个网格，白天不画；`?homes=old` 对照。
+  - 尽头的海边（`src/lab-street-end.js`，模型 `assets/street-kit-2026-12-29/street-end.glb`）：铺地、护栏、转弯镜、箭头牌、长椅、救生圈、松树，共两个网格；`?end=old` 对照。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ### 帧率目标和省性能的做法（2026-12-29 起）

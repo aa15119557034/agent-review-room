@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // 实验区（?lab=1）街边的院树、树篱、盆栽：原来是光滑的团块，近看像塑料。
 // 在团块表面按面积撒小枝叶卡片，团块本身压暗当作树冠里的阴影。`?leaves=old` 保留原来的。
 
-const AREA = { x0: -16, x1: 22, z0: -24, z1: 62 }; // station-local metres: what can be seen from the lab street
+const AREA = { x0: -16, x1: 28, z0: -24, z1: 131 }; // station-local metres: both sides of the street down to its far end
 
 /** Four sprigs of overlapping leaves in greys: the green comes from the vertex colours of the clump underneath. */
 function sprigTexture(random) {

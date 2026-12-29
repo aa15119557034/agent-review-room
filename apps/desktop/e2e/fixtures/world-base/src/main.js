@@ -16,6 +16,8 @@ import { createLabWagashi } from './lab-wagashi.js';
 import { createBeams } from './light-beams.js';
 import { createShotQueue, PARTS } from './cube-shot.js';
 import { createLabVans } from './lab-van.js';
+import { createHomeLights } from './lab-homes.js';
+import { createLabStreetEnd } from './lab-street-end.js';
 import { createLabUpper } from './lab-upper.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
@@ -371,6 +373,8 @@ async function init() {
     worldBase.shops = await createLabShops({ scene, station, island });
     worldBase.labVans = await createLabVans({ scene, station });
     worldBase.labUpper = await createLabUpper({ scene, station, hour: () => worldBase.lab?.hour ?? 14 });
+    worldBase.labStreetEnd = await createLabStreetEnd({ scene, station });
+    if (station.homePanes) worldBase.labHomes = createHomeLights({ station, hour: worldBase.lab?.hour ?? 14 });
   }
   // Round 11: the shop-room boxes are installed after the town edge is built (the laundromat registers its room there). No program
   // using the lit chunks has compiled yet: the first render is after init.
@@ -458,6 +462,11 @@ async function init() {
     { name: 'lab-upper', label: '实验区 · 二楼窗台', fov: 40, position: toWorld([-1.6, 2.6, 10.6]), target: toWorld([5.0, 4.4, 8.3]) },
     { name: 'lab-upper-west', label: '实验区 · 西侧二楼', fov: 48, position: toWorld([3.2, 2.4, 22.4]), target: toWorld([-5.6, 4.1, 18.8]) },
     { name: 'lab-upper-south', label: '实验区 · 拉面店二楼', fov: 50, position: toWorld([-2.6, 2.6, 49.2]), target: toWorld([5.6, 4.4, 43.4]) },
+    { name: 'lab-street-end', label: '实验区 · 街尾', fov: 46, position: toWorld([1.2, 3.05, 56]), target: toWorld([5, 3.6, 90]) },
+    { name: 'lab-street-houses', label: '实验区 · 街尾住宅', fov: 52, position: toWorld([0.4, 3.6, 76.5]), target: toWorld([10, 4.4, 87]) },
+    { name: 'lab-street-back', label: '实验区 · 从街尾往回看', fov: 42, position: toWorld([5.6, 4.2, 98]), target: toWorld([1.6, 3.0, 60]) },
+    { name: 'lab-street-crest', label: '实验区 · 街的尽头', fov: 50, position: toWorld([6.4, 4.9, 112]), target: toWorld([8.5, 5.6, 140]) },
+    { name: 'lab-street-sea', label: '实验区 · 海边长椅', fov: 52, position: toWorld([9.4, 5.2, 126.6]), target: toWorld([10.2, 4.9, 137]) },
     { name: 'lab-vending', label: '实验区 · 贩卖机', fov: 46, position: toWorld([-1.9, 1.5, 15.6]), target: toWorld([-5.3, 0.95, 13.6]) },
     { name: 'lab-wagashi', label: '实验区 · 桜月堂正面', fov: 56, position: toWorld([-0.6, 1.75, 17.4]), target: toWorld([5.6, 1.75, 17.9]) },
     { name: 'lab-wagashi-near', label: '实验区 · 桜月堂陈列台', fov: 50, position: toWorld([3.75, 1.6, 16.2]), target: toWorld([5.45, 0.95, 15.92]) },
@@ -822,6 +831,7 @@ async function init() {
       }, hour >= 19 || hour < 6 ? 'night' : hour >= 16.5 || hour < 8 ? 'evening' : 'afternoon');
       weather.update(0, worldBase.walker);
       setSunBounce(state.hour);
+      worldBase.labHomes?.update(state.hour);
       tintSunBounce(sun.color, sun.intensity);
       shots.start();
       return state;

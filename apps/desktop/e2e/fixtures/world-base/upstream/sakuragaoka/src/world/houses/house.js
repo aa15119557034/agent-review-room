@@ -236,6 +236,7 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
     FF.box(M.metal, S.roof.mat === 'metal' ? S.roof.color : '#6d737c', w + 0.34, 0.05, pd + 0.2, cu, yb + h + 0.14, pd / 2 + 0.05, { rx: 0.18, uv: { world: 0.9 } });
     for (const s of [-1, 1]) FF.box(M.plain, fc, 0.05, h, pd, cu + s * (w / 2 + 0.07), cy, pd / 2);
     FF.box(M.atlas, '#ffffff', w, h, 0.01, cu, cy, 0.02, { uv: { rect: A.rects[pickInt(r, S)], white: A.white } });
+    H.ctx.services.homePanes?.add(FF, cu, cy, w, h, 0.02, A.rects.int_curtain_green, 0.9);
     FF.box(M.plain, fc, 0.05, h, 0.05, cu, cy, pd - 0.02);
     FF.box(M.glass, null, w + 0.1, h, 0.005, cu, cy, pd - 0.035, { shadow: false });
     // side glass
@@ -269,6 +270,7 @@ export function buildWindow(H, FF, cu, yb, w, h, kind, S, r, lod, role, fl) {
     FF.box(M.atlas, tint, w - 0.04, h - 0.04, 0.01, cu, cy, 0.02 - pocket,
       { uv: { rect: A.rects[panel], white: A.white }, skip: 'rltdb',
         contact: pocket ? [1, 1, panel === 'int_warm' ? 0.92 : 0.54] : null });
+    H.ctx.services.homePanes?.add(FF, cu, cy, w - 0.04, h - 0.04, 0.02 - pocket, A.rects[panel], privacy || frost ? 0.7 : 1);
   }
   // frame
   const fw = 0.055;

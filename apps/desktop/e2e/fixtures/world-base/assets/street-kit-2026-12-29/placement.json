@@ -437,6 +437,153 @@
    "node": "ac-duct-120",
    "position": [271.35, 11.932, 922.185],
    "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "street-end.glb",
+   "node": "paving",
+   "position": [287, 11.5742, 1031.4],
+   "quaternion": [-0.014, 0, 0, 0.9999],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [269, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [273, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [277, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [281, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [285, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [289, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [293, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [297, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [301, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [305, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "arrow-board",
+   "position": [287, 11.6296, 1033.2],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "traffic-mirror",
+   "position": [282.7, 11.6282, 1033.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "bench",
+   "position": [292.4, 11.6002, 1032.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "bench",
+   "position": [278.4, 11.6002, 1032.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "life-ring",
+   "position": [294.6, 11.6282, 1033.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-a",
+   "position": [274.5, 11.7472, 1037.4],
+   "quaternion": [0, 0.19867, 0, 0.98007],
+   "scale": 1.05
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-b",
+   "position": [278.8, 11.82, 1040],
+   "quaternion": [0, 0.94898, 0, 0.31532],
+   "scale": 1.15
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-b",
+   "position": [298.5, 11.764, 1038],
+   "quaternion": [0, 0.09983, 0, 0.995],
+   "scale": 1.1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-a",
+   "position": [303.4, 11.8256, 1040.2],
+   "quaternion": [0, -0.3429, 0, 0.93937],
+   "scale": 1.2
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-b",
+   "position": [308, 11.7528, 1037.6],
+   "quaternion": [0, 0.99271, 0, 0.1205],
+   "scale": 0.95
   }
  ]
 }
