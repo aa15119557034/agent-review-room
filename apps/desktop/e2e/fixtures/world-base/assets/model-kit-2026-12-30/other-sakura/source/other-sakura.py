@@ -22,7 +22,7 @@ def dress(spec,lod,weeping):
     # Add a second spray along each terminal shoot. The 3-sided twigs
     # have two rings of four vertices plus two caps of three vertices.
     cards=3 if lod else 6
-    starts=[i for i,n in enumerate(wood.uv) if n==(0,1) and wood.uv[i+1]==(1/3,1)]
+    starts=wood.twig_starts
     assert len(starts)*cards*4==len(flowers.p)
     verts=flowers.p
     flowers.p=list(verts)
@@ -42,7 +42,7 @@ def dress(spec,lod,weeping):
                 wood.p[j:j+7]=(wood.p[j:j+7]-p)@rot.T+q
                 wood.n[j:j+7]=wood.n[j:j+7]@rot.T
             tip=end
-            facing=unit(V(tip[0],.7,tip[2]))
+            facing=unit(V(tip[0],.82,tip[2]))
             for j in range(cards):
                 idx=(i*cards+j)*4
                 p=verts[idx:idx+4]
@@ -60,7 +60,8 @@ def dress(spec,lod,weeping):
             if weeping:
                 moved=(moved-moved.mean(0))*.61
             flowers.face(tip+delta+moved,flowers.uv[idx:idx+4],.91,[0,.55,1,.65])
-            flowers.n[-4:]=[flowers.n[idx]]*4
+            facing=unit(.8*flowers.n[idx]+.2*unit(V(tip[0],.85,tip[2])))
+            flowers.n[-4:]=[facing]*4
     # Keep the authored outward normal on the front of each double-sided patch.
     patches=np.asarray(flowers.p).reshape(-1,4,3)
     normals=np.asarray(flowers.n)[::4]

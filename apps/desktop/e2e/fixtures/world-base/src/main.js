@@ -65,6 +65,8 @@ import { groundEnabled, loadGround, applyFlowerDrifts, patchGroundShader, patchP
 import { getMats as getVehicleMats } from '../upstream/sakuragaoka/src/world/vehicles/atlas.js';
 import { paintSurfaces } from './surface-paint.js';
 
+// What leaves the lit shops for the street at night (light-lab.js).
+const SHOP_LIGHT = { warm: [1.7, 1.05, 0.5], cool: [1.25, 1.45, 1.6] };
 const canvas = document.querySelector('#world');
 const loadMessage = document.querySelector('#load-message');
 const scene = new THREE.Scene();
@@ -805,7 +807,8 @@ async function init() {
   }
   if (labEnabled()) {
     stage('正在烘焙实验区光照…');
-    worldBase.lab.stats = bakeLightLab(scene, station.root, renderer);
+    worldBase.lab.stats = bakeLightLab(scene, station.root, renderer,
+      shopFrontsFromRooms(layoutModule, station.ctx.services.shopInteriors ?? [], {}, true).map((f) => ({ ...f, color: SHOP_LIGHT[/^(konbini|laundry)$/.test(f.kind) ? 'cool' : 'warm'] })));
     if (scansEnabled()) {
       await loadScans();
       worldBase.lab.scannedMaterials = installStreetScans(scene);
@@ -841,6 +844,7 @@ async function init() {
       setSunBounce(state.hour);
       worldBase.labHomes?.update(state.hour);
       worldBase.labDressing?.update(state.hour);
+      station.ctx.services.shrineKit?.update(state.hour);
       worldBase.towers?.update?.(state.hour);
       tintSunBounce(sun.color, sun.intensity);
       shots.start();

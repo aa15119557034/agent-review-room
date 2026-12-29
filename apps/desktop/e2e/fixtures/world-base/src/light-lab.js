@@ -9,9 +9,11 @@ import * as THREE from 'three';
 //     ——墙脚、台阶、货架底、屋檐缝里的接触阴影。灯光和反弹光按同一比例压暗。`?bake=coarse` 不做这一步，用来对比。
 // 运行时材质按世界坐标采样 3D 纹理，强度是 uniform，可随时刻改变。`?bounce=0` 不算反弹，用来对比。
 
-/** Zone in station-local metres: a short stretch of the station street (konbini, florist) and the water garden. */
-export const ZONE = Object.freeze({ min: [-18, -0.4, 3], max: [20, 10.4, 36] });
-const VOXEL = 0.18, PROBE = 0.4, SKY_RAYS = 48, SKY_REACH = 9, LAMP_REACH = 7, CLUSTER = 0.7;
+// `?streetlight=old` keeps the shorter stretch and leaves the shop windows dark on the street.
+const wholeStreet = () => new URLSearchParams(location.search).get('streetlight') !== 'old';
+/** Zone in station-local metres: the station street from the konbini to past the shrine, and the water garden. */
+export const ZONE = Object.freeze({ min: [-18, -0.4, 3], max: [20, wholeStreet() ? 11.2 : 10.4, wholeStreet() ? 62 : 36] });
+const VOXEL = 0.18, PROBE = 0.4, SKY_RAYS = 48, SKY_REACH = 9, LAMP_REACH = 7, SHOP_REACH = 11, CLUSTER = 0.7;
 const SOLID = 255, LEAF = 1;
 const FINE = 0.1, FINE_RAYS = 56, BOUNCES = 3;
 // Bounce light: the ground under the zone is not voxelised, so it gets one assumed colour (linear).
@@ -366,11 +368,28 @@ export function tintSunBounce(colour, intensity) {
   labUniforms.uLbSun.value.set(colour.r * k, colour.g * k, colour.b * k);
 }
 
-export function bakeLightLab(scene, stationRoot, renderer) {
+/** The light of a shop's rooms leaves through its front: patches just outside the glass that shine one way, onto the street.
+ *  Station-local { center (on the floor), normal, width, color } per front. */
+function shopLight(fronts, origin, lo, hi) {
+  const out = [];
+  for (const { center, normal, width, color } of fronts) {
+    const n = Math.max(1, Math.round(width / 0.8)), wide = width / n, tall = 0.95;
+    for (let i = 0; i < n; i++) for (const up of [0.85, 1.8]) {
+      const along = (i + 0.5) * wide - width / 2;
+      const p = [center[0] - normal[2] * along + normal[0] * 0.1 + origin.x, center[1] + up + origin.y, center[2] + normal[0] * along + normal[2] * 0.1 + origin.z];
+      if (p.some((v, k) => v < lo[k] || v > hi[k])) continue;
+      out.push({ p, n: normal, e: color.map((v) => v * wide * tall), oneWay: true });
+    }
+  }
+  return out;
+}
+
+export function bakeLightLab(scene, stationRoot, renderer, fronts = []) {
   const started = performance.now();
   const lo = ZONE.min.map((v, i) => v + stationRoot.position.getComponent(i));
   const hi = ZONE.max.map((v, i) => v + stationRoot.position.getComponent(i));
   const { dim, occ, albedo, emitters, triangles, fine, small } = voxelise(scene, lo, hi, fineEnabled());
+  if (wholeStreet()) emitters.push(...shopLight(fronts, stationRoot.position, lo, hi));
   const [nx, ny, nz] = dim;
   const ground = stationRoot.position.y - 0.25;
   const voxel = (x, y, z) => {
@@ -448,14 +467,16 @@ export function bakeLightLab(scene, stationRoot, renderer) {
     sky.set([vx / SKY_RAYS, vy / SKY_RAYS, vz / SKY_RAYS, v0 / SKY_RAYS], at * 4);
     let r = 0, g = 0, b = 0, ax = 0, ay = 0, az = 0, sum = 0;
     const bx = Math.floor(px / LAMP_REACH), bz = Math.floor(pz / LAMP_REACH);
-    for (let u = -1; u <= 1; u++) for (let w = -1; w <= 1; w++) {
+    for (let u = -2; u <= 2; u++) for (let w = -2; w <= 2; w++) {
       for (const s of bins.get(`${bx + u},${bz + w}`) || []) {
         const dx = s.p[0] - px, dy = s.p[1] - py, dz = s.p[2] - pz, d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 > LAMP_REACH * LAMP_REACH) continue;
+        const reach = s.oneWay ? SHOP_REACH : LAMP_REACH;
+        if (d2 > reach * reach) continue;
         const d = Math.sqrt(d2) || 1e-3;
         // Thin boxes and cards emit from both faces; favour the face turned toward the probe.
-        const facing = 0.25 + 0.75 * Math.abs((s.n[0] * dx + s.n[1] * dy + s.n[2] * dz) / d);
-        const fall = facing * (1 - (d2 / (LAMP_REACH * LAMP_REACH)) ** 2) / (Math.PI * (d2 + 0.35));
+        const turned = (s.n[0] * dx + s.n[1] * dy + s.n[2] * dz) / d;
+        const facing = s.oneWay ? Math.max(0, -turned) : 0.25 + 0.75 * Math.abs(turned);
+        const fall = facing * (1 - (d2 / (reach * reach)) ** 2) / (Math.PI * (d2 + 0.35));
         const power = Math.max(s.e[0], s.e[1], s.e[2]) * fall;
         if (power < 0.002) continue;
         const seen = march(px, py, pz, dx / d, dy / d, dz / d, d - VOXEL * 1.6);

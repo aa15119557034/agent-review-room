@@ -127,7 +127,10 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 樱花树（`src/lab-sakura.js`，模型 `assets/model-kit-2026-12-30/` 的 `sakura`、`other-sakura`，林离用 Blender 做，对比图 `evidence/light-lab-2026-12-28/52-sakura-towers.jpg`）：全部樱花换成有枝有花簇的模型，位置、碰撞、落花数据不变；离街远的用减面版；会伸进房子、铁轨、车道的花簇不放。花按 48 米一块合成一个网格。`?sakura=old` 对照。
 - 远处高楼（`src/tower-blocks.js` 的 `kit`，模型 `towers/`）：五种楼换成新模型，整栋一个材质，每组楼一个网格；夜窗随钟点亮，白天几乎不亮。`?skyline=old` 对照。
 - 花店侧墙的月季花架（`florist/` 的 `trellis-rose`），由 `src/lab-dressing.js` 放。
-- 雪山（`src/lab-mountain.js`，模型 `mountain/`）：雪斑和主峰还要改，默认不装，`?mountain=new` 试看。
+- 夜里的街（`src/light-lab.js`、`main.js` 的 `SHOP_LIGHT`，对比图 `evidence/light-lab-2026-12-28/54-night-street-shrine.jpg`）：每家亮灯的店在门面外放一排朝街的发光面，和灯、招牌一起烘进灯光贴图，路面、人行道、车和对面的墙都会被照到，也会被立牌、柱子挡住。烘焙范围从 z 36 米延长到 62 米（到神社以南），那一段白天也有了墙脚和屋檐下的接触阴影。贴图从约 11 MB 增到 21 MB，云端烘焙从约 10 秒增到 18～25 秒，每帧不多画东西。`?streetlight=old` 对照。
+- 绿树（`src/lab-greens.js`，模型 `evergreen/`）：神社两棵樟树、山茶和临街院子的小树换成有枝有叶簇的模型，离街 30 米以外还是原来的。`?greens=old` 对照。
+- 神社（`src/lab-shrine.js`，模型 `shrine/`）：鸟居、石灯笼、石狐、手水钵、社殿、赛钱箱换成新模型，位置、碰撞和字不变，石灯笼天黑后亮。`?shrine=old` 对照。
+- 雪山（`src/lab-mountain.js`，模型 `mountain/`）：第三轮（#353 `2682d4cf`）坡面太光滑，不如现在的山，不再改，沿用原来的；`?mountain=new` 可看第二轮。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ### 帧率目标和省性能的做法（2026-12-29 起）

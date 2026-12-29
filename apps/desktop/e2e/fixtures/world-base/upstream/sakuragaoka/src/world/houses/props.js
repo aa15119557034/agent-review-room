@@ -144,6 +144,10 @@ export function makeProps(H) {
   };
   /** dwarf pine / cloud-pruned niwaki (矮松) — trunk + flat-bottomed cloud pads */
   P.pine = (F, x, y, z, s, r) => {
+    // Modelled trees stand in for these; the builder below still draws its random numbers.
+    const greens = ctx.services.greens;
+    const p = greens && F.w(x, y, z);
+    if (greens?.near(p)) { greens.add('pine', p.x, p.y, p.z, s, (x * 7.3 + z * 3.1) % 6.283); F = greens.mute(F); }
     const lean = (r() - 0.5) * 0.5;
     const hi = (H.lod ?? 2) >= 2;
     F.cyl(M.plain, '#6b5244', 0.07 * s, 0.9 * s, x, y + 0.45 * s, z, { rz: lean, seg: 6, rTop: 0.05 * s });
@@ -170,6 +174,10 @@ export function makeProps(H) {
   };
   /** garden tree: kind = 'maple'|'olive'|'osmanthus'|'camellia'|'round' */
   P.tree = (F, x, y, z, s, r, kind = 'round') => {
+    // Modelled trees stand in for these; the builder below still draws its random numbers.
+    const greens = ctx.services.greens;
+    const p = greens && F.w(x, y, z);
+    if (greens?.near(p)) { greens.add(kind, p.x, p.y, p.z, s, (x * 7.3 + z * 3.1) % 6.283); F = greens.mute(F); }
     const hi = (H.lod ?? 2) >= 2;
     const tc = kind === 'olive' ? '#8f887a' : kind === 'maple' ? '#7a6252' : '#6e5646';
     // species silhouettes: [trunk h, canopy radius, canopy squash, blob count, palette]

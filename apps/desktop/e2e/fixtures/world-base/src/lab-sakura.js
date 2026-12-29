@@ -23,7 +23,7 @@ function choose(spec) {
   return { node: `sakura-${spec.kind === 'young' ? 'small' : 'medium'}-${name}${far}`, wide: r / wide, tall: spec.height / tall, turn, offset: spec.offset };
 }
 
-function plain(geometry, matrix) {
+export function plain(geometry, matrix) {
   const g = geometry.clone().applyMatrix4(matrix);
   for (const key of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(key)) g.deleteAttribute(key);
   const c = g.attributes.color, n = g.attributes.position.count, shade = new Float32Array(n * 3).fill(1);
@@ -46,7 +46,6 @@ function flowerMaterial(ctx, map) {
         {
           vec2 kitX = dFdx(vMapUv) * 2048., kitY = dFdy(vMapUv) * 2048.;
           diffuseColor.a *= 1. + .25 * max(0., .5 * log2(max(max(dot(kitX, kitX), dot(kitY, kitY)), 1.)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .88, .93), .58); // the painted petals read as salmon under this sun
         }`)
       // Both sides of a card take the outward direction of the clump.
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
