@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { createSeen } from './gpu-seen.js';
 
 // 看不见的不画（只在 ?lab=1 且开着时间超分时装，`?occlude=off` 关掉）。
 // three 自己会跳过视野外的整块，但被房子挡住的照样画：站在街上时，一千多次绘制、上千万三角形里大半看不见。
 //   1. 每画完一帧，把深度缩成 1/16，每格只留最远的那一点，异步读回来（不等显卡）；
 //   2. 每个东西的包围盒投到那一帧上，盒子最近处还在格子最远处的后面，就是被挡住了，主画面里不画；
+//   大块的（草地、树冠、整片树、远楼）另外直接问显卡有没有露出像素，见 gpu-seen.js。
 //   3. 拿不准的一律照画：当时在画面外、离镜头太近、刚跳过镜头。走得越快，盒子放得越宽，免得边上突然冒出东西。
 // 阴影和倒影用的是别的视角，仍然画全部（主镜头不看第 30 层，阴影和倒影看）。
 
@@ -129,11 +131,43 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
     item.wide = box.isEmpty() || Math.max(size.x, size.z) > 260; // reaches round the camera, never covered
   }
 
+  /** The whole box lies inside the picture, so turning the head cannot uncover a part that was never asked about. */
+  const clip = new THREE.Matrix4();
+  function inPicture(item) {
+    if (item.loose) return false;
+    refreshBox(item);
+    const { min, max } = item.box;
+    for (let i = 0; i < 8; i++) {
+      point.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1).applyMatrix4(clip);
+      if (point.w < 0.1 || Math.abs(point.x) > point.w * 0.98 || Math.abs(point.y) > point.w * 0.98) return false;
+    }
+    return true;
+  }
+  const seen = new URLSearchParams(location.search).get('ask') === 'off' ? null : createSeen({ gl: renderer.getContext(), camera, whole: inPicture, near: (item) => { if (item.loose) return false; refreshBox(item); return item.box.distanceToPoint(eye) < 25; } });
+  if (seen) {
+    const known = new Map(items.map((item) => [item.mesh, item]));
+    scene.traverse((mesh) => {
+      if (!mesh.isMesh || mesh.isSkinnedMesh || Array.isArray(mesh.material) || !(mesh.layers.mask & ~HIDDEN_MASK)) return;
+      const { geometry: g } = mesh, corners = (g.index || g.attributes.position)?.count ?? 0;
+      const copies = mesh.isInstancedMesh ? mesh.count : g.isInstancedBufferGeometry ? Math.min(g.instanceCount, 1e5) : 1;
+      if (corners / 3 * copies < 9000) return;
+      for (let o = mesh; o; o = o.parent) if (o.name === 'dynamic') return; // trains and cars come into sight by themselves
+      // Boxes of the shader-placed ones are not to be trusted.
+      const item = known.get(mesh) ?? { mesh, box: new THREE.Box3(), at: new Float64Array(16).fill(NaN), mask: 0, wide: true, loose: true };
+      item.asks = true;
+      if (item.loose) items.push(item);
+      // After everything else, so that whatever hides them is already there.
+      if (!mesh.renderOrder && /sakura|vegetation|massing|skyline|town|foliage/.test(`${mesh.name} ${mesh.material.name}`)) mesh.renderOrder = 1;
+      seen.add(item);
+    });
+  }
+
   const show = (item) => { if (item.mask) { item.mesh.layers.mask = item.mask; item.mask = 0; } };
   const hide = (item) => { if (!item.mask) { item.mask = item.mesh.layers.mask; item.mesh.layers.mask = HIDDEN_MASK; } };
   let shot = null, reading = false, paused = null, round = 0;
   const lastEye = new THREE.Vector3(NaN, 0, 0), eye = new THREE.Vector3(), way = new THREE.Vector3(), stats = { covered: 0, of: items.length };
-  const showAll = () => { for (const item of items) show(item); stats.covered = 0; shot = null; round++; };
+  const settle = (item) => (item.covered || item.unseen ? hide(item) : show(item));
+  const showAll = () => { seen?.reset(); for (const item of items) { item.covered = item.unseen = false; show(item); } stats.covered = 0; shot = null; round++; };
 
   function test() {
     camera.getWorldPosition(eye); camera.getWorldDirection(way);
@@ -141,8 +175,11 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
     const slide = moved < 0.01 ? 0 : shot.focal * moved / 16;
     stats.covered = 0;
     for (const item of items) {
+      if (item.loose) continue;
       refreshBox(item);
-      if (!item.wide && isCovered(item.box, shot, slide, steady)) { hide(item); stats.covered++; } else show(item);
+      item.covered = !item.wide && isCovered(item.box, shot, slide, steady);
+      if (item.covered) stats.covered++;
+      settle(item);
     }
   }
 
@@ -152,7 +189,13 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
     if (!pipeline.hasPrev || !(eye.distanceToSquared(lastEye) < 4)) showAll(); // a cut
     else if (shot?.fresh) { test(); shot.fresh = false; }
     lastEye.copy(eye);
+    if (seen) {
+      clip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      seen.begin(eye, cam.getWorldDirection(way), (item, wanted) => { item.unseen = !wanted; settle(item); });
+      stats.unseen = seen.hidden;
+    }
     render(world, cam, dt);
+    seen?.end();
     if (reading) return;
     // Shrink the depth of this frame and ask for it; it arrives a few frames later.
     const { x, y } = pipeline.size, w4 = Math.ceil(x / 4), h4 = Math.ceil(y / 4), w = Math.ceil(w4 / 4), h = Math.ceil(h4 / 4);
@@ -175,7 +218,7 @@ export function installOcclusion({ renderer, scene, camera, pipeline }) {
     }, () => { reading = false; });
   };
   const api = {
-    stats, items,
+    stats, items, seen,
     /** Reflections look from elsewhere: put everything back while one is drawn. */
     pause() { if (paused) return; paused = items.filter((i) => i.mask); for (const item of paused) { show(item); } },
     resume() { if (!paused) return; for (const item of paused) hide(item); paused = null; },

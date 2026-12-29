@@ -31,6 +31,8 @@ function trimOutside(root, bounds) {
   const remove = [];
   root.traverse(object => {
     if (!object.isMesh) return;
+    // The second train waits beyond the boundary and drives in later. The clipping planes cut it there.
+    for (let o = object; o && o !== root; o = o.parent) if (/^train-/.test(o.name)) return;
     box.setFromObject(object);
     if (box.max.x < bounds.x0 || box.min.x > bounds.x1 || box.max.z < bounds.z0 || box.min.z > bounds.z1) remove.push(object);
   });

@@ -5,14 +5,14 @@
 //   3. 动画的时间步长做平滑，偶尔一帧慢了，人和镜头不会猛跳一下。
 // 不引用 three，检查脚本 scripts/check-frame-pace.cjs 可以直接跑。
 
-export const BUDGET = Object.freeze({ over: 15.6, far: 19, room: 13.4 }); // GPU ms
+export const BUDGET = Object.freeze({ over: 14, far: 17.5, room: 12 }); // GPU ms; a 65 Hz screen leaves 15.4 for everything
 
 /** Decides which level (0 = sharpest) to draw at from the measured GPU times. */
 export function createLevelControl({ levels, start, budget = BUDGET }) {
   let level = start, quick = 0, slow = 0, hot = 0, since = 0, cameUp = false;
   const barred = new Map(); // level → frames left
-  // About two thirds of a frame follows the number of pixels, the rest is geometry.
-  const expect = (ms, from, to) => ms * (0.35 + 0.65 * (levels[to] / levels[from]) ** 2);
+  // Measured on a 3060 (18.4 / 14.9 / 14.3 ms at 1 / 0.77 / 0.59): about a third of a frame follows the number of pixels, the rest is geometry.
+  const expect = (ms, from, to) => ms * (0.65 + 0.35 * (levels[to] / levels[from]) ** 2);
   function move(to) {
     const ratio = expect(1, level, to);
     cameUp = to < level;

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 //   2. 用深度算出这一点上一帧在屏幕哪里，取回历史；没有逐物体的速度，会动的东西靠下一步；
 //   3. 历史颜色超出周围九个像素的范围就收回来，避免拖影；累积了多少帧记在 alpha 里，刚露出来的地方更快跟上。
 
-export const LEVELS = [1, 0.88, 0.77, 0.67, 0.59];
+export const LEVELS = [1, 0.88, 0.77, 0.67];
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
 

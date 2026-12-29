@@ -9,13 +9,13 @@ const root = path.resolve(__dirname, '..');
 (async () => {
   const load = (file) => import(pathToFileURL(file).href);
   const { createLevelControl, createSmoothStep, BUDGET } = await load(path.join(root, 'src/frame-pace.js'));
-  const levels = [1, 0.88, 0.77, 0.67, 0.59];
+  const levels = [1, 0.88, 0.77, 0.67];
   // A card whose frame time has a fixed part and one that follows the pixels.
   const run = (frames, load, start = 2) => {
     const control = createLevelControl({ levels, start }), late = [];
     let changes = 0, worst = 0;
     for (let i = 0; i < frames; i++) {
-      late.push(load(i) * (0.35 + 0.65 * levels[control.level] ** 2) * (1 + 0.04 * Math.sin(i * 2.1)));
+      late.push(load(i) * (0.65 + 0.35 * levels[control.level] ** 2) * (1 + 0.04 * Math.sin(i * 2.1)));
       const ms = late.length > 3 ? late.shift() : late[0]; // the timer answers three frames later
       if (i > 200) worst = Math.max(worst, ms);
       if (control.add(ms)) changes++;
@@ -24,12 +24,12 @@ const root = path.resolve(__dirname, '..');
   };
   const light = run(3000, () => 9);
   assert.equal(light.level, 0, 'a light scene ends at full resolution');
-  const heavy = run(6000, () => 21);
+  const heavy = run(6000, () => 18);
   assert.ok(heavy.level >= 2, 'a heavy scene is drawn smaller');
   assert.ok(heavy.changes <= 6, `no pumping: ${heavy.changes} changes in 6000 frames`);
-  const step = run(3000, (i) => (i < 1000 ? 14 : 22));
+  const step = run(3000, (i) => (i < 1000 ? 12 : 18));
   assert.ok(step.level >= 2 && step.changes <= 6, `a sudden load settles: ${JSON.stringify(step)}`);
-  const spikes = run(3000, (i) => (i % 60 === 0 ? 26 : 13), 1);
+  const spikes = run(3000, (i) => (i % 60 === 0 ? 24 : 11.5), 1);
   assert.ok(spikes.changes <= 3, `single slow frames do not change the level: ${spikes.changes}`);
   assert.ok(BUDGET.room < BUDGET.over && BUDGET.over < 1000 / 60);
 
@@ -46,12 +46,27 @@ const root = path.resolve(__dirname, '..');
   assert.ok(Math.abs(real - paid) < 0.06, `drift ${real - paid}`);
   assert.ok(jump < 0.009, `largest change of step ${jump}`);
 
+  // Asking the card: hidden after two empty answers, back at once when seen, and never left out unasked after a turn or a walk.
+  const { plan, answer } = await load(path.join(root, 'src/gpu-seen.js'));
+  const c = { hidden: false, empty: 0, asked: -100, waiting: false, whole: false }, still = { moved: 0, facing: 1, room: true };
+  assert.equal(plan(c, { frame: 0, ...still }), 'ask');
+  answer(c, false); assert.equal(plan(c, { frame: 1, ...still }), 'ask', 'one empty answer is not enough');
+  c.asked = 1; answer(c, false); assert.equal(plan(c, { frame: 2, ...still }), 'skip');
+  assert.equal(plan(c, { frame: 2, ...still, facing: 0.99, room: false }), 'ask', 'turned: ask even without room');
+  assert.equal(plan({ ...c, whole: true }, { frame: 2, ...still, facing: 0.99 }), 'skip', 'wholly in the picture when asked: turning uncovers nothing');
+  assert.equal(plan(c, { frame: 2, ...still, moved: 1.2, room: false }), 'ask');
+  assert.equal(plan(c, { frame: 30, ...still }), 'ask', 'asked again after a while');
+  assert.equal(plan({ ...c }, { frame: 2, ...still, near: true }), 'draw', 'close things are always drawn');
+  answer(c, true); assert.equal(plan(c, { frame: 3, ...still }), 'draw');
+
   // Occlusion: a wall 10 m away hides what is behind it and nothing else.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pace-'));
   try {
     const three = pathToFileURL(path.join(root, 'upstream/petalwake/vendor/three/build/three.module.js')).href;
     const copy = path.join(dir, 'occlude.mjs');
     fs.writeFileSync(copy, fs.readFileSync(path.join(root, 'src/occlude.js'), 'utf8').replace("from 'three'", `from '${three}'`));
+    fs.copyFileSync(path.join(root, 'src/gpu-seen.js'), path.join(dir, 'gpu-seen.js'));
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
     const { isCovered } = await load(copy), THREE = await import(three);
     const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 1000);
     camera.updateMatrixWorld();
