@@ -2,6 +2,7 @@ extends Node3D
 ## 桜月堂街角：读 three.js 版导出的模型、机位和灯光数据，换成卡通材质并布光。
 ## 命令行（写在 -- 后面）：--view=lab-wagashi --hour=14 --frames=40 --out=/tmp/a.png --size=1600x900
 ## 加 --sky 只画天空，调云用。加 --bench=600 量 600 帧的耗时并打印，--fsr2 用 0.67 倍 FSR2。
+## --dlss=2 用 DLSS（1 DLAA，2 质量，3 平衡，4 性能），要先装 latency_upscaling 插件，见 README。
 
 const TOON := {
 	"solid": preload("res://shaders/toon.gdshader"),
@@ -389,7 +390,19 @@ func _add_camera() -> void:
 	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	quad.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	cam.add_child(quad)
-	if args.has("fsr2"):
+	# 装了插件时 DLSS 默认是开的，不测它的那几组要关掉
+	if Engine.has_singleton("LatencyUpscaling"):
+		var upscaler := Engine.get_singleton("LatencyUpscaling")
+		upscaler.set("reflex_mode", 0)
+		upscaler.set("dlss_enabled", args.has("dlss"))
+		if args.has("dlss"):
+			upscaler.set("dlss_quality", int(args.dlss))
+	if args.has("fsr2") or args.get("dlss", "1") != "1":
+		# 描边最细是一个渲染像素，放大后会变粗，按比例调淡
+		mat.set_shader_parameter("strength", 0.72 * 0.67)
+	if args.has("dlss"):
+		pass
+	elif args.has("fsr2"):
 		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 		get_viewport().scaling_3d_scale = 0.67
 	else:
@@ -402,7 +415,7 @@ func _shoot() -> void:
 	for i in int(args.frames):
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(args.out)
-	print("saved %s after %d ms" % [args.out, Time.get_ticks_msec() - t])
+	print("saved %s after %d ms, dlss %s" % [args.out, Time.get_ticks_msec() - t, _dlss_status()])
 	# 软件显卡上正常退出会卡在释放资源，直接结束进程
 	OS.kill(OS.get_process_id())
 
@@ -424,10 +437,16 @@ func _bench(count: int) -> void:
 		frame.append((now - last) / 1000.0)
 		last = now
 	print("bench ", JSON.stringify({"view": args.view, "hour": args.hour, "size": get_viewport().get_visible_rect().size,
-		"adapter": RenderingServer.get_video_adapter_name(), "fsr2": args.has("fsr2"), "gpu_ms": _stats(gpu), "frame_ms": _stats(frame)}))
+		"adapter": RenderingServer.get_video_adapter_name(), "fsr2": args.has("fsr2"), "dlss": _dlss_status(), "gpu_ms": _stats(gpu), "frame_ms": _stats(frame)}))
 	OS.kill(OS.get_process_id())
 
 
 func _stats(v: Array[float]) -> Dictionary:
 	v.sort()
 	return {"median": v[v.size() / 2], "p95": v[ceili(v.size() * 0.95) - 1], "max": v[-1]}
+
+
+func _dlss_status() -> String:
+	if not Engine.has_singleton("LatencyUpscaling"):
+		return "no plugin"
+	return Engine.get_singleton("LatencyUpscaling").call("get_dlss_status")

@@ -19,3 +19,5 @@ godot --path . -- --view=lab-shops --hour=17.3 --size=1440x900 --frames=300 --be
 ```
 
 机位 `lab-wagashi`、`lab-shops`、`lab-wagashi-near`，时段 `14`、`17.3`、`21`。`--fsr2` 用 0.67 倍 FSR2。云端是软件显卡，测出来的耗时不算数。
+
+DLSS：官方 Godot 没有，用第三方插件 [godot-latency-upscaling](https://github.com/M-Rocchinotti/godot-latency-upscaling) 1.0.0（MIT）。把发布包里的 `addons/latency_upscaling/` 放进本机的工程副本，再加 `--dlss=2`（质量档）。它要另下 NVIDIA 的运行库并接受许可，由江浩本人决定。插件和运行库都不进 git。结果里的 `dlss` 一栏必须写着 `active`，才算真的在跑。
