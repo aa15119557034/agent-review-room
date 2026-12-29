@@ -1,4 +1,4 @@
-import { shootFace } from './cube-shot.js';
+import { shootFace, PARTS } from './cube-shot.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadScans, scanned, scansEnabled } from './light-textures.js';
@@ -298,7 +298,8 @@ function cropToPond(mirror, outline, centre, distort) {
 }
 
 function cubeMirror(water, centre, box, hidden) {
-  const target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+  // Two maps: one is shown while the other is being drawn over many frames.
+  let target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType }), shown = target.clone();
   const cube = new THREE.CubeCamera(0.1, 2000, target);
   cube.position.set(centre.x, centre.y + 0.5, centre.z);
   Object.assign(water.material.uniforms, {
@@ -307,17 +308,19 @@ function cubeMirror(water, centre, box, hidden) {
   water.material.defines = { CUBE_MIRROR: '' };
   water.onBeforeRender = () => { water.material.uniforms.uTime.value = performance.now() / 1000; };
   /** One of the six faces; the lab decides when (light-weather.js). */
-  water.userData.shoot = (renderer, scene, camera, face) => {
+  water.userData.shoot = (renderer, scene, camera, face, part = 0) => {
     const saved = { auto: renderer.shadowMap.autoUpdate, need: renderer.shadowMap.needsUpdate };
-    const shown = [water, ...hidden].filter((o) => o.visible);
-    for (const o of shown) o.visible = false;
+    const off = [water, ...hidden].filter((o) => o.visible);
+    for (const o of off) o.visible = false;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = false;
+    cube.renderTarget = target;
     cube.children[face].layers.mask = camera.layers.mask;
-    shootFace(cube, renderer, scene, face);
+    shootFace(cube, renderer, scene, face, part, PARTS);
     renderer.shadowMap.autoUpdate = saved.auto;
     renderer.shadowMap.needsUpdate = saved.need;
-    for (const o of shown) o.visible = true;
+    for (const o of off) o.visible = true;
+    if (face === 5 && part === PARTS - 1) { [target, shown] = [shown, target]; water.material.uniforms.uCube.value = shown.texture; }
   };
 }
 

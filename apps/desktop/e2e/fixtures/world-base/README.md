@@ -109,6 +109,17 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 樱花树冠（`src/sakura-canopy-5c.js` 的 `full`）：花枝盖满整个树冠，近处两棵加密，底下的实心体压暗，并和花一起随风动（`weather-wind.js`），不再露出粉色块。全岛仍是原来的做法。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
+### 帧率目标和省性能的做法（2026-12-29 起）
+
+江浩定的新目标，取代原来的「P95 ≤ 16.7 ms」：**平均 55～60 帧，最低 45～50 帧（单帧不超过约 22 ms），帧时间稳定、波动小，掉帧时平滑过渡；在这个前提下画质尽量高。** 只对实验区生效。
+
+- 时间超分（`src/upscale.js`）：内部用 0.59～1 倍边长画，镜头每帧错开不到一个像素，再用深度把前几帧对齐累积到屏幕分辨率，最后锐化（AMD FSR 1 的 RCAS 思路）。MSAA 保留 4 倍。`?upscale=off` 关掉，`?scale=0.77` 固定倍率，`?sharp=0.8` 锐化强度。雾、光束、环境遮蔽的取样图案每帧换，噪点由历史平均掉。
+- 自动换档（`src/frame-pace.js`）：量整帧显卡时间，持续超过 15.6 ms 降一档，预计升档后低于 13.4 ms 才升，升完又撑不住就 1800 帧内不再试。动画的时间步长做平滑。`?pace=off` 关掉；测量脚本自己开计时器时会让开，测时最好配 `?pace=off&scale=0.77`。读数在 `worldBase.pace`（`gpu`、`scale`、`history`）。
+- 重活拆到多帧（`src/spread.js`、`src/cube-shot.js`）：太阳阴影图分 5 份、隔帧画一份，画齐再换上；倒影每个面分 3 份、隔帧画一份，六面齐了再换。`?spread=off` 对比。
+- 挡住的不画（`src/occlude.js`）：上一帧的深度缩到 1/16 异步读回，包围盒完全在后面的，主画面不画；全岛铺开的灌木拆成 320 m 一格。阴影和倒影仍画全部。`?occlude=off` 对比，计数在 `worldBase.occlusion.stats`。
+- 检查脚本 `scripts/check-frame-pace.cjs`。
+- 用不了的：DLSS、FSR 4、XeSS 官方只给 DirectX / Vulkan 接口，网页引擎拿不到；WebGPU 还没有正式的硬件光追接口；three 自带的 TAAU / FSR 节点只支持 WebGPURenderer，小岛有一百多处改写的 GLSL 材质要全部重写才能换过去。
+
 ## 街景补充
 
 按 [江浩提供的11张图与C酱拆解](https://github.com/aa15119557034/agent-review-room/issues/252#issuecomment-6924488172) 复用当前底子中的现成资源，逐项来源、许可和原文件 SHA-256 见 [streetscape-assets.json](./streetscape-assets.json)。

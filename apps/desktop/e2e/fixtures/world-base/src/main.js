@@ -13,7 +13,7 @@ import { createGarden } from './garden.js';
 import { createLabShops } from './lab-shops.js';
 import { createLabWagashi } from './lab-wagashi.js';
 import { createBeams } from './light-beams.js';
-import { createShotQueue } from './cube-shot.js';
+import { createShotQueue, PARTS } from './cube-shot.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
@@ -35,6 +35,10 @@ import { createStation } from './station.js';
 import { installStationGroundShadows } from './transition.js';
 import { reflEnabled, bakeStreetZones, createReflControl } from './street-zones.js';
 import { createLook } from './look.js';
+import { LEVELS } from './upscale.js';
+import { installPace } from './frame-pace.js';
+import { installOcclusion, splitWide } from './occlude.js';
+import { spreadShadow, spreadWanted } from './spread.js';
 import { createSkyline } from './skyline.js';
 import { createCity } from './city.js';
 import { massingEnabled, loadMassing, createMassing } from './massing.js';
@@ -546,12 +550,15 @@ async function init() {
   try {
     // The final pass draws into the edge-smoothing buffer, which then draws to the screen.
     const screen = renderer.getRenderTarget();
-    renderer.setRenderTarget(look.antialias.target);
+    renderer.setRenderTarget(look.upscale?.target ?? look.antialias.target);
     pipeline.quad.material = pipeline.finalMat;
     renderer.compile(pipeline.quadScene, pipeline.quadCam);
+    for (const [material, target] of look.upscale?.materials ?? [[look.antialias.material, () => screen]]) {
+      renderer.setRenderTarget(target());
+      pipeline.quad.material = material;
+      renderer.compile(pipeline.quadScene, pipeline.quadCam);
+    }
     renderer.setRenderTarget(screen);
-    pipeline.quad.material = look.antialias.material;
-    renderer.compile(pipeline.quadScene, pipeline.quadCam);
   } finally {
     pipeline.quad.material = previousQuad;
   }
@@ -689,10 +696,11 @@ async function init() {
     renderer.dispose();
   };
   function frame(now) {
-    const dt = Math.min((now - last) / 1000, 0.05);
+    const pace = worldBase.pace, dt = pace && worldBase.ready ? pace.smooth((now - last) / 1000) : Math.min((now - last) / 1000, 0.05);
     last = now;
     try {
       renderer.info.reset();
+      pace?.begin();
       station.update(dt, now / 1000, walker.worldPosition);
       weather.wind(dt);
       walker.update(dt, now / 1000);
@@ -705,10 +713,14 @@ async function init() {
       // until the first frame that can sample it, even between regular ticks.
       // In the lab a refresh waits for a round of reflections to end, and for clouds that hide the sun to open again.
       const lab = worldBase.lab, wait = lab && worldBase.ready && (lab.shots.busy || lab.sky.sun < 0.15);
+      const spread = worldBase.ready && lab?.spread;
       if (shadowDue && !wait && canSeeSunShadow()) {
-        renderer.shadowMap.needsUpdate = true;
+        if (spread) spread.start();
+        else renderer.shadowMap.needsUpdate = true;
         shadowDue = false;
       }
+      // One part of the shadow map every other frame, never together with a reflection.
+      if (spread && spread.busy && !lab.shots.drew && (shadowFrames & 1)) spread.step();
       if (!worldBase.ready && worldBase.lab) {
         // Draw the rain and the snow once behind the loading screen: their programs and buffers are then ready when the weather turns.
         const { rain, snow } = worldBase.lab, first = [...(rain?.meshes ?? []), ...(snow ? [snow.group, ...snow.group.children] : [])];
@@ -718,6 +730,7 @@ async function init() {
         first.forEach((o, i) => { [o.visible, o.frustumCulled] = before[i]; });
       }
       look.render(scene, dt, timeOfDay === 'evening' ? sun : null);
+      pace?.end();
       drainPendingPrograms();
       if (!worldBase.ready) {
         stage('场景已就绪');
@@ -764,10 +777,10 @@ async function init() {
     const setClock = await createClock({ renderer, sun, skyFill, island });
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
-    const faces = [0, 1, 2, 3, 4, 5], shoot = worldBase.garden.water.userData.shoot;
+    const faces = [0, 1, 2, 3, 4, 5].flatMap((face) => Array.from({ length: PARTS }, (_, part) => [face, part])), shoot = worldBase.garden.water.userData.shoot;
     const shots = createShotQueue({
-      street: live ? faces.map((face) => () => live.capture(face)) : [],
-      pond: shoot ? faces.map((face) => () => shoot(renderer, scene, camera, face)) : [],
+      street: live ? faces.map((shot) => () => live.capture(...shot)) : [],
+      pond: shoot ? faces.map((shot) => () => shoot(renderer, scene, camera, ...shot)) : [],
     });
     worldBase.lab.shots = shots;
     const lamps = createLampSwitch({ scene, sun, skyFill, island });
@@ -776,6 +789,7 @@ async function init() {
     worldBase.lab.lamps = lamps;
     worldBase.lab.setHour = (hour) => {
       worldBase.lab.hour = hour;
+      worldBase.lab.spread?.cancel();
       let state;
       weather.rebaseSky(() => {
         state = setClock(hour);
@@ -810,6 +824,14 @@ async function init() {
     worldBase.lab.snow = createLabSnow({ scene, station, weather, cover, ramp: station.ctx.mat.gradientMap });
     worldBase.lab.rain = createLabRain({ camera, scene, look, station, weather, cover,
       colour: () => ({ horizon: island.U.uSkyHorizon.value, night: labSky.period.night }) });
+    if (spreadWanted()) worldBase.lab.spread = spreadShadow({ renderer, scene, light: sun });
+    if (look.upscale) {
+      look.upscale.animateNoise();
+      if (!look.upscale.fixed) look.upscale.warm(LEVELS, renderer);
+      splitWide(scene, /^vegetation-bush/);
+      worldBase.occlusion = installOcclusion({ renderer, scene, camera, pipeline: look.pipeline });
+    }
+    worldBase.pace = installPace({ gl: renderer.getContext(), upscale: look.upscale, levels: LEVELS });
   }
   pendingFrame = requestAnimationFrame(frame);
 }
