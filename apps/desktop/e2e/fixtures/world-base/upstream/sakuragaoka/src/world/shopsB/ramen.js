@@ -141,13 +141,14 @@ export function buildRamen(ctx, K, lot) {
     const w = o.a1 - o.a0, h = o.y1 - o.y0, cx = (o.a0 + o.a1) / 2;
     K.window(g, { x: cx, y0: o.y0, z: ZF - 0.07, w, h, frame: K.m(C.aluDark), glass: mGlass, panes: 2, behind: K.curtain(cx < 0 ? '#e5d7c8' : '#e0e3dc'), behindD: 0.1, sillMat: K.m('#9d968a') });
     // small railing
+    if (ctx.services.shopFittings?.active) continue;
     const iron = K.m('#5a5f66');
     K.box(g, w + 0.1, 0.03, 0.03, iron, [cx, o.y0 + 0.45, ZF + 0.14]);
     for (let i = 0; i <= 8; i++) K.box(g, 0.016, 0.45, 0.016, iron, [cx - w / 2 - 0.05 + i * (w + 0.1) / 8, o.y0 + 0.225, ZF + 0.14]);
     for (const sx of [-1, 1]) K.box(g, 0.03, 0.03, 0.16, iron, [cx + sx * (w / 2 + 0.04), o.y0 + 0.2, ZF + 0.07]);
   }
   K.acUnit(g, -2.95, Y1 + 0.05, ZF + 0.25, 0, false);        // on the pent roof... actually on a bracket
-  B(0.9, 0.04, 0.35, mSteelDark, [-2.95, Y1 + 0.03, ZF + 0.2]);
+  if (!ctx.services.shopFittings?.active) B(0.9, 0.04, 0.35, mSteelDark, [-2.95, Y1 + 0.03, ZF + 0.2]);
   K.cyl(g, 0.035, 0.9, K.m('#e7e1d1'), [-2.55, Y1 + 0.9, ZF + 0.05], 8);
   // futon airing on the right railing — lived-in
   {

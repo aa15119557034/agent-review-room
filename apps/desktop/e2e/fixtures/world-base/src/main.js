@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { createIsland, clearVegetationAreas } from './island.js';
 import { loadShadowTint, shadowTintEnabled, installLitShadowTint, patchIslandShadowTint, shadowTintUniforms, shopInteriorBoxes } from './shadow-tint.js';
 import { toonLitUniforms, loadToon, toonEnabled, gradeEnabled, applyForm, installLitToon, installToonHook, toonLineUniforms, maskGlassAlpha, signLinesEnabled, markSignMaterials, installFlatColour, toonFlatUniforms } from './toon.js';
+import { installGrazingBias } from './shadow-graze.js';
 import { addShopSpill, loadShopSpill, shopFrontsFromRooms, groundSpillFronts } from './shop-spill.js';
 import { addDoorGlow, loadDoorGlow, resolveDoorLamps } from './door-glow.js';
 import { setSunBounce, tintSunBounce, labEnabled, labUniforms, installLitLightLab, bakeLightLab } from './light-lab.js';
@@ -15,6 +16,7 @@ import { createLabWagashi } from './lab-wagashi.js';
 import { createBeams } from './light-beams.js';
 import { createShotQueue, PARTS } from './cube-shot.js';
 import { createLabVans } from './lab-van.js';
+import { createLabUpper } from './lab-upper.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
@@ -73,6 +75,7 @@ renderer.shadowMap.enabled = true;
 // r187 replaces the old soft mode on the first shadow pass. Use the final
 // mode from the start so precompiled programs have the same cache key.
 renderer.shadowMap.type = THREE.PCFShadowMap;
+{ const q = new URLSearchParams(location.search); if (q.get('lab') === '1' && q.get('graze') !== 'old') installGrazingBias(); }
 renderer.info.autoReset = false;
 
 const worldBase = window.worldBase = {
@@ -367,6 +370,7 @@ async function init() {
     worldBase.wagashi = await createLabWagashi({ scene, station, island });
     worldBase.shops = await createLabShops({ scene, station, island });
     worldBase.labVans = await createLabVans({ scene, station });
+    worldBase.labUpper = await createLabUpper({ scene, station, hour: () => worldBase.lab?.hour ?? 14 });
   }
   // Round 11: the shop-room boxes are installed after the town edge is built (the laundromat registers its room there). No program
   // using the lit chunks has compiled yet: the first render is after init.
@@ -451,6 +455,9 @@ async function init() {
     { name: 'lab-shops', label: '实验区 · 店门口', fov: 50, position: toWorld([0.8, 1.7, 19]), target: toWorld([4.2, 1.6, 14]) },
     { name: 'lab-van', label: '实验区 · 小货车', fov: 50, position: toWorld([0.1, 1.55, 17.2]), target: toWorld([2.2, 0.95, 12.6]) },
     { name: 'lab-van-back', label: '实验区 · 小货车背面', fov: 50, position: toWorld([0.2, 1.55, 8.2]), target: toWorld([2.2, 0.95, 12.4]) },
+    { name: 'lab-upper', label: '实验区 · 二楼窗台', fov: 40, position: toWorld([-1.6, 2.6, 10.6]), target: toWorld([5.0, 4.4, 8.3]) },
+    { name: 'lab-upper-west', label: '实验区 · 西侧二楼', fov: 48, position: toWorld([3.2, 2.4, 22.4]), target: toWorld([-5.6, 4.1, 18.8]) },
+    { name: 'lab-upper-south', label: '实验区 · 拉面店二楼', fov: 50, position: toWorld([-2.6, 2.6, 49.2]), target: toWorld([5.6, 4.4, 43.4]) },
     { name: 'lab-vending', label: '实验区 · 贩卖机', fov: 46, position: toWorld([-1.9, 1.5, 15.6]), target: toWorld([-5.3, 0.95, 13.6]) },
     { name: 'lab-wagashi', label: '实验区 · 桜月堂正面', fov: 56, position: toWorld([-0.6, 1.75, 17.4]), target: toWorld([5.6, 1.75, 17.9]) },
     { name: 'lab-wagashi-near', label: '实验区 · 桜月堂陈列台', fov: 50, position: toWorld([3.75, 1.6, 16.2]), target: toWorld([5.45, 0.95, 15.92]) },

@@ -24,7 +24,7 @@ root.style.setProperty('--spring', spring(0.3));
 root.style.setProperty('--spring-soft', spring(0.16));
 
 // How far the rim bends the picture behind it. Near the edge a convex pane shows what lies further inside,
-// squeezed; the middle stays flat. Red and green carry the shift in x and y, 128 = none.
+// squeezed; the middle stays flat. Drawn at half size: it is smooth, and a card must not wait for it. Red and green carry the shift in x and y, 128 = none.
 function bend(w, h, radius, rim) {
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
@@ -77,7 +77,7 @@ export function layPane(element, isCard) {
   pane.classList.toggle('card', card);
   const radius = Math.min(parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0, h / 2), key = `${w},${h},${radius}`;
   Object.assign(pane.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, borderRadius: `${radius}px` });
-  if (!maps.has(key)) { if (maps.size > 8) maps.clear(); maps.set(key, bend(w, h, radius, card ? 30 : 24)); }
+  if (!maps.has(key)) { if (maps.size > 8) maps.clear(); maps.set(key, bend(w >> 1, h >> 1, radius / 2, card ? 15 : 12)); }
   map.setAttribute('href', maps.get(key));
   lens.setAttribute('scale', card ? 92 : 52);
   settle();
@@ -176,7 +176,8 @@ function settle() {
   fill(clear);
   root.style.setProperty('--clear', clear.value / 100);
   // The buttons lie on clear glass, the cards on frosted glass.
-  soft.setAttribute('stdDeviation', card ? 2.5 : 5 - 4 * clear.value / 100);
+  // A card's rim stays sharp, which saves a blur of its whole area.
+  soft.setAttribute('stdDeviation', card ? 0 : 5 - 4 * clear.value / 100);
   frost.setAttribute('stdDeviation', card ? 20 - 12 * clear.value / 100 : 0);
   frost.setAttribute('in', card ? 'SourceGraphic' : 'lens');
   root.classList.toggle('no-glass', !on.checked);

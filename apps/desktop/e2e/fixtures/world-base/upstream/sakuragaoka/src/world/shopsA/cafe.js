@@ -134,7 +134,7 @@ export function buildCafe(ctx, C) {
   const rBlind = A.lit.region(128, 128, (g, w, h) => { g.fillStyle = '#e9e2d2'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(120,100,90,0.25)'; for (let y = 0; y < h * 0.62; y += 6) g.fillRect(0, y, w, 2); g.fillStyle = '#6d6478'; g.fillRect(0, h * 0.62, w, h * 0.38); g.fillStyle = 'rgba(255,238,210,0.5)'; g.fillRect(w * 0.1, h * 0.7, w * 0.3, h * 0.3); });
   up.forEach(([a, b], i) => fw(a, b, UY0, UY1, { cols: 2, back: i === 1 ? rBlind : rLace, backZ: 0.14, sillD: 0.1 }));
   // french balcony railing on the middle upper window + flower boxes on the others
-  {
+  if (!ctx.services.shopFittings?.active) {
     const mIron = M.t('#3f3d45');
     k.box(1.8, 0.03, 0.03, mIron, [0, UY0 + 0.72, ZF + 0.22]);
     k.box(1.8, 0.03, 0.03, mIron, [0, UY0 + 0.08, ZF + 0.22]);

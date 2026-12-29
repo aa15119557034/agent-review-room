@@ -103,6 +103,7 @@ export function buildFlower(ctx, C) {
   });
   for (const [a, b] of up) {
     P.window(S, (a + b) / 2, UY0, ZF - 0.08, b - a, UY1 - UY0, { frameMat: mTrim, cols: 2, back: rCur, backZ: 0.14, sillD: 0.12 });
+    if (ctx.services.shopFittings?.active) continue; // the new windows bring their own flower boxes
     S.uboxB(b - a, 0.18, 0.22, mWood, [(a + b) / 2, UY0 - 0.3, ZF + 0.12], null, 1);
     for (let i = 0; i < 4; i++) P.pot(S, a + 0.2 + i * (b - a - 0.4) / 3, UY0 - 0.12, ZF + 0.12, { r: 0.08, h: 0.02, color: '#8a6446', plant: 'flowers', n: 6, flowers: [['#e8506a', '#f2b5c8'], ['#f1e3b0', '#fbe9ef'], ['#c9b8e8', '#8e7cc3'], ['#f7d3de', '#fbe9ef']][i] });
   }
