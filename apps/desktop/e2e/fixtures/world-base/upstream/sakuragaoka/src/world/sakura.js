@@ -15,7 +15,7 @@ import { createNoise } from './sakura/util.js';
 // The houses module chooses the surrounding soil/stone ring at runtime. It does not change the tree.
 export function matureTreeShape({ base, ...shape }) { return JSON.stringify(shape); }
 
-export async function build(ctx, matureTrees) {
+export async function build(ctx, matureTrees, kit = null) {
   const L = ctx.L;
   const smoothCrown = matureTrees !== undefined;
   const T = createSakuraTextures(ctx);
@@ -40,7 +40,14 @@ export async function build(ctx, matureTrees) {
     const painted = spec.kind === 'old' && matureTrees?.get(spec.seed);
     let t;
     let counts;
-    if (painted && painted.shape === matureTreeShape(spec) && painted.groundY === L.heightAt(spec.x, spec.z)) {
+    if (kit) {
+      // Island lab: modelled trees on the same spots, with the colliders and the ground rings of the procedural ones.
+      try { t = makeTree(spec, env); } catch (e) { console.warn('[sakura] tree failed', spec.id, e); continue; }
+      const g = new THREE.Group(); g.name = 'sakura-' + spec.id;
+      g.add(kit.tree(spec));
+      root.add(g);
+      counts = { bark: t.bark.tris, blob: 0, cards: 0 };
+    } else if (painted && painted.shape === matureTreeShape(spec) && painted.groundY === L.heightAt(spec.x, spec.z)) {
       t = painted;
       painted.group.name = 'sakura-' + spec.id;
       // The archived bark, colliders and layout stay in use. The mature crowns
@@ -91,6 +98,7 @@ export async function build(ctx, matureTrees) {
     ctx.noBatch(m);
     root.add(m);
   }
+  kit?.finish(root);
   const B = bases.finish();
   for (const m of B.meshes) root.add(m);
   root.add(B.group);

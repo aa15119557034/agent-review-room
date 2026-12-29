@@ -124,6 +124,10 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
   - 海边公寓的楼梯间（`src/facade-blocks.js` 的 `dressStairCore`，只在 `?lab=1`）：每层开窗、楼层缝、压顶、落水管、通风口、底层小门，并进原有网格，不加绘制次数；对全部用到 01/03/04 号立面的楼生效。`?cores=old` 对照，图 `49-stair-cores.jpg`。
 - 主街路面（`src/lab-road.js`，对比图 `evidence/light-lab-2026-12-28/51-road-and-props.jpg`）：沥青底图用代码重画（石子、细裂纹），去掉原来的大片灰斑；按离街心的距离加四条车轮磨亮的带、摊铺接缝和每 26 米一道横缝，凹凸由底图明暗推出，没有加贴图位。`?road=old` 对照。
 - 街边添置（`src/lab-dressing.js`，模型 `assets/model-kit-2026-12-30/` 的 `street-props`、`poles`，林离用 Blender 做，Godot 版共用）：两辆自行车、分类垃圾桶、木桶、酒箱、立牌，街尾五盏路灯入夜亮起。共三个网格加一片夜里的地面光斑。`?dressing=old` 对照。
+- 樱花树（`src/lab-sakura.js`，模型 `assets/model-kit-2026-12-30/` 的 `sakura`、`other-sakura`，林离用 Blender 做，对比图 `evidence/light-lab-2026-12-28/52-sakura-towers.jpg`）：全部樱花换成有枝有花簇的模型，位置、碰撞、落花数据不变；离街远的用减面版；会伸进房子、铁轨、车道的花簇不放。花按 48 米一块合成一个网格。`?sakura=old` 对照。
+- 远处高楼（`src/tower-blocks.js` 的 `kit`，模型 `towers/`）：五种楼换成新模型，整栋一个材质，每组楼一个网格；夜窗随钟点亮，白天几乎不亮。`?skyline=old` 对照。
+- 花店侧墙的月季花架（`florist/` 的 `trellis-rose`），由 `src/lab-dressing.js` 放。
+- 雪山（`src/lab-mountain.js`，模型 `mountain/`）：雪斑和主峰还要改，默认不装，`?mountain=new` 试看。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 
 ### 帧率目标和省性能的做法（2026-12-29 起）

@@ -13,6 +13,7 @@ import { createZoneUniforms } from './street-zones.js';
 import { addStationTexturedProps } from './textured-props.js';
 import { addArtR1Station } from './art-r1.js';
 import { loadMatureSakura } from './mature-sakura.js';
+import { loadSakuraKit } from './lab-sakura.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
 import { refineStationTrees } from './station-trees.js';
@@ -227,6 +228,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     ctx.services.streetPropReplacements = [];
     ctx.services.stationVending = [];
     ctx.services.shopFittings = createFittings();
+    ctx.services.modelledTrellis = new URLSearchParams(location.search).get('dressing') !== 'old';
     if (new URLSearchParams(location.search).get('homes') !== 'old') ctx.services.homePanes = createHomePanes();
     (ctx.services.weatheringBakes ??= []).push(new URL('./weathering-decals-vending.json', import.meta.url));
   }
@@ -239,9 +241,9 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     if (name === 'sakura') {
       const { variants, resources } = await loadMatureSakura(ctx);
       matureResources = resources;
-      await module.build(ctx, variants);
-      stationBlossoms(ctx.staticRoot);
-      stationCherryTips(ctx);
+      const query = new URLSearchParams(location.search), kit = query.get('lab') === '1' && query.get('sakura') !== 'old' ? await loadSakuraKit(ctx) : null;
+      await module.build(ctx, variants, kit);
+      if (!kit) { stationBlossoms(ctx.staticRoot); stationCherryTips(ctx); }
     } else if (name === 'shopsA') {
       const fixtures = await loadKonbiniFixtures(ctx);
       await module.build(ctx, { konbiniFixtures: fixtures });

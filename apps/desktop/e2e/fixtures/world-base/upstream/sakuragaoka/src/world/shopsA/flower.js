@@ -116,8 +116,8 @@ export function buildFlower(ctx, C) {
   S.box(X0 - 0.2, -7.2, 0.32, 0.9, -1, 0.8);
   P.meter(S, X0, 1.5, -10.2, -Math.PI / 2);
 
-  // trellis with climbing roses on the south wall front
-  {
+  // trellis with climbing roses on the south wall front (the island lab hangs a modelled one there)
+  if (!ctx.services.modelledTrellis) {
     const tx = X0 - 0.06, z0 = -4.6, z1 = -2.7, y0 = S.gy(X0, -3.6) + 0.1, y1 = 2.9;
     const mT = M.wood('#e9e2d0');
     for (let z = z0; z <= z1 + 1e-3; z += 0.38) k.box(0.03, y1 - y0, 0.03, mT, [tx, (y0 + y1) / 2, z]);

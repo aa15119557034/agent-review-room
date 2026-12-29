@@ -8,9 +8,39 @@ items={}
 import json, struct
 m=Mesh()
 items['utility']={('body',0):m}
-pipe(m,[Y*0,Y*9],[.17,.096],6,24)
-for i in range(12):
-    pipe(m,[Y*(1.6*i/12),Y*(1.6*(i+1)/12-.0005)],.182,4 if i%2 else 10,24)
+# Leave the palette at the top, unwrap concrete and sleeve below it.
+atlas=atlas.resize((2048,2048),Image.Resampling.NEAREST)
+d=ImageDraw.Draw(atlas)
+heightmap=Image.new('L',atlas.size,128)
+hdraw=ImageDraw.Draw(heightmap)
+d.rectangle((0,800,695,2047),'#b5aea0')
+for x in [85,247,409,571]:
+    d.line((x,800,x,2047),'#898577',5)
+    d.line((x+4,800,x+4,2047),'#c8bfae',3)
+    hdraw.line((x,800,x,2047),52,5)
+rng=random.Random(74)
+for height in [2.12,2.55,5.42,6.04,6.68,7.1,7.82,8.58]:
+    y=round(2030-height*1200/9)
+    for x in rng.sample(range(42,638),5):
+        length=rng.randint(12,60)
+        for j in range(length):
+            w=1+int(8*(1-j/length)**3)
+            c=tuple(round(a+(b-a)*j/length) for a,b in zip((139,84,52),(181,174,160)))
+            d.line((x-w,y+j,x+w,y+j),c)
+for y in range(810,2040):
+    for i in range(-7,9):
+        x=720+((y-810)*.84%320)+i*320
+        if x<720 or x>2000:continue
+        d.line((x,y,min(2020,x+159),y),'#292831')
+        d.line((x+160,y,min(2020,x+319),y),'#f9bf34')
+from PIL import ImageFilter
+dy,dx=np.gradient(np.asarray(heightmap.filter(ImageFilter.GaussianBlur(2)),float)/38)
+norm=np.stack([-dx,dy,np.ones_like(dx)],axis=2)
+normal=Image.fromarray(np.uint8(127.5+127.5*norm/np.linalg.norm(norm,axis=2)[:,:,None]))
+m.tube([Y*0,Y*9],[.17,.096],32,(24/2048,830/2048,648/2048,1200/2048))
+m.tube([Y*.01,Y*1.59],.182,40,(1040/2048,825/2048,960/2048,1200/2048))
+for h in [0,1.57]:
+    pipe(m,[Y*h,Y*(h+.03)],.188,4,32)
 for h in [1.62,2.12,2.55,5.42,6.04,6.68,7.1,7.82,8.58]:
     r=.18-.008*h
     pipe(m,[Y*(h-.036),Y*(h+.036)],r,5,20)
@@ -64,12 +94,23 @@ for short in [True,False]:
             pipe(m,[Y*2.42+v*.19,Y*2.81+v*.247],.014,21)
         pipe(m,[Y*2.81,Y*2.84,Y*2.965,Y*3],[.304,.304,.05,.03],21,8)
     else:
-        pipe(m,[Y*4.58,Y*4.86,V(.15,5.12,0),V(.45,5.29,0),V(1.39,5.34,0)],.049,21,16)
-        pipe(m,[Y*4.53,V(.4,5.1,0),V(.78,5.31,0)],.023,2)
-        beam(m,(1.56,5.395,0),(.81,.21,.34),21,.14)
-        beam(g,(1.56,5.26,0),(.71,.084,.271),11,.125)
+        elbow=[V(.58*(1-cos(a)),4.76+.58*sin(a),0) for a in np.linspace(0,pi/2,21)]
+        pipe(m,[Y*4.58,*elbow,V(1.39,5.34,0)],.049,21,20)
+        pipe(m,[Y*4.53,V(.38,5.02,0),V(.78,5.34,0)],.023,2)
+        def housing(mesh,levels,radii,color):
+            start=len(mesh.p)
+            pipe(mesh,[V(1.56,y,0) for y in levels],radii,color,40)
+            for k in range(start,len(mesh.p)):
+                mesh.p[k]=(mesh.p[k]-V(1.56,0,0))*V(2.38,1,1)+V(1.56,0,0)
+                mesh.n[k]=unit(mesh.n[k]*V(1/2.38,1,1))
+        housing(m,[5.285,5.307,5.37,5.423,5.436],[.151,.17,.168,.141,.132],21)
+        for i in range(12):
+            span=.25*sqrt(1-((i-5.5)/7.5)**2)
+            beam(m,(1.329+.042*i,5.46,0),(.019,.08,span),5,.008)
+        housing(m,[5.264,5.27,5.298],[.145,.161,.161],5)
+        housing(g,[5.208,5.213,5.236,5.268],[.051,.087,.122,.137],11)
 path=out/'poles.glb'
-save(path,items,[material('cast-metal-concrete'),material('lamp-diffuser',emissiveFactor=[1,.74,.34])],[atlas])
+save(path,items,[material('cast-metal-concrete',normalTexture=dict(index=1)),material('lamp-diffuser',emissiveFactor=[1,.74,.34])],[atlas,normal])
 buf=path.read_bytes()
 length=struct.unpack_from('<I',buf,12)[0]
 doc=json.loads(buf[20:20+length])

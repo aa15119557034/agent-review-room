@@ -46,7 +46,7 @@ function pools(spots, L) {
 
 export async function createLabDressing({ scene, station }) {
   const { ctx } = station, { L } = ctx, loader = new GLTFLoader(), models = new Map(), maps = new Map();
-  for (const [folder, wanted] of [['street-props', null], ['poles', ['streetlamp']]]) {
+  for (const [folder, wanted] of [['street-props', null], ['poles', ['streetlamp']], ['florist', ['trellis-rose']]]) {
     const { scene: file } = await loader.loadAsync(new URL(`../model-kit/${folder}/${folder}.glb`, import.meta.url).href);
     file.updateMatrixWorld(true);
     for (const node of file.children) {
@@ -79,6 +79,12 @@ export async function createLabDressing({ scene, station }) {
     places.push({ file: `${file}.glb`, node: name, position: at.toArray(), quaternion: q.toArray() });
   };
   for (const item of ITEMS) put(...item);
+  {
+    // Climbing roses on the flower shop's side wall, above the garden wall.
+    const lot = L.lotFrame(L.lotById('W2')), x = -3.17, z = -3.68, c = Math.cos(lot.rotY), s = Math.sin(lot.rotY);
+    const wx = lot.x + x * c + z * s, wz = lot.z - x * s + z * c;
+    put('florist', 'trellis-rose', wx, wz, lot.rotY - HALF, 0.8, false);
+  }
   for (const [z, side] of LAMPS) {
     const f = L.streetFrame(z, side, 3.5);
     put('poles', 'streetlamp', f.x, f.z, f.rotY - HALF, 0, false); // the arm (+X) reaches over the street
@@ -89,6 +95,7 @@ export async function createLabDressing({ scene, station }) {
   const material = {
     'street-props': toon({ map: maps.get('street-props'), name: 'street-props-dressing' }),
     poles: toon({ map: maps.get('poles'), name: 'street-props-lamps' }),
+    florist: toon({ map: maps.get('florist'), side: THREE.DoubleSide, name: 'street-props-roses' }),
     lamp: toon({ map: maps.get('poles'), emissive: 0xffd9a0, emissiveIntensity: 0, name: 'street-props-lamp-glass' }),
   };
   maps.forEach((map) => { map.anisotropy = 8; });

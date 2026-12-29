@@ -36,6 +36,7 @@ import { applyEveningGlow, applyEveningSakura, fadeDistantCrossingHalos } from '
 import { upgradeSakuraCanopy } from './sakura-canopy-5c.js';
 import { installLeaves } from './lab-leaves.js';
 import { createLabDressing } from './lab-dressing.js';
+import { createLabMountain } from './lab-mountain.js';
 import { installLabRoad } from './lab-road.js';
 import { installSmallThings } from './lab-small.js';
 import { applyNightRidge, applyStationNightArt } from './station-night-art.js';
@@ -349,7 +350,7 @@ async function init() {
       if (blocksOn) worldBase.blocks = await createFacadeBlocks({ ...common, shared: worldBase.blockShared });
       // The ring of mid-rise lots comes from the layout rules; the tower pipeline builds them (and the landmark GLBs) with the r25 towers.
       if (midbandOn) worldBase.midband = layoutMidband({ massing: worldBase.massing, station, params: massingParams });
-      if (towersOn) worldBase.towers = await createTowerBlocks({ ...common, shared: worldBase.blockShared, midband: midbandOn ? massingParams.blocks.midband : null, extraSlots: worldBase.midband?.slots });
+      if (towersOn) worldBase.towers = await createTowerBlocks({ ...common, shared: worldBase.blockShared, midband: midbandOn ? massingParams.blocks.midband : null, extraSlots: worldBase.midband?.slots, kit: labEnabled() && new URLSearchParams(location.search).get('skyline') !== 'old' });
       if (midbandOn) worldBase.massing.vegetationClearAreas.push(...worldBase.midband.areas);
     }
     worldBase.massing.vegetationClear = clearVegetationAreas(island.terrain,
@@ -377,7 +378,9 @@ async function init() {
     worldBase.labUpper = await createLabUpper({ scene, station, garden: GARDEN_LOT, hour: () => worldBase.lab?.hour ?? 14 });
     worldBase.labStreetEnd = await createLabStreetEnd({ scene, station });
     if (new URLSearchParams(location.search).get('dressing') !== 'old') worldBase.labDressing = await createLabDressing({ scene, station });
+    if (worldBase.blockShared && new URLSearchParams(location.search).get('mountain') === 'new') worldBase.labMountain = await createLabMountain({ scene, island, shared: worldBase.blockShared });
     worldBase.labDressing?.update(worldBase.lab?.hour ?? 14);
+    worldBase.towers?.update?.(worldBase.lab?.hour ?? 14);
     if (station.homePanes) worldBase.labHomes = createHomeLights({ station, hour: worldBase.lab?.hour ?? 14 });
   }
   // Round 11: the shop-room boxes are installed after the town edge is built (the laundromat registers its room there). No program
@@ -838,6 +841,7 @@ async function init() {
       setSunBounce(state.hour);
       worldBase.labHomes?.update(state.hour);
       worldBase.labDressing?.update(state.hour);
+      worldBase.towers?.update?.(state.hour);
       tintSunBounce(sun.color, sun.intensity);
       shots.start();
       return state;
