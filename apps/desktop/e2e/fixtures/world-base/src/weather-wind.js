@@ -1,6 +1,6 @@
 // Installed after the look, so the authored crown, sward and shoreline
 // replacements have already run. All weather controls remain live uniforms.
-const windGLSL = /* glsl */ `
+let windGLSL = /* glsl */ `
 vec2 wbWindBend(vec2 p) {
   vec2 dir = uClimateWind.xy;
   float t = uClimateWind.w;
@@ -235,7 +235,8 @@ function plantKind(mesh, material) {
   if (/^(vegetation($|-)|foliage-|env-tree)/.test(n)) return 'leaf';
 }
 
-export function createWeatherWind({ island, scene, uniforms, cascadeMaterials }) {
+export function createWeatherWind({ island, scene, uniforms, cascadeMaterials, bend }) {
+  if (bend) windGLSL = bend; // the lab's travelling gusts (light-gust.js)
   const shared = {};
   for (const name of ['uClimateWater','uClimateSeason','uClimateWind','uClimateFx']) shared[name] = uniforms[name];
   const sea = island.water.material.uniforms.uSea;

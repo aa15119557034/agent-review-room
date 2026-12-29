@@ -15,6 +15,9 @@ import { createShotQueue } from './cube-shot.js';
 import { createLiveReflections } from './light-reflect.js';
 import { createLampSwitch } from './light-switch.js';
 import { createLabWeather } from './light-weather.js';
+import { gustAt, LAB_BEND } from './light-gust.js';
+import { installLabWind } from './light-wind.js';
+import { createLabRain } from './light-rain.js';
 import { installStreetScans, loadScans, scansEnabled } from './light-textures.js';
 import { installMaterialTable } from './light-materials.js';
 import { installClearColour } from './light-colour.js';
@@ -261,7 +264,7 @@ async function init() {
   worldBase.station = station;
   const cascadeMaterials = look.prepareCascadeMaterials(island, cascadeRocks);
   if (night) applyNightRidge(island.terrain.material);
-  const materials = prepareWeatherMaterials({ island, station, scene, cascadeMaterials });
+  const materials = prepareWeatherMaterials({ island, station, scene, cascadeMaterials, bend: labEnabled() ? LAB_BEND : null });
   // The first frame uses the final island programs. Their directional
   // shadows are in place, and station lots have yet to load.
   {
@@ -428,6 +431,7 @@ async function init() {
     { name: 'lab-sky', label: '实验区 · 天空', fov: 62, position: toWorld([1.5, 3.2, 40]), target: toWorld([3, 14, 0]) },
     { name: 'lab-beams', label: '实验区 · 光束', fov: 52, position: toWorld([3.2, 1.7, 20]), target: toWorld([-12, 7.4, 26]) },
     { name: 'lab-beams-side', label: '实验区 · 光束侧面', fov: 58, position: toWorld([1.2, 1.7, 37]), target: toWorld([-3.2, 4.2, 22]) },
+    { name: 'lab-shops', label: '实验区 · 店门口', fov: 50, position: toWorld([0.8, 1.7, 19]), target: toWorld([4.2, 1.6, 14]) },
     { name: 'lab-back', label: '实验区 · 园子北侧', fov: 52, position: toWorld([13.5, 3.6, 33]), target: toWorld([10.5, 1.2, 22]) },
     { name: 'sample-e-harbour', label: 'E · 拉克港码头', fov: 57, position: [-49.3148, 6.0969, 1121.5], target: [-24, 7.2, 1123.5] },
     { name: 'sample-f-hillside', label: 'F · 东部山麓草坡', fov: 57, position: [1040.6682, 61.5086, 591.5865], target: [1062, 102.7783, 490] },
@@ -516,7 +520,7 @@ async function init() {
   const prepareCascade = look.installCascadeLook(scene, island, cascadeRocks, cascadeMist, worldBase.cascadeFoliage?.group, cascadeMaterials);
   const weather = worldBase.weather = createWeather({
     island, station, scene, worldBase, materials,
-    rooms: shopInteriorBoxes(layoutModule, station, .08),
+    rooms: shopInteriorBoxes(layoutModule, station, .08), gustAt: labEnabled() ? gustAt : null,
   });
   // The final resolve now includes the atmosphere. Queue it against the
   // display, not the HDR scene target, before submitting the street passes.
@@ -770,6 +774,10 @@ async function init() {
     worldBase.lab.beams = createBeams({ look, camera, sun });
     installFx({ look, camera, island, sun, floorY: station.root.position.y });
     worldBase.lab.fx = fxUniforms;
+    worldBase.lab.wind = installLabWind({ scene, garden: worldBase.garden, weather, station });
+    worldBase.lab.rain = createLabRain({ renderer, scene, camera, look, station, weather, rooms: shopInteriorBoxes(layoutModule, station, .08),
+      colour: () => ({ horizon: island.U.uSkyHorizon.value, night: labSky.period.night }) });
+    if (worldBase.lab.rain) { fxUniforms.uFxCover.value = worldBase.lab.rain.cover.texture; fxUniforms.uFxCoverBox.value.copy(worldBase.lab.rain.box); }
   }
   pendingFrame = requestAnimationFrame(frame);
 }

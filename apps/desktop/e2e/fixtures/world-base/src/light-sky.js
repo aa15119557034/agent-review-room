@@ -177,6 +177,8 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     tint.multiplyScalar(lift);
     tint.x += 0.7 * bolt; tint.y += 0.85 * bolt; tint.z += bolt;
     U.uAmbSky.value.copy(clear.base.uAmbSky).multiply(tint);
+    // The open ground takes this colour directly: under cloud it is grey, not blue.
+    { const v = U.uAmbSky.value, y = 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z, k = painting * 0.6; v.set(v.x + (y - v.x) * k, v.y + (y - v.y) * k, v.z + (y * 1.08 - v.z) * k); }
     U.uAmbGround.value.copy(clear.base.uAmbGround).multiply(tint).multiplyScalar(1 + 0.38 * s.snow);
     // An overcast sky is grey, so its light is too: take most of the clear sky's blue out of the fill.
     const grey = painting * 0.7, f = clear.fillColor, y = 0.2126 * f.r + 0.7152 * f.g + 0.0722 * f.b;
@@ -188,7 +190,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
     const horizon = c.copy(now.horizon);
     horizon.x += U.uSkyP1.value.x * (1 - painting); horizon.y += U.uSkyP1.value.y * (1 - painting); horizon.z += U.uSkyP1.value.z * (1 - painting);
     const fog = s.fog, dust = s.dust * (1 - s.rain);
-    air(horizon.x + 0.32 * flash, horizon.y + 0.38 * flash, horizon.z + 0.52 * flash,
+    air(horizon.x + 0.12 * flash, horizon.y + 0.145 * flash, horizon.z + 0.2 * flash,
       0.02 * fog * fog + 0.013 * dust + 0.0065 * s.snowfall + 0.0022 * s.rain, 74 - 40 * fog - 22 * dust);
     const top = Math.max(horizon.x, horizon.y, horizon.z, 1e-3);
     haze.x = horizon.x / top; haze.y = horizon.y / top; haze.z = horizon.z / top;

@@ -36,6 +36,8 @@ export function createLabWeather({ station, worldBase, weather, shots, sun }) {
       else if (fxUniforms.uFxWet.value !== applied) fxWet = fxUniforms.uFxWet.value > 0 ? 1 : 0; // V key
       applied = fxUniforms.uFxWet.value = fxWet * wet;
       worldBase.lab.beams?.update(worldBase.lab.sky.air);
+      worldBase.lab.rain?.update();
+      fxUniforms.uFxRain.value.set(weather.state.rain, weather.state.time, weather.state.gust);
       tintSunBounce(sun.color, sun.intensity);
       const now = look();
       const off = (from, by) => now.some((v, i) => Math.abs(v - from[i]) > by);
