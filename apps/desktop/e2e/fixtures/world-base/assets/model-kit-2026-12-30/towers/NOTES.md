@@ -1,8 +1,12 @@
-# B3 远景塔楼
+# B3 第二轮
 
-使用 B1 geometry.py，按原文件名与楼底中心替换，保留 windows、roof-detail 等节点。五种楼身各水箱、广告牌两种。2048² 共用底色和窗框法线，独立 windows-night.png 按窗格约三成随机冷暖亮灯，夜间按 windows 原 UV 挂接。
+复用 B1 几何工具，按原名、朝向和楼底中心替换。参考图 1、5 与[东京住宅阳台](https://www.livable.co.jp/mansion/library/000000071096/)。五种楼各有两款屋顶，2048² 底色、法线、单独夜窗图 windows-night.png，底色无雾。
 
-限制：只覆盖清单五款，不含旧 midrise。十栋均重导，三光每楼型抽一栋，近看取 slim。夜间接线及运行时窗光未验证。远景裙楼无室内。
+末排初版、试作、修订。楼型分别为阳台住宅、带楼梯间与外廊的板楼、陶土竖窗办公楼、医院、带顶冠的玻璃幕墙塔。试作塔楼分格仍像住宅，末版给幕墙单独一行图集，增加墙缝法线、设备线脚、空调与屋面百叶。
+
+限制：十栋全量重导，三光按楼型抽一款，近看取 slim。夜窗图尚未挂接验证。
+
+未接入场景，未测两引擎运行时表现。
 
 
 ## 复生成与检查
@@ -13,13 +17,13 @@
 
 | 重导节点 | 三角面 | 宽 × 深 × 高 (m) | 材质 |
 |---|---:|---|---:|
-| skyline-tower-landmark-billboard | 6416 | 20.8 × 20.8 × 110.0 | 2 |
-| skyline-tower-landmark-tank | 6664 | 20.8 × 20.8 × 110.0 | 2 |
-| skyline-tower-midrise30-billboard | 5220 | 53.6 × 20.8 × 37.8 | 2 |
-| skyline-tower-midrise30-tank | 5228 | 53.6 × 20.8 × 35.5 | 2 |
-| skyline-tower-setback-billboard | 5580 | 30.8 × 30.8 × 60.0 | 2 |
-| skyline-tower-setback-tank | 5924 | 30.8 × 30.8 × 60.0 | 2 |
-| skyline-tower-slab-billboard | 5484 | 43.6 × 18.8 × 45.8 | 2 |
-| skyline-tower-slab-tank | 5492 | 43.6 × 18.8 × 44.0 | 2 |
-| skyline-tower-slim-billboard | 5748 | 25.8 × 25.8 × 80.0 | 2 |
-| skyline-tower-slim-tank | 6020 | 25.8 × 25.8 × 80.0 | 2 |
+| skyline-tower-landmark-billboard | 6192 | 20.8 × 20.8 × 110.0 | 2 |
+| skyline-tower-landmark-tank | 6296 | 20.8 × 20.8 × 110.0 | 2 |
+| skyline-tower-midrise30-billboard | 4064 | 53.6 × 20.8 × 37.8 | 2 |
+| skyline-tower-midrise30-tank | 4072 | 53.6 × 20.8 × 35.5 | 2 |
+| skyline-tower-setback-billboard | 5052 | 30.8 × 30.8 × 60.0 | 2 |
+| skyline-tower-setback-tank | 5268 | 30.8 × 30.8 × 60.0 | 2 |
+| skyline-tower-slab-billboard | 4256 | 43.6 × 18.8 × 45.8 | 2 |
+| skyline-tower-slab-tank | 4264 | 43.6 × 18.8 × 44.0 | 2 |
+| skyline-tower-slim-billboard | 10112 | 25.8 × 25.8 × 80.0 | 2 |
+| skyline-tower-slim-tank | 10720 | 25.8 × 25.8 × 80.0 | 2 |
