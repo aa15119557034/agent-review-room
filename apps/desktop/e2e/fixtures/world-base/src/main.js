@@ -704,7 +704,7 @@ async function init() {
       // Use the new pose, including jumps and turns. Retain a missed update
       // until the first frame that can sample it, even between regular ticks.
       // In the lab a refresh waits for a round of reflections to end, and for clouds that hide the sun to open again.
-      const lab = worldBase.lab, wait = lab && worldBase.ready && (!lab.shots.idle || lab.sky.sun < 0.15);
+      const lab = worldBase.lab, wait = lab && worldBase.ready && (lab.shots.busy || lab.sky.sun < 0.15);
       if (shadowDue && !wait && canSeeSunShadow()) {
         renderer.shadowMap.needsUpdate = true;
         shadowDue = false;

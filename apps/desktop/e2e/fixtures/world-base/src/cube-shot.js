@@ -54,9 +54,11 @@ export function shootFace(cube, renderer, scene, face) {
 const EVERY = 6;
 export function createShotQueue(groups) {
   const all = Object.values(groups).flat();
-  let shots = all, next = all.length, first = true, again = false, wait = 0;
+  let shots = all, next = all.length, first = true, again = false, wait = 0, drew = false;
   const queue = {
     get idle() { return next >= shots.length; },
+    /** Shots are waiting, or the latest step drew one (the last of a round leaves the queue idle in its own frame). */
+    get busy() { return !queue.idle || drew; },
     /** The next step draws a shot: leave other heavy work for the frame after. */
     get due() { return !queue.idle && wait === 0; },
     /** Asking again half way lets the round finish, then starts another. */
@@ -70,10 +72,12 @@ export function createShotQueue(groups) {
       if (first) { first = false; queue.finish(); }
     },
     step() {
+      drew = false;
       if (queue.idle) return;
       if (wait > 0) { wait--; return; }
       wait = EVERY - 1;
       shots[next++]();
+      drew = true;
       if (queue.idle && again) { shots = again; again = false; next = 0; }
     },
     finish() { while (!queue.idle) queue.step(); },
