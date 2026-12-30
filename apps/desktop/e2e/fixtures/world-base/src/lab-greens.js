@@ -83,7 +83,8 @@ export async function loadGreens(ctx) {
         ctx.noBatch(mesh);
         root.add(mesh);
       }
-      cells.clear(); nodes.clear();
+      cells.clear();
     },
+    release: () => nodes.clear(),
   };
 }

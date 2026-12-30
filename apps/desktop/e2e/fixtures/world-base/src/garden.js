@@ -583,16 +583,30 @@ export async function createGarden({ scene, station, island, city }) {
     plant('CommonTree_3', 8.6, 22.7, 3.4, 1.2),
     plant('CommonTree_3', 17.2, 27.0, 3.9, 0.3),
   ].map((job) => job.then((tree) => { tree.scale.x *= 1.3; tree.scale.z *= 1.3; }));
-  // The cherry: the kit's twisted tree with painted blossom clusters instead of its leaves.
-  jobs.push(plant('TwistedTree_2', 15.6, 23.4, 5.2, 0.8).then((cherry) => {
+  // The cherry and the shrubs come from the same models as the street's (`?greens=old`: Quaternius' tree with painted blossom clusters).
+  const { sakuraKit, greens } = services;
+  const planted = new THREE.Group();
+  planted.name = 'garden-trees';
+  planted.position.copy(origin);
+  root.add(planted);
+  if (sakuraKit && greens) {
+    const spot = { id: 'garden', kind: 'young', x: 15.6, z: 23.75 }, lift = floor - ground(spot.x, spot.z);
+    planted.add(sakuraKit.tree({ ...spot, height: 5.9, spread: 3, floorAt: () => 1.9, keepOut: [{ x0: 0, x1: 30, y0: -5, y1: 20, z0: 18, z1: 21.95 }] }));
+    sakuraKit.finish(planted);
+    planted.children.forEach((o) => { o.position.y += lift; });
+  } else jobs.push(plant('TwistedTree_2', 15.6, 23.4, 5.2, 0.8).then((cherry) => {
     const blossom = blossomMaterial(toon);
     cherry.scale.x *= 1.5;
     cherry.scale.z *= 1.5;
     cherry.traverse((o) => { if (o.isMesh && o.material.alphaTest > 0) o.material = blossom; });
   }));
   for (const [i, [x, z]] of [[17.4, 25.2], [17.6, 28.4], [13.3, 29.95], [7.2, 23.4], [14.9, 22.4]].entries()) {
+    if (greens) { greens.add(i % 2 ? 'flowers' : 'bush', x, floor - origin.y, z, 0.62 + 0.14 * (i % 3), i * 2.3); continue; }
     jobs.push(plant(i % 2 ? 'Bush_Common_Flowers' : 'Bush_Common', x, z, 0.85 + 0.25 * (i % 3), i * 2.3));
   }
+  greens?.finish(planted);
+  greens?.release();
+  sakuraKit?.release();
   for (let i = 0; i < 90; i++) {
     const a = i * 2.39996, ring = 0.55 + (i % 5) * 0.19, [x, z] = shore(a, ring);
     const px = POND.x + x, pz = POND.z + z;
@@ -637,6 +651,26 @@ export async function createGarden({ scene, station, island, city }) {
     const metal = toon({ color: 0x5a4a40 });
     add(new THREE.TubeGeometry(line, 48, 0.036, 14), metal, 12.835, origin.y, 21.75, 'garden-pipe');
     for (const y of [0.75, 1.93, 3.1]) add(new THREE.CylinderGeometry(0.044, 0.044, 0.05, 16).translate(0, 0, 0.05), metal, 12.835, origin.y + y, 21.75, 'garden-pipe');
+  }
+  // That wall was blank, since a house used to stand against it: lattice windows between its posts, each under a small board roof.
+  if (drawn && station.fittings?.active) {
+    const beam = toon({ color: 0x5b4234 }), boards = toon({ color: 0x75543f });
+    for (const [x, y] of [[8.83, 4.45], [12.43, 4.45], [10.63, 2.18]]) {
+      const group = new THREE.Group();
+      group.position.set(origin.x + x, origin.y + y, origin.z + 21.75);
+      station.fittings.list.push({ model: 'window-lattice-110x110', lot: 'E2', group, offset: [0, 0, 0.1], stays: true });
+      const roof = new THREE.Group(), piece = (geometry, material, px, py, pz) => { const m = new THREE.Mesh(geometry, material); m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; m.name = 'garden-eaves'; roof.add(m); return m; };
+      roof.position.set(origin.x + x, origin.y + y + 1.36, origin.z + 21.75);
+      const slope = 0.3;
+      for (let i = 0; i < 4; i++) piece(new THREE.BoxGeometry(1.62, 0.022, 0.15), boards, 0, 0.1 - Math.sin(slope) * 0.125 * i + 0.012 * (i % 2), 0.07 + 0.125 * i).rotation.x = slope;
+      piece(new THREE.BoxGeometry(1.66, 0.05, 0.04), beam, 0, -0.045, 0.5);
+      piece(new THREE.BoxGeometry(1.62, 0.07, 0.05), beam, 0, 0.12, 0.025);
+      for (const s of [-1, 1]) {
+        piece(new THREE.BoxGeometry(0.05, 0.05, 0.48), beam, s * 0.72, 0.01, 0.25).rotation.x = slope;
+        piece(new THREE.BoxGeometry(0.045, 0.045, 0.46), beam, s * 0.72, -0.14, 0.2).rotation.x = -0.72;
+      }
+      root.add(roof);
+    }
   }
 
   // Recent harbour work (#344), copied from Larkhaven quay: picnic set, fish-market sign, life station.

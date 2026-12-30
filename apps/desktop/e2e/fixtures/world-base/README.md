@@ -132,6 +132,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 绿树（`src/lab-greens.js`，模型 `evergreen/`）：神社两棵樟树、山茶和临街院子的小树换成有枝有叶簇的模型，离街 30 米以外还是原来的。`?greens=old` 对照。
 - 神社（`src/lab-shrine.js`，模型 `shrine/`）：鸟居、石灯笼、石狐、手水钵、社殿、赛钱箱换成新模型，位置、碰撞和字不变，石灯笼天黑后亮。`?shrine=old` 对照。
 - 住宅门口（`src/lab-house-kit.js`，模型 `house-parts/`，对比图 `evidence/light-lab-2026-12-28/55-house-porches.jpg`）：主街两边住宅的门廊、门柱（带信箱、门铃、灯）、院门和砌块/抹灰围墙换成新模型，顺着坡走；房子主体、碰撞、名牌、墙脚青苔不变。零件按 48 米一块合并。模型里的窗和阳台栏杆还没用。`?porches=old` 对照。
+- 水景园（`src/garden.js`，对比图 `evidence/light-lab-2026-12-28/56-pond-cherry-wall.jpg`）：池边樱花和灌木换成和街上同一套模型；桜月堂临园的大白墙开三扇格子窗，带小板檐，和纸入夜透光。铁路道口信号灯的光晕在立方体倒影里会盖满一整面（投影上下翻转，尺寸算错），已在 `crossing/glow.js` 改正。
 - 雪山（`src/lab-mountain.js`，模型 `mountain/`）：第三轮（#353 `2682d4cf`）坡面太光滑，不如现在的山，不再改，沿用原来的；`?mountain=new` 可看第二轮。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 

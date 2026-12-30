@@ -121,7 +121,8 @@ export async function loadSakuraKit(ctx) {
       ctx.noOutline(mesh); ctx.noBatch(mesh);
       root.add(mesh);
     }
-    cells.clear(); nodes.clear();
+    cells.clear();
   }
-  return { tree, finish, stats };
+  // The water garden plants one more tree after the station is finished; release() lets the models go.
+  return { tree, finish, stats, release: () => nodes.clear() };
 }

@@ -251,6 +251,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
       const { variants, resources } = await loadMatureSakura(ctx);
       matureResources = resources;
       const query = new URLSearchParams(location.search), kit = query.get('lab') === '1' && query.get('sakura') !== 'old' ? await loadSakuraKit(ctx) : null;
+      ctx.services.sakuraKit = kit;
       await module.build(ctx, variants, kit);
       if (!kit) { stationBlossoms(ctx.staticRoot); stationCherryTips(ctx); }
     } else if (name === 'shopsA') {

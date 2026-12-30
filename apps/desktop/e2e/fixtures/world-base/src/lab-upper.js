@@ -93,6 +93,7 @@ export async function createLabUpper({ scene, station, hour, garden = null }) {
     body: new THREE.MeshToonMaterial({ gradientMap, map, vertexColors: true, emissive: 0xffc98c, emissiveMap, name: 'street-props-upper' }),
     leaves: new THREE.MeshToonMaterial({ gradientMap, map, vertexColors: true, side: THREE.DoubleSide, name: 'street-props-upper-leaves' }),
     glass: station.ctx.mat.glass({}),
+    paper: new THREE.MeshToonMaterial({ gradientMap, color: 0xeee4cf, emissive: 0xffb866, name: 'street-props-upper-paper' }),
   };
   const root = new THREE.Group(), home = station.root.matrixWorld.clone().invert(), sides = {}, missing = [];
   root.name = 'lab-upper';
@@ -100,22 +101,25 @@ export async function createLabUpper({ scene, station, hour, garden = null }) {
   station.root.updateMatrixWorld(true);
   const m = new THREE.Matrix4();
   // The house on lot E3 made way for the water garden: what hung on its walls goes with it.
-  const at0 = new THREE.Vector3(), gone = ({ group, offset }) => {
+  const at0 = new THREE.Vector3(), gone = ({ group, offset, stays }) => {
+    if (stays) return false;
     group.updateWorldMatrix(true, false);
     at0.set(...offset).applyMatrix4(group.matrixWorld).applyMatrix4(home);
     return garden && at0.x > garden.x0 - 0.3 && at0.x < garden.x1 + 0.3 && at0.z > garden.z0 && at0.z < garden.z1 + 0.3;
   };
   const list = fittings.list.filter((item) => !gone(item));
-  list.forEach(({ model, lot, group, offset }, at) => {
+  list.forEach(({ model, lot, group, offset, stays }, at) => {
     const parts = models.get(model);
     if (!parts) { missing.push(model); return; }
     group.updateWorldMatrix(true, false);
     const place = home.clone().multiply(group.matrixWorld).multiply(m.makeTranslation(...offset));
     for (const [kind, source] of Object.entries(parts)) {
       const geometry = source.clone().applyMatrix4(place), n = geometry.attributes.position.count;
-      if (kind === 'body') geometry.setAttribute('uv1', at * 7 % 5 < 3 && model.startsWith('window') ? geometry.attributes.uv.clone() : new THREE.BufferAttribute(new Float32Array(n * 2).fill(0.06), 2));
+      if (kind === 'body') geometry.setAttribute('uv1', (stays || at * 7 % 5 < 3) && model.startsWith('window') ? geometry.attributes.uv.clone() : new THREE.BufferAttribute(new Float32Array(n * 2).fill(0.06), 2));
       ((sides[lot[0]] ??= {})[kind] ??= []).push(geometry);
     }
+    // Paper screens behind the lattice of the windows that look onto the garden; the room behind them is lit at night.
+    if (stays) ((sides[lot[0]] ??= {}).paper ??= []).push(new THREE.PlaneGeometry(1.0, 0.98).translate(0, 0.56, 0.011).applyMatrix4(place));
   });
   if (missing.length) throw Error(`shop-front.glb lacks ${missing.join()}`);
   let triangles = 0;
@@ -126,6 +130,7 @@ export async function createLabUpper({ scene, station, hour, garden = null }) {
     if (kind === 'body') mesh.onBeforeRender = () => {
       const h = hour(), night = Math.min(1, Math.max(0, h > 12 ? (h - 16.8) / 1.6 : (6.4 - h) / 1.2));
       material.body.emissiveIntensity = 0.16 + 0.62 * night;
+      material.paper.emissiveIntensity = 0.02 + 0.8 * night;
     };
     triangles += (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3;
     root.add(mesh);
