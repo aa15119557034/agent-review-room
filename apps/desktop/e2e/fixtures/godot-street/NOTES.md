@@ -6,7 +6,7 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 
 - 引擎：`/home/user/godot-dl/Godot_v4.7.1-stable_linux.x86_64`；一次只开一个（软件显卡，内存 15 GB）。
 - 从 three.js 导出重建（只有改了导出或 `pack.py` 才需要）：
-  `python3 -I tools/pack.py ../out-street` → `python3 -I tools/bake_light.py ../out-street`（夜灯体积图，结果要从 `build/glow.*` 拷到 `assets/`）→ `tools/build.sh`。只重建一部分：`tools/build.sh --only=mat`（tex、mat、static、props、moving、plants、water、collision）。
+  `python3 -I tools/pack.py ../out-street` → `python3 -I tools/blossom.py`（重画樱花贴图，pack 之后必跑）→ `python3 -I tools/bake_light.py ../out-street`（夜灯体积图，结果要从 `build/glow.*` 拷到 `assets/`）→ `tools/build.sh`。只重建一部分：`tools/build.sh --only=mat`（tex、mat、static、props、moving、plants、water、collision）。
 - 自己走：直接运行工程。WASD、鼠标、Shift 跑、Esc 放鼠标。
 - 出图：`tools/shot.sh --batch=art-a-street,lab-shops --hours=14,17.3 --size=960x540 --frames=12 --out=/绝对路径/godot`
 - 其他参数见 `scripts/main.gd` 开头。机位名在 `assets/scene.json` 的 `cameras`，也可以写 `名字@x/y/z@看向x/y/z`。
@@ -18,6 +18,7 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 | --- | --- |
 | `scripts/main.gd` | 装场景、接模块、命令行 |
 | `scripts/daylight.gd` | 钟点 0–24：太阳、天空、云、雾、调色。三套布光在 `LOOKS`，别处只听 `hour_changed` |
+| `scripts/clouds.gd`、`shaders/cloud_march.gdshader` | 体积云：每帧步进一小块全景图，4.5 秒一圈再交叉淡入；颜色在 `sky.gdshader`，云形和天色按天气查 `assets/sky-table.json`；三维噪声和云堆由 `tools/clouds.py` 生成 |
 | `scripts/quality.gd` | 画质选项和档位的唯一入口，`apply({...})` |
 | `scripts/lamps.gd` | 夜灯：烘好的体积图 + 跟着人走的 14 盏真灯 |
 | `scripts/reflections.gd` | 反射探头和橱窗倒影照片，换钟点才重拍 |
@@ -25,15 +26,20 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 | `scripts/moving.gd` | 列车、道口等，现在静止；`part("train-A")` 取节点 |
 | `scripts/kits.gd` | 扫 `assets/kits/*/placement.json` 摆新模型并藏掉旧的 |
 | `scripts/player.gd`、`walk.gd`、`stats.gd` | 走路和碰撞、固定路线、统计 |
-| `scripts/wind.gd`、`weather.gd` | 只留了接口 |
+| `scripts/wind.gd`、`weather.gd` | 风和天气。晴天能跑；雨、雪、雾、雷的画面还没在新布光下调过 |
 | `shaders/toon_body.gdshaderinc` | 全街共用材质：顶点 CUSTOM0.x 是材质编号，去 `params` 贴图查颜色和贴图层 |
 
 ## 光和颜色的规矩
 
-- 白天的白必须中性：太阳 `DAY_SUN` #fff8f0，调色亮部不加暖色，`clean_white()`（common.gdshaderinc）把又亮又淡的奶黄收回白色，白线在 `pack.py` 里提到 #f4f4f4，盲道降饱和。10 点向阳白线实测约 250,250,246。
-- 傍晚：`DUSK_SUN` 比导出的高一点、往西南转一点，光才扫得到路面和车站；`DUSK_SKY` 是紫色天空；`crown` 让高处花冠多留一点夕阳。
+- **曲线**：引擎的 filmic 会把半亮以上压平，砖缝和抹灰就糊了。`_grade_slices` 先把它反算回场景亮度，再用自己的曲线：0.65 以下原样，往上慢慢收。所以“受光纯白 ≈ 1”，调亮度改 `LOOKS` 的 `sun` 和 `sky`，别动曝光。
+- 目标：14 点向阳白线约 240 出头、奶油墙约 225、浅地砖 200 上下；影子是受光的 35–50%，偏蓝紫（`bounce`）。
+- `fill` 不受遮挡影响，加大就会发灰发平，保持很小；檐下、墙角靠 `cover`（烘好的天空遮挡）和 SSAO 变暗。
+- 白天的白必须中性：太阳 `DAY_SUN`，`clean_white()` 把又亮又淡的奶黄收回白色。
+- 墙、地砖的扫描细节和手绘底纹（`DETAIL`）强度来自导出材质的 extras.detail，写在 params 第 5、6 行。
+- 樱花：天光的蓝靠 `PETAL_WARM` 收掉，阴面才是粉的；树影里的光斑在阴影那一遍打洞。
+- 傍晚：`DUSK_SUN` 往西南转一点，光才扫得到路面和车站；`crown` 让高处花冠多留一点夕阳。
 - 远山 `toon_terrain.gdshader` 按高度、坡度和离山顶的方位算颜色。导出的地形贴图是坏的（只有一层雾色），别用。
-- 时间在走（`daylight.flow`）时：天空和调色 0.5 秒换一次，云分 16 条一帧画一条，反射探头每过 1 个游戏小时才重拍、一次一个。停住改钟点则马上全部重拍。
+- 时间在走（`daylight.flow`）时：天空和调色 0.5 秒换一次，反射探头每过 1 个游戏小时才重拍、一次一个。停住改钟点则马上全部重拍。
 - 小件和一半花团在第 2 渲染层，不投影，也不进反射探头。
 
 ## 自检
@@ -41,6 +47,10 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - 碰撞：`godot --headless --path . -- --collide --noprobe`（约 1 分钟；带渲染会慢到超时）。
 - 走一圈：`tools/shot.sh --walk=main --step=5 --size=640x360 --frames=3 --noprobe --out=/路径/w`，每 25 米存一张。
 - 换钟点有没有卡顿：`GODOT_ARGS="--fixed-fps 60" tools/shot.sh --view=lab-shops --flow=0.5 --size=320x180 --frames=100 --trace --out=/tmp/f.png`，看每帧耗时的比例。
+
+## 调色常驻模式
+
+`tools/live.sh start --noprobe --clouds=1024` 开着不关，改着色器后 `tools/live.sh run x.gd` 自动重载并出图，不用每次等一分钟启动。x.gd 里写 `func run(main, live)`，用 `live.shot(机位, Rect2i(裁哪一块), 文件)` 按原大小只渲染一小块，`live.wide(机位, 文件)` 看整体。改了 .gd 要重开。换钟点后环境光要十几帧才跟上，判断颜色最好 `--hour=` 直接从那个钟点开。
 
 ## 容易踩的坑
 

@@ -26,7 +26,7 @@ const PRESETS := {
 }
 const SHADOWS := {
 	"low": {"size": 2048, "reach": 70.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW},
-	"normal": {"size": 4096, "reach": 80.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_HIGH},
+	"normal": {"size": 8192, "reach": 80.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_ULTRA},
 	"high": {"size": 8192, "reach": 110.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_ULTRA},
 }
 const STEPS := [0.67, 0.77, 0.88, 1.0]
@@ -36,6 +36,7 @@ var daylight: Daylight
 var reflections: Reflections
 var outline: ShaderMaterial
 var _live_clarity := 1.0
+var _sharpen: ColorRect
 var _busy := 0.0
 var _calm := 0.0
 
@@ -51,6 +52,7 @@ func apply(settings: Dictionary) -> void:
 			values[o.id] = settings[o.id]
 	_set_clarity(values.clarity)
 	get_viewport().fsr_sharpness = 2.0 * (1.0 - float(values.sharp)) # Godot 里 0 最锐，2 最软
+	_set_sharpen()
 	Engine.max_fps = values.cap
 	_set_shadow(SHADOWS[values.shadow])
 	var env := daylight.env
@@ -69,8 +71,28 @@ func apply(settings: Dictionary) -> void:
 	changed.emit(values)
 
 
+## 满清晰度时引擎没有锐化这一步（只有 FSR2 带），自己在最后加一张全屏的；界面的图层要大于 -100 才不会被它锐化
+func _set_sharpen() -> void:
+	if _sharpen == null:
+		var layer := CanvasLayer.new()
+		layer.name = "Sharpen"
+		layer.layer = -100
+		add_child(layer)
+		_sharpen = ColorRect.new()
+		_sharpen.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_sharpen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/sharpen.gdshader")
+		_sharpen.material = m
+		layer.add_child(_sharpen)
+	_sharpen.visible = _live_clarity >= 1.0 and values.sharp > 0.0
+	_sharpen.material.set_shader_parameter("amount", values.sharp)
+
+
 func _set_clarity(scale: float) -> void:
 	_live_clarity = scale
+	if _sharpen:
+		_sharpen.visible = scale >= 1.0 and values.sharp > 0.0
 	var vp := get_viewport()
 	var full := scale >= 1.0
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if full else Viewport.SCALING_3D_MODE_FSR2

@@ -3,6 +3,7 @@ extends Node3D
 ## 命令行（写在 -- 后面）：--view=art-a-street --hour=14 --size=1600x900 --frames=40 --out=/tmp/a.png --bench=600 --fsr2
 ##   --walk=main 沿固定路线走并统计（--speed=3 米/秒，--seconds= 只走这么久）  --quality=smooth|normal|high|best
 ##   --batch=机位,机位 --hours=14,21 一次出多张（加 --warm=42 先把反射探头拍完）  --trace 打印每帧耗时
+##   --weather=downpour 天气（名字见 weather.gd 的 PRESETS；出图时可写多个，用逗号隔开）  --turn=storm,6 开场后 6 秒渐变成另一种  --clock=52 列车时刻从第几秒开始  --series=4 每个机位连拍几张看动态
 ##   --at=x,y,z --look=x,y,z 自定机位  --collide 碰撞自检  --nogi 关 SDFGI  --noocc 关遮挡剔除  --flow=0.5 每秒走几小时
 ## 不带 --view / --out / --walk 就是自己走路。
 
@@ -44,7 +45,12 @@ func _ready() -> void:
 	if not args.has("noprobe"):
 		reflections.setup()
 	water.setup(data)
-	moving.setup()
+	moving.setup(player)
+	moving.clock = fmod(float(args.get("clock", "90")), Moving.PERIOD)
+	weather.daylight = daylight
+	weather.wind = wind
+	if not args.has("noprobe"):
+		weather.reflections = reflections
 	kits.setup(parts.props, Vector3(data.recentreOffset[0], data.recentreOffset[1], data.recentreOffset[2]))
 	Player.add_walls(self, data.water.garden_pond.outlineXZ)
 	_make_camera()
@@ -53,16 +59,20 @@ func _ready() -> void:
 	quality.reflections = reflections
 	add_child(quality)
 	var chosen := Quality.preset(args.get("quality", "normal"))
+	if args.has("clouds"): # 1024 / 2048 / 4096，试颜色时用小的
+		chosen.clouds = int(args.clouds)
 	if args.has("fsr2"):
 		chosen.clarity = 0.67
-	if args.out != "" or args.has("bench") or args.has("walk"):
+	if args.out != "" or args.has("live") or args.has("bench") or args.has("walk"):
 		chosen.auto = false
 	daylight.hour_changed.connect(func(h):
 		reflections.flowing = daylight.flow != 0.0
 		reflections.refresh(h))
-	daylight.hour_changed.connect(func(_h): water.set_sky(daylight.air_colour))
+	daylight.clouds.at_once = args.out != "" or args.has("live")
 	daylight.set_hour(float(args.hour))
 	daylight.flow = float(args.get("flow", "0"))
+	weather.setup()
+	weather.set_preset(args.get("weather", "clear").split(",")[0], 0.0)
 	quality.apply(chosen)
 	if args.has("nogi"):
 		daylight.env.sdfgi_enabled = false
@@ -74,8 +84,16 @@ func _ready() -> void:
 
 
 func _start() -> void:
+	if args.has("turn"):
+		var to: PackedStringArray = args.turn.split(",")
+		weather.set_preset(to[0], float(to[1]) if to.size() > 1 else 6.0)
 	RenderingServer.frame_post_draw.connect(func(): print("startup to first frame %d ms" % Time.get_ticks_msec()), CONNECT_ONE_SHOT)
-	if args.has("collide"):
+	if args.has("live"):
+		var live: Node = load("res://tools/live.gd").new()
+		live.dir = args.live
+		live.main = self
+		add_child(live)
+	elif args.has("collide"):
 		var walk := Walk.new()
 		add_child(walk)
 		walk.setup("main", player)
@@ -160,28 +178,40 @@ func _shoot(file: String) -> void:
 	_quit()
 
 
-## 一次出多张：--batch=art-a-street,lab-shops --hours=14,21 --out=<目录>/godot。机位也可以写成 名字@x/y/z@x/y/z
+## 一次出多张：--batch=art-a-street,lab-shops --hours=14,21 --weather=rain,snow --out=<目录>/godot。机位也可以写成 名字@x/y/z@x/y/z
 func _batch() -> void:
-	for h: String in args.get("hours", args.hour).split(","):
-		daylight.set_hour(float(h))
-		if args.has("warm"): # 先用低清把反射探头和 SDFGI 跑满（一个探头约 8 帧），再正式出图
-			get_viewport().scaling_3d_scale = 0.25
-			await _frames(int(args.warm))
-			get_viewport().scaling_3d_scale = quality.values.clarity
-		for v: String in args.batch.split(","):
-			var bits := v.split("@")
-			if bits.size() == 3:
-				args.at = bits[1].replace("/", ",")
-				args.look = bits[2].replace("/", ",")
-				camera.fov = 60.0
-			else:
-				args.erase("at")
-				args.view = v
-			_fix_view()
-			await _frames(int(args.frames))
-			var file := "%s-%s-%s.png" % [args.out, bits[0], h]
-			get_viewport().get_texture().get_image().save_png(file)
-			print("saved %s %s" % [file, JSON.stringify(Stats.counts(get_viewport().get_viewport_rid()))])
+	daylight.env.volumetric_fog_temporal_reprojection_amount = 0.5 # 出图只画几帧，雾别带着上一种天气的影子
+	for sky: String in args.get("weather", "clear").split(","):
+		weather.set_preset(sky, 0.0)
+		for h: String in args.get("hours", args.hour).split(","):
+			daylight.set_hour(float(h))
+			weather.set_preset(sky, 0.0)
+			if args.has("warm"): # 先用低清把反射探头和 SDFGI 跑满（一个探头约 8 帧），再正式出图
+				get_viewport().scaling_3d_scale = 0.25
+				await _frames(int(args.warm))
+				get_viewport().scaling_3d_scale = quality.values.clarity
+			for v: String in args.batch.split(","):
+				var bits := v.split("@")
+				if bits.size() == 3:
+					args.at = bits[1].replace("/", ",")
+					args.look = bits[2].replace("/", ",")
+					camera.fov = 60.0
+				else:
+					args.erase("at")
+					args.view = v
+				_fix_view()
+				await _frames(int(args.frames))
+				for i in int(args.get("series", "1")):
+					if i > 0:
+						if args.has("later"): # 两张之间让云多走这么多秒
+							daylight.clouds.skip(float(args.later))
+						await _frames(int(args.get("gap", "2")))
+					if args.has("strike"):
+						weather.strike()
+						await _frames(2)
+					var file := "%s-%s-%s%s%s.png" % [args.out, bits[0], h, "" if sky == "clear" else "-" + sky, "-%d" % i if args.has("series") else ""]
+					get_viewport().get_texture().get_image().save_png(file)
+					print("saved %s %s" % [file, JSON.stringify(Stats.counts(get_viewport().get_viewport_rid()))])
 	_quit()
 
 

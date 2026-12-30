@@ -4,7 +4,7 @@
 import collections, hashlib, io, json, os, struct, sys
 import numpy as np
 from PIL import Image
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, maximum_filter
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -60,11 +60,11 @@ def add_image(g, ti, normal=False):
     h2 = hashlib.md5(im.tobytes()).hexdigest() + str(normal)
     if h2 not in layer_of:
         if normal:
-            layer_of[h2] = (0, len(normals)); normals.append(im.resize((512, 512), Image.LANCZOS))
+            layer_of[h2] = (0, len(normals)); normals.append(im.resize((1024, 1024), Image.LANCZOS))
         else:
             s = next(s for s in reversed(SIZES) if s >= min(max(im.size), 2048))
             # 长条图按 2 的幂比例重复铺满方格，不拉伸，不然远处会糊
-            fu, fv = (max(0, min(7, round(np.log2(max(im.size) / k)))) for k in im.size)
+            fu, fv = (max(0, min(7, int(np.log2(s / k)))) for k in im.size)  # 只许放大，不许缩小
             tile = im.resize((s >> fu, s >> fv), Image.LANCZOS)
             im = Image.new('RGBA', (s, s))
             for x in range(1 << fu):
@@ -104,11 +104,16 @@ def material(g, i):
         lamp = 3.0
     f = p.get('baseColorFactor', [1, 1, 1, 1])
     alpha = m.get('alphaMode', 'OPAQUE')
-    plant = bool(ex.get('plant')) or 'sakura' in low
+    plant = (bool(ex.get('plant')) or 'sakura' in low) and 'nobori' not in low
     row = [*f, *emi, ecode[0] * 1000 + ecode[1] if ecode != WHITE else -1,
            code[0] * 1000 + code[1] if code != WHITE else -1, nrm, (1 if ex.get('unlit') else 0) | wrap | (8 if ex.get('baked') else 0) | fold.get(code, 0), lamp,
            p.get('roughnessFactor', 1.0), p.get('metallicFactor', 1.0), m.get('alphaCutoff', 0.5), 1.0 if ex.get('frost') else 0.0]
-    scan = (ex.get('detail') or {}).get('scan')
+    # 扫描细节和手绘底纹（three.js 版 light-textures.js、surface-paint.js）：种类*10+每块几米、颜色强度、凹凸强度，再加底纹的砖调、斑驳、砖缝和砖块大小
+    detail = ex.get('detail') or {}
+    scan, paint = detail.get('scan'), detail.get('surfacePaint') or {}
+    block = paint.get('blockM', [1, 1])
+    row += [(10 if scan['kind'] == 'stone' else 20) + scan['metresPerTile'], scan['tone'], scan['relief'], block[0]] if scan else [0, 0, 0, block[0]]
+    row += [paint.get('tone', 0), paint.get('mottle', 0), paint.get('joint', 0), block[1]]
     if low.startswith('terrain_'):
         cls = 'terrain'
     elif 'glass' in ex or low.startswith('glass'):
@@ -131,8 +136,10 @@ def material(g, i):
         cls = 'plant2'
     if code != WHITE and alpha != 'OPAQUE':
         see_through.add(code)
+    if detail.get('tableEntry') == 'plaster':    # 抹灰墙正对太阳时约 225，留出看得见纹理的余地
+        row[:3] = [v * 0.86 for v in row[:3]]
     if 'tactile' in low:    # 盲道别太黄
-        row[0] *= 0.93; row[2] *= 1.8
+        row[0] *= 0.95; row[2] *= 1.2
     if 'sakura' in low:     # 导出后偏褐，补回粉色
         row[1] *= 0.87; row[2] *= 0.93
     key = json.dumps([row, cls])
@@ -170,7 +177,7 @@ def read_prim(g, prim, M=None):
     if params[mid][1] == 'street-lines':     # 白线提到 #f4f4f4，橙线不动
         white = col[:, 2] > 0.8
         col[white, :3] = 0.957
-    uv2 = g.acc(a['TEXCOORD_1']).astype('f4') if 'TEXCOORD_1' in a else np.tile(np.array([[mid, 0]], 'f4'), (n, 1))
+    uv2 = g.acc(a['TEXCOORD_1']).astype('f4') if 'TEXCOORD_1' in a else np.zeros((n, 2), 'f4')
     if 'TEXCOORD_0' in a and not int(params[mid][0][10]) & 6:
         # 平铺贴图的坐标挪回 0 附近，压缩成 16 位后才够细
         _, lab = connected(idx, n)
@@ -210,6 +217,133 @@ def join(ds):
     return r
 
 
+# ---- 风 ----
+# 不是植物的面，UV2 放风的数据：x 整数部分是种类，小数部分是相位；y 是幅度。着色器在 shaders/wind.gdshaderinc。
+HANG, WIRE, FLAG, CLOTH, SPIN, TREE = 1, 2, 3, 4, 6, 7
+
+
+def parts_of(d):
+    """按位置焊接后的连通块编号（逐顶点）。"""
+    _, w = np.unique(np.round(d['pos'] * 500).astype('i8'), axis=0, return_inverse=True)
+    w = w.reshape(-1)
+    return connected(w[d['idx']], int(w.max()) + 1)[1][w]
+
+
+def boxes(d, lab):
+    n = lab.max() + 1
+    lo = np.full((n, 3), 1e9); hi = -lo
+    np.minimum.at(lo, lab, d['pos']); np.maximum.at(hi, lab, d['pos'])
+    return lo, hi
+
+
+def wind_wires(d):
+    """电线：两头不动，中间荡；短于 3 米的是夹子。"""
+    lab = parts_of(d)
+    lo, hi = boxes(d, lab)
+    size = hi - lo
+    wide = size[:, 0] > size[:, 2]
+    length = np.hypot(size[:, 0], size[:, 2])
+    axis = np.where(wide[lab], 0, 2)
+    i = np.arange(len(lab))
+    k = (d['pos'][i, axis] - lo[lab, axis]) / np.maximum(size[lab, axis], 1e-3)
+    amp = 4 * k * (1 - k) * np.minimum(length[lab], 40) * 0.0065 * (length[lab] > 3)
+    d['uv2'] = np.stack([WIRE + (lo[lab, 0] * 0.7 + lo[lab, 2] * 1.3 + length[lab]) % 0.95, amp], 1).astype('f4')
+
+
+def lantern_groups(prims):
+    """纸灯笼的外框，靠在一起的并成一个。"""
+    ids = [i for i, p in enumerate(params) if 'paper-lantern' in p[1]]
+    lo, hi = [], []
+    for d, _ in prims:
+        sel = np.isin(d['mat'], ids)
+        if sel.any():
+            l, h = boxes(d, parts_of(d))
+            ok = np.isin(np.arange(len(l)), np.unique(parts_of(d)[sel]))
+            lo += list(l[ok]); hi += list(h[ok])
+    groups = []
+    for l, h in zip(lo, hi):
+        for g in groups:
+            if (l < g[1] + 0.06).all() and (h > g[0] - 0.06).all():
+                g[0] = np.minimum(g[0], l); g[1] = np.maximum(g[1], h)
+                break
+        else:
+            groups.append([l, h])
+    return groups
+
+
+def wind_lanterns(d, groups):
+    lab = parts_of(d)
+    lo, hi = boxes(d, lab)
+    for i, (l, h) in enumerate(groups):
+        inside = ((lo > l - 0.05) & (hi < h + np.array([0.05, 0.2, 0.05]))).all(1)[lab]
+        d['uv2'][inside, 0] = HANG + i * 0.37 % 0.9
+        d['uv2'][inside, 1] = np.maximum(h[1] + 0.2 - d['pos'][inside, 1], 0.001)
+
+
+def wind_branches(d):
+    """两棵大樱花树的枝干和别的木头用同一种材质，按离树根的距离认；摆幅和花冠同一个式子。"""
+    bark = np.isin(d['mat'], [i for i, p in enumerate(params) if p[1] == 'static-batched_129'])
+    for x, y, z in ((-12.0, 0.2, 7.6), (-8.6, -0.3, -31.3)):
+        near = bark & (np.hypot(d['pos'][:, 0] - x, d['pos'][:, 2] - z) < 9)
+        t = np.clip((d['pos'][near, 1] - y - 0.22) / 5.78, 0, 1)
+        d['uv2'][near] = np.stack([np.full(len(t), TREE), t * t * (3 - 2 * t) * 0.245], 1)
+
+
+def soft_crowns(d):
+    """树冠是一张张小卡片，各朝各的会一片亮一片暗，像纸。改成按附近叶子的疏密求“往外”的方向当法线，
+    里面的卡片压深一点，整个树冠就有一团团的体积。"""
+    ids = [i for i, p in enumerate(params) if p[1].startswith(('plant_sakura_sprays', 'plant_foliage-sprigs', 'plant_vegetation-garden_2'))]
+    sel = np.nonzero(np.isin(d['mat'], ids))[0]
+    if not len(sel):
+        return
+    cell = 0.3
+    p = d['pos'][sel]
+    key = np.floor(p / 40).astype(int)
+    for k in np.unique(key, axis=0):
+        i = np.nonzero((key == k).all(1))[0]
+        lo = p[i].min(0) - 3
+        near = (p > lo).all(1) & (p < p[i].max(0) + 3).all(1)
+        g = np.floor((p[near] - lo) / cell).astype(int)
+        dim = np.ceil((p[i].max(0) + 3 - lo) / cell).astype(int) + 1
+        grid = np.zeros(dim, 'f4'); np.add.at(grid, tuple(g.T), 1)
+        wide = gaussian_filter(grid, 0.75 / cell); fine = gaussian_filter(grid, 0.35 / cell)
+        at = ((p[i] - lo) / cell - 0.5).T
+        out = -np.stack([map_coordinates(x, at, order=1) for x in np.gradient(wide)], 1)
+        tight = -np.stack([map_coordinates(x, at, order=1) for x in np.gradient(fine)], 1)
+        unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
+        n = unit(unit(out) + 0.45 * unit(tight) + np.array([0, 0.25, 0]))
+        d['nrm'][sel[i]] = n
+        deep = map_coordinates(wide, at, order=1) / np.maximum(map_coordinates(maximum_filter(wide, 5), at, order=1), 1e-6)
+        shade = 1.05 - 0.26 * np.clip(deep * 1.4 - 0.4, 0, 1) - 0.07 * (1 - n[:, 1])
+        d['col'][sel[i], :3] *= (shade[:, None] ** np.array([0.35, 1.0, 0.75])).astype('f4')
+
+
+def wind_cloth(d, kind=CLOTH):
+    """每块布从自己的上沿往下算。"""
+    lab = parts_of(d)
+    lo, hi = boxes(d, lab)
+    d['uv2'] = np.stack([kind + (lo[lab].sum(1) * 0.77) % 0.9, hi[lab, 1] - d['pos'][:, 1]], 1).astype('f4')
+
+
+def wind_moving(item, path, d, cls, offset):
+    top = path[0]
+    tris = len(d['idx'])
+    if item == 'flags':
+        d['uv2'] = np.stack([FLAG + np.clip(d['uv2'][:, 0], 0, 1) * 0.9, np.clip(d['uv2'][:, 1], 0, 1)], 1).astype('f4')
+    elif item == 'laundry':
+        wind_cloth(d)
+    elif top.startswith('pinwheel'):
+        d['uv2'] = np.tile(np.array([[SPIN, 1.0]], 'f4'), (len(d['pos']), 1))
+    elif top == 'flower_shop_hanging':
+        d['uv2'] = np.stack([np.full(len(d['pos']), HANG + sum(map(ord, path[1])) * 0.37 % 0.9), np.maximum(-(d['pos'][:, 1] + offset[1]), 0.001)], 1).astype('f4')
+    elif item == 'shops' and tris == 32:
+        wind_cloth(d)
+    elif item == 'shops' and tris == 140:
+        p = d['pos']
+        side = np.abs(p[:, 0]); y = p[:, 1]
+        d['uv2'] = np.stack([FLAG + (side - side.min()) / (side.max() - side.min()) * 0.9, (y.max() - y) / (y.max() - y.min())], 1).astype('f4')
+
+
 blob = open(OUT + 'geometry.bin', 'wb')
 
 
@@ -244,12 +378,29 @@ def note_solid(d, cls, size, near):
 for part in ('street', 'garden', 'far'):
     g, far = Glb(SRC + part + '.glb'), part == 'far'
     by_cls = collections.defaultdict(list)
-    for node in g.j['nodes']:
-        for prim in g.j['meshes'][node['mesh']]['primitives']:
-            d, cls = read_prim(g, prim)
-            by_cls[cls].append(d)
+    prims = [read_prim(g, prim) for node in g.j['nodes'] for prim in g.j['meshes'][node['mesh']]['primitives']]
+    groups = [] if far else lantern_groups(prims)
+    for d, cls in prims:
+        if cls == 'wires':
+            wind_wires(d)
+        elif groups and cls in ('solid', 'double', 'cut', 'glass'):
+            wind_lanterns(d, groups)
+            if cls == 'solid':
+                wind_branches(d)
+        by_cls[cls].append(d)
+    print(part, 'lanterns', len(groups))
+    # 路的南头外面是一片没贴图的浅色地，远看是条白带：当作草地，交给地形着色器
+    kept = []
+    for d in by_cls['solid']:
+        south = np.isin(d['mat'][d['idx'][:, 0]], [i for i, p in enumerate(params) if p[1] == 'env-ground']) & (d['pos'][d['idx']][:, :, 2].min(1) > 105)
+        if south.any():
+            by_cls['terrain'].append(take(d, np.nonzero(south)[0]))
+        kept.append(take(d, np.nonzero(~south)[0]) if south.any() else d)
+    by_cls['solid'] = [d for d in kept if len(d['idx'])]
     for cls, ds in by_cls.items():
         d = join(ds)
+        if cls == 'leaf':
+            soft_crowns(d)
         size, lab = components(d)
         note_solid(d, cls, size, not far)
         c = d['pos'][d['idx']].mean(1)
@@ -321,12 +472,18 @@ for i, n in enumerate(g.j['nodes']):
 for item in ('crossing', 'station_plaza', 'shops', 'laundry', 'flags', 'trains', 'koi'):
     g = Glb(SRC + f'moving/{item}.glb')
 
-    def walk(i):
+    def walk(i, path=(), offset=np.zeros(3)):
         n = g.j['nodes'][i]
+        path = path + (n.get('name', ''),)
+        # 吊着的东西，支点是父节点（第二层）的原点
+        offset = offset + node_matrix(n)[:3, 3] if len(path) > 2 else np.zeros(3)
         e = {'name': n.get('name', f'n{i}'), 'matrix': node_matrix(n)[:3].T.reshape(-1).tolist()}
         if 'mesh' in n:
-            e['surfaces'] = {c: write(d) for c, d in surfaces([read_prim(g, p) for p in g.j['meshes'][n['mesh']]['primitives']]).items()}
-        e['children'] = [walk(c) for c in n.get('children', [])]
+            prims = [read_prim(g, p) for p in g.j['meshes'][n['mesh']]['primitives']]
+            for d, c in prims:
+                wind_moving(item, path, d, c, offset)
+            e['surfaces'] = {c: write(d) for c, d in surfaces(prims).items()}
+        e['children'] = [walk(c, path, offset) for c in n.get('children', [])]
         return e
     manifest['moving'].append({'name': item, 'children': [walk(i) for i in g.j['scenes'][0]['nodes']]})
 
@@ -385,8 +542,9 @@ b = shell[near].tobytes(); manifest['occluder'] = [blob.tell(), len(b)]; blob.wr
 np.save(OUT + 'light_tris.npy', np.concatenate(light_tris))
 print('collision tris', len(tri), 'occluder tris', int(near.sum()))
 
-table = np.array([r for r, _, _ in params], 'f4').reshape(-1, 4, 4).transpose(1, 0, 2)
+table = np.array([r for r, _, _ in params], 'f4').reshape(-1, 6, 4).transpose(1, 0, 2)
 open(OUT + 'params.bin', 'wb').write(table.tobytes())
+manifest['koi'] = int(next(r[8] for r, n, _ in params if n == 'garden-koi'))
 manifest['params'] = {'count': len(params), 'names': [n for _, n, _ in params], 'classes': [c for _, _, c in params]}
 os.makedirs(OUT + 'tex', exist_ok=True)
 for f in os.listdir(OUT + 'tex'):

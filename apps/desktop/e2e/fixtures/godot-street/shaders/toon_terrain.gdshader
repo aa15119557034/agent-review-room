@@ -17,37 +17,57 @@ void vertex() {
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
-float h2(vec2 p) {
-	vec3 a = fract(vec3(p.xyx) * 0.1031);
-	a += dot(a, a.yzx + 33.33);
-	return fract((a.x + a.y) * a.z);
-}
-
-float noise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+// 山脊：把噪声折起来，折痕就是尖的脊线；一层比一层细，越往下越被脊线带着走
+float ridges(vec2 p) {
+	float h = 0.0, amp = 0.5, last = 1.0;
+	for (int i = 0; i < 4; i++) {
+		float n = 1.0 - abs(soft_noise(p) * 2.0 - 1.0);
+		n *= n * last;
+		last = clamp(n * 1.6, 0.0, 1.0);
+		h += n * amp;
+		amp *= 0.5;
+		p = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * 2.13 + 9.7;
+	}
+	return h;
 }
 
 void fragment() {
 	vec2 p = world_position.xz;
-	float n = noise(p / 90.0) * 0.5 + noise(p / 31.0) * 0.3 + noise(p / 11.0) * 0.2 - 0.5;
-	float steep = 1.0 - world_normal.y;
-	float up = world_position.y + n * 90.0;
-	// 从山顶放射下来的沟，越往下分得越细
-	vec2 out_dir = p - summit;
-	float r = length(out_dir);
-	float ang = atan(out_dir.y, out_dir.x) + (noise(p / 120.0) - 0.5) * 0.35;
-	float gully = noise(vec2(ang * 9.0 + 40.0, r / 260.0)) * 0.55 + noise(vec2(ang * 23.0 + 90.0, r / 130.0)) * 0.3 + noise(p / 28.0) * 0.15;
-	vec3 c = mix(grass, rock, smoothstep(40.0, 130.0, up + steep * 120.0));
-	// 雪停在缓坡上，沟和陡坎露出岩石；越高盖得越满
-	float cover = smoothstep(-20.0, 25.0, up - snow_line - steep * 200.0 - smoothstep(0.46, 0.62, gully) * 190.0 + smoothstep(300.0, 460.0, world_position.y) * 60.0);
-	c = mix(c, snow, cover);
 	float dist = length(world_position - CAMERA_POSITION_WORLD);
+	float high = smoothstep(20.0, 140.0, world_position.y);
+	vec3 wn = normalize(world_normal);
+	float h = 0.0;
+	if (high > 0.0) {
+		// 沿山坡往下拉长的脊和沟，在法线里凿出起伏，明暗交给真的太阳
+		vec2 away = p - summit;
+		float ang = atan(away.y, away.x), r = length(away);
+		vec2 q = p / 210.0 + vec2(ang * 1.1, -r / 900.0);
+		float e = max(dist * 0.0012, 2.0);
+		h = ridges(q);
+		vec2 g = vec2(ridges(q + vec2(e / 210.0, 0.0)) - h, ridges(q + vec2(0.0, e / 210.0)) - h) / e;
+		wn = normalize(wn + vec3(-g.x, 0.0, -g.y) * 62.0 * high);
+	}
+	float n = soft_noise(p / 90.0) * 0.5 + soft_noise(p / 31.0) * 0.3 + soft_noise(p / 11.0) * 0.2 - 0.5;
+	float steep = 1.0 - wn.y;
+	float up = world_position.y + n * 80.0;
+	vec3 turf = grass * (0.85 + 0.3 * soft_noise(p / 6.0)) * (0.8 + 0.4 * mix(0.5, soft_noise(p * 1.7), 1.0 - smoothstep(15.0, 70.0, dist)));
+	vec3 stone = rock * (0.75 + 0.5 * h + 0.2 * soft_noise(p / 9.0));
+	vec3 c = mix(turf, stone, smoothstep(40.0, 150.0, up + steep * 110.0));
+	// 雪停在缓坡和沟里，陡的岩壁和脊尖露出来；越高盖得越满
+	float cover = smoothstep(-28.0, 40.0, up - snow_line - steep * 210.0 - h * 60.0 + smoothstep(230.0, 430.0, world_position.y) * 120.0);
+	c = mix(c, snow * (0.92 + 0.1 * h), cover * 0.94);
+	c = mix(c, vec3(0.80, 0.84, 0.90), weather.y * (1.0 - high) * 0.95); // 下雪时山脚和草地也白
 	float air = air_amount * smoothstep(60.0, 1100.0, dist) * mix(1.25, 0.8, smoothstep(0.0, 260.0, world_position.y));
+	air = mix(air, max(air, haze_at(dist)), sky_weather.w);
 	ALBEDO = c * (1.0 - air);
-	EMISSION = day_air.rgb * air + c * day_fill.rgb * (1.0 - air) * 1.5;
+	EMISSION = day_air.rgb * air + c * day_fill.rgb * (1.0 - air) * vec3(1.35, 1.5, 1.75);
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	ROUGHNESS = 1.0; // 不描边
 	SPECULAR = 0.0;
 }
-#include "res://shaders/toon_light.gdshaderinc"
+
+// 远山不分色阶，明暗平缓，才像真的山体
+void light() {
+	float l = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += mix(l, smoothstep(0.05, 0.75, l), 0.5) * ATTENUATION * LIGHT_COLOR / PI;
+}

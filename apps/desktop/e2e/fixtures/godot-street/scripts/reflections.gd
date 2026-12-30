@@ -67,6 +67,16 @@ func refresh(hour: float) -> void:
 			_next_probe()
 
 
+## 天气换完了：反射要跟上。at_once 是出图用，平时一次只拍一个探头
+func weather_changed(at_once: bool) -> void:
+	if _probes.is_empty() or _shot_hour < 0.0:
+		return
+	_left = SHOT_FRAMES * _shots.size()
+	_queue = _probes.duplicate()
+	while at_once and _queue.size():
+		_next_probe()
+
+
 ## 改一下范围会让引擎重拍
 func _next_probe() -> void:
 	var r: ReflectionProbe = _queue.pop_front()

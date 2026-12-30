@@ -38,6 +38,42 @@ wind={
 "type": "vec4",
 "value": Vector4(1, 0, 0, 0)
 }
+sky_weather={
+"type": "vec4",
+"value": Vector4(0.5, 0.6, 0.7, 0)
+}
+fog_shape={
+"type": "vec4",
+"value": Vector4(20, 600, 0.6, 0.5)
+}
+storm={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+sky_cover={
+"type": "float",
+"value": 0.8
+}
+cloud_show={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}
+gust_map={
+"type": "sampler2D",
+"value": "res://assets/tex/gust.res"
+}
+cover_map={
+"type": "sampler2D",
+"value": "res://assets/tex/cover.res"
+}
+cover_box={
+"type": "vec4",
+"value": Vector4(-72, -80, 0.0078125, 0.0052083333)
+}
+pond_box={
+"type": "vec4",
+"value": Vector4(6.2, 9, 4.6, 0.9498)
+}
 glow_volume={
 "type": "sampler3D",
 "value": ""

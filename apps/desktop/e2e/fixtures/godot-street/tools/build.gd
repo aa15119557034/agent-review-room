@@ -1,6 +1,6 @@
 extends SceneTree
 ## 把 tools/pack.py 的中间文件存成 Godot 资源（assets/ 下的 .res、.scn、材质）。
-## 用法：godot --headless --path . --script res://tools/build.gd [-- --only=tex,mat,static,props,moving,plants,water,collision]
+## 用法：godot --headless --path . --script res://tools/build.gd [-- --only=tex,mat,static,props,moving,plants,water,collision,weather]
 
 const B := "res://build/"
 const A := "res://assets/"
@@ -28,7 +28,7 @@ func _initialize() -> void:
 	geo = FileAccess.open(B + "geometry.bin", FileAccess.READ)
 	for d in ["tex", "materials"]:
 		DirAccess.make_dir_recursive_absolute(A + d)
-	for step in ["tex", "mat", "static", "props", "moving", "plants", "water", "collision"]:
+	for step in ["tex", "mat", "static", "props", "moving", "plants", "water", "collision", "weather"]:
 		if only.size() and not step in only:
 			continue
 		var t := Time.get_ticks_msec()
@@ -55,9 +55,25 @@ func _build_tex() -> void:
 		ResourceSaver.save(tex, A + "tex/array_%s.res" % kind, ResourceSaver.FLAG_COMPRESS)
 
 
+## 扫描的石头、抹灰各一层
+func _scans() -> void:
+	for kind in ["color", "normal"]:
+		var images: Array[Image] = []
+		for id in ["stone", "plaster"]:
+			var img := Image.load_from_file(ProjectSettings.globalize_path("res://../out-street/textures/scan-%s-%s.jpg" % [id, kind]))
+			img.convert(Image.FORMAT_RGBA8)
+			img.generate_mipmaps(kind == "normal")
+			img.compress(Image.COMPRESS_BPTC, Image.COMPRESS_SOURCE_GENERIC)
+			images.append(img)
+		var tex := Texture2DArray.new()
+		tex.create_from_images(images)
+		ResourceSaver.save(tex, A + "tex/scan_%s.res" % kind, ResourceSaver.FLAG_COMPRESS)
+
+
 func _build_mat() -> void:
+	_scans()
 	var n := int(man.params.count)
-	var img := Image.create_from_data(n, 4, false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(B + "params.bin"))
+	var img := Image.create_from_data(n, 6, false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(B + "params.bin"))
 	ResourceSaver.save(ImageTexture.create_from_image(img), A + "tex/params.res")
 	for cls: String in CLASSES:
 		var m := ShaderMaterial.new()
@@ -69,11 +85,11 @@ func _build_mat() -> void:
 			m.set_shader_parameter("maps_" + s, load(A + "tex/array_%s.res" % s))
 		if cls in ["solid", "double", "plant2", "cut"]:
 			m.set_shader_parameter("normal_maps", load(A + "tex/array_normal.res"))
-		if cls == "ground" or cls == "road":
+		if cls in ["ground", "road", "solid"]:
 			m.set_shader_parameter("mottle_map", load(A + "tex/surface-mottle.png"))
-		if cls == "ground":
-			m.set_shader_parameter("scan_color", load(A + "tex/scan-stone-color.jpg"))
-			m.set_shader_parameter("scan_normal", load(A + "tex/scan-stone-normal.jpg"))
+		if cls in ["ground", "solid"]:
+			m.set_shader_parameter("scan_color", load(A + "tex/scan_color.res"))
+			m.set_shader_parameter("scan_normal", load(A + "tex/scan_normal.res"))
 		if cls == "road":
 			m.set_shader_parameter("wet_mask", load(A + "tex/wet-road-mask.png"))
 		ResourceSaver.save(m, A + "materials/%s.tres" % cls)
@@ -146,7 +162,7 @@ func _build_static() -> void:
 		var e: Dictionary = man.static[i]
 		var n := MeshInstance3D.new()
 		n.name = e.name
-		n.mesh = _mesh({e.cls: e.surface}, not e.cls in ["leaf", "wires", "road", "ground", "terrain"] and not e.cls.begins_with("blend"))
+		n.mesh = _mesh({e.cls: e.surface}, not e.cls in ["leaf", "plant", "plant2", "wires", "road", "ground", "terrain"] and not e.cls.begins_with("blend"))
 		_finish(n, e.cls, e.part != "far")
 		var band := int(e.band)
 		if BAND_RANGE[band] > 0.0:
@@ -186,7 +202,7 @@ func _build_props() -> void:
 		var n := MeshInstance3D.new()
 		n.name = e.name
 		n.transform = _transform(e.matrix)
-		n.mesh = _mesh(e.surfaces)
+		n.mesh = _mesh(e.surfaces, not e.surfaces.keys().any(func(c): return c in ["plant", "plant2"])) # 盆栽的叶片一简化就糊成一团
 		n.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 		_range(n, clampf(float(e.size) * 45.0, 35.0, 180.0))
 		root.add_child(n)
@@ -293,3 +309,58 @@ func _build_collision() -> void:
 		c.shape = shape
 		root.add_child(c, true)
 	_save(root, "collision.scn")
+
+
+## tools/cover.py 的结果：遮挡图、阵风图、积雪的雪面、屋檐滴水点，外加锦鲤的花色图
+func _build_weather() -> void:
+	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(B + "weather.json"))
+	var c: Dictionary = info.cover
+	_save_tex(Image.create_from_data(int(c.w), int(c.d), false, Image.FORMAT_RGH, FileAccess.get_file_as_bytes(B + "cover.bin")), "cover")
+	_save_tex(Image.create_from_data(128, 128, false, Image.FORMAT_RG8, FileAccess.get_file_as_bytes(B + "gust.bin")), "gust")
+	var fish := Image.load_from_file(ProjectSettings.globalize_path(B + "tex/%s_%03d.png" % [["2048", "1024", "512", "256"][int(man.koi) / 1000], int(man.koi) % 1000]))
+	fish.convert(Image.FORMAT_RGB8)
+	fish.generate_mipmaps()
+	_save_tex(fish, "koi")
+	var f := FileAccess.open(B + "snow.bin", FileAccess.READ)
+	var root := Node3D.new()
+	root.name = "Snow"
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/snow.gdshader")
+	for e: Dictionary in info.snow:
+		f.seek(int(e.v[0]))
+		var v := f.get_buffer(int(e.v[1]) * 32).to_float32_array()
+		var n := int(e.v[1])
+		var pos := PackedVector3Array(); pos.resize(n)
+		var up := PackedVector3Array(); up.resize(n); up.fill(Vector3.UP)
+		var uv := PackedVector2Array(); uv.resize(n)
+		var slope := PackedFloat32Array(); slope.resize(n * 4)
+		for i in n:
+			var k := i * 8
+			pos[i] = Vector3(v[k], v[k + 1], v[k + 2])
+			uv[i] = Vector2(v[k + 7], 0)
+			for j in 4:
+				slope[i * 4 + j] = v[k + 3 + j]
+		f.seek(int(e.i[0]))
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = pos
+		a[Mesh.ARRAY_NORMAL] = up
+		a[Mesh.ARRAY_TEX_UV] = uv
+		a[Mesh.ARRAY_CUSTOM0] = slope
+		a[Mesh.ARRAY_INDEX] = f.get_buffer(int(e.i[1]) * 4).to_int32_array()
+		var im := ImporterMesh.new()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, mat, "snow", Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		im.generate_lods(25.0, 60.0, [])
+		var m := MeshInstance3D.new()
+		m.name = e.name
+		m.mesh = im.get_mesh()
+		m.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(m)
+	_save(root, "snow.scn")
+	var out := FileAccess.open(A + "eaves.bin", FileAccess.WRITE)
+	out.store_buffer(FileAccess.get_file_as_bytes(B + "eaves.bin"))
+
+
+func _save_tex(img: Image, id: String) -> void:
+	print(id, " ", error_string(ResourceSaver.save(ImageTexture.create_from_image(img), A + "tex/%s.res" % id, ResourceSaver.FLAG_COMPRESS)))
