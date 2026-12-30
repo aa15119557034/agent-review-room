@@ -1,5 +1,6 @@
 // Lot planner + yard builder: house placement, boundary walls / fences / hedges, gates with pillars,
 // approach paving, parking pads, gardens, doorstep & yard props, colliders, and service spots.
+import * as THREE from 'three';
 import { buildHouse, WALLS } from './house.js';
 import { SURNAMES } from './tex.js';
 
@@ -178,15 +179,23 @@ export function buildLot(H, D) {
     const ph = Math.max(1.35, wh + 0.2);
     const gxL = gateX - gateW / 2 - 0.15, gxR = gateX + gateW / 2 + 0.15;
     const pillars = [gxL, gxR];
+    const kit = lod >= 1 && S.gatePlate && ctx.services.houseKit?.near(F.w(gxR, 0, fz)) ? ctx.services.houseKit : null;
+    if (kit) {
+      // One post with letter box, bell and lamp on the side of the plate; the other stays a plain pillar.
+      const name = pkind === 'tile' ? 'gatepost-a' : 'gatepost-b', g = gy(gxR, fz), k = ph / 1.4;
+      kit.add(name, F.M(gxR + 0.06, g - 0.02, fz, { sy: k }));
+      P.plate(F, gxR + 0.06 - 0.076, g - 0.02 + 1.042 * k, fz + 0.2, plateName.replace(/plateV(\d+)/, (_, i) => `plateH${+i + 1}`));
+    }
     for (const px of pillars) {
       const g = gy(px, fz);
+      if (kit && px === gxR) { H.col(F, px, fz, 0.3, 0.3, 0, g - 0.5, g + ph); continue; }
       F.boxB(M[WALLS[pkind][0]], pillarCol, 0.3, ph + 0.12, 0.3, px, g - 0.12, fz, { uv: { world: WALLS[pkind][1] } });
       F.boxB(M.plain, '#8f8c84', 0.36, 0.05, 0.36, px, g + ph, fz);
       H.col(F, px, fz, 0.3, 0.3, 0, g - 0.5, g + ph);
     }
     // plate / intercom / mailbox on the right pillar (street side +z)
     const pp = gxR, g = gy(pp, fz);
-    if (S.gatePlate) {
+    if (kit) { if (r() < 0.3) void 0; if (lod >= 2 && r() < 0.35) r(); } else if (S.gatePlate) {
       P.plate(F.sub(pp, 0, fz + 0.15, 0), 0, g + 1.1, 0.0, plateName);
       F.box(M.atlas, '#ffffff', 0.09, 0.15, 0.03, pp, g + 0.82, fz + 0.165, { uv: { rect: H.A.rects.intercom, white: H.A.white } });
       F.box(M.atlas, '#ffffff', 0.3, 0.24, 0.08, gxL, gy(gxL, fz) + 1.0, fz + 0.18, { uv: { rect: H.A.rects[S.wallMailbox], white: H.A.white } });
@@ -194,11 +203,12 @@ export function buildLot(H, D) {
       if (lod >= 2 && r() < 0.35) F.box(M.atlas, '#ffffff', 0.13, 0.08, 0.01, pp, g + 0.55, fz + 0.155, { uv: { rect: H.A.rects[r() < 0.5 ? 'sticker_dog' : 'sticker_nosale'], white: H.A.white } });
     }
     // gate lamp on the pillar
-    if (r() < 0.35) { F.box(M.plain, '#4b4d52', 0.16, 0.2, 0.16, gxL, gy(gxL, fz) + ph + 0.15, fz); F.box(M.lampDim, null, 0.12, 0.14, 0.12, gxL, gy(gxL, fz) + ph + 0.17, fz, { shadow: false }); }
+    if (r() < 0.35 && !kit) { F.box(M.plain, '#4b4d52', 0.16, 0.2, 0.16, gxL, gy(gxL, fz) + ph + 0.15, fz); F.box(M.lampDim, null, 0.12, 0.14, 0.12, gxL, gy(gxL, fz) + ph + 0.17, fz, { shadow: false }); }
     // leaves: aluminium lattice gate (門扉), closed or ajar
     const open = r() < 0.45;
     const lw = gateW / 2 - 0.02;
-    for (const s of [-1, 1]) {
+    if (kit) kit.add('gate-a', F.sub(gateX - gateW / 2, gy(gateX, fz), fz, open ? 1.2 : 0).M(gateW / 2, 0.03, 0, { sx: (gateW - 0.03) / 0.9, sy: 0.95 }));
+    else for (const s of [-1, 1]) {
       const hinge = gateX + s * gateW / 2;
       const ang = open ? s * 1.2 : 0;
       const GF = F.sub(hinge, gy(hinge, fz), fz, -ang);
@@ -304,6 +314,11 @@ export function boundarySeg(H, F, a, b, z, style, h, col, r, gy, lod, res, isFro
   const { M, P } = H;
   const L = b - a;
   if (L < 0.2) return;
+  const kit = isFront && lod >= 1 && (style === 'block' || style === 'plasterWall') && H.ctx.services.houseKit?.near(F.w((a + b) / 2, 0, z)) ? H.ctx.services.houseKit : null;
+  if (kit) { // modelled panels; collisions, moss and wall tops below stay as they were
+    kit.wall(F, style === 'block' ? 'wall-block' : 'wall-tile', a, b, z, h + 0.05, gy, style === 'block' ? new THREE.Color(col).multiplyScalar(1.4) : undefined);
+    H = kit.quiet(H);
+  }
   const t = style === 'hedge' ? 0.55 : 0.15;
   const xm = (a + b) / 2;
   const g0 = gy(a, z), g1 = gy(b, z), gm = gy(xm, z);

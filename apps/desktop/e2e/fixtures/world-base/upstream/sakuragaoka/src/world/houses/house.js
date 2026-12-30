@@ -366,15 +366,24 @@ function doorJoinery(F, mat, style, w, h, frame) {
 
 function buildEntrance(H, face, du, dw, S, out) {
   const { M, A } = H;
-  const FF = face.F;
+  // Houses on the main street wear a modelled porch: what is built below then only sets collisions and draws its random numbers.
+  const kit = (S.lod ?? 2) >= 1 && H.ctx.services.houseKit?.near(face.F.w(du, 0, 0)) ? H.ctx.services.houseKit : null;
+  const real = face.F, FF = kit ? kit.mute(real) : real;
+  if (kit) H = kit.quiet(H);
   const r = S.rng;
   const fy = S.floorY, lod = S.lod ?? 2;
   const style = S.door.style;
   const dh = style === 'door_slide' ? 1.95 : 2.05;
   const gFront = S.groundFront ?? 0; // local ground at the face
   // porch (tiled) — top 0.12..0.2 below floor, one or two steps down to the ground
-  const pw = dw + 1.1, pd = S.door.porchD || 1.25;
+  const pw = dw + 1.1, pd = kit ? kit.PORCH_DEPTH : S.door.porchD || 1.25;
   const porchTop = fy - 0.14;
+  if (kit) {
+    const name = style === 'door_slide' ? 'porch-b' : 'porch-a', half = name === 'porch-b' ? 0.94 : 1.05, foot = porchTop - kit.DECK;
+    const wide = Math.min(1, Math.max(0.86, (S.w / 2 - Math.abs(du)) / half));
+    kit.add(name, FF.M(du, foot, 0, { sx: wide }));
+    if (foot > gFront - 0.1) real.boxB(M.tile, S.porchColor, 2 * half * wide - 0.04, foot - gFront + 0.13, 1.08, du, gFront - 0.12, 0.54, { uv: { world: 0.96 } });
+  }
   const steps = Math.max(1, Math.round((porchTop - gFront) / 0.17));
   FF.boxB(M.tile, S.porchColor, pw, porchTop - gFront + 0.12, pd, du, gFront - 0.12, pd / 2, { uv: { world: 0.96 } });
   // step(s)
@@ -450,12 +459,12 @@ function buildEntrance(H, face, du, dw, S, out) {
   // intercom + nameplate beside the door (unless the gate pillar carries them)
   if (!S.gatePlate) {
     const ix = du - ls * (dw / 2 + 0.26);
-    H.props.plate(FF, ix, porchTop + 1.55, 0.02, S.plate);
+    H.props.plate(real, ix, porchTop + 1.55, 0.02, S.plate);
     FF.box(M.atlas, '#ffffff', 0.09, 0.15, 0.03, ix, porchTop + 1.25, 0.015, { uv: { rect: A.rects.intercom, white: A.white } });
     if (S.wallMailbox) FF.box(M.atlas, '#ffffff', 0.34, 0.26, 0.1, lx, porchTop + 1.1, 0.05, { uv: { rect: A.rects[S.wallMailbox], white: A.white } });
   }
   // doorstep life: mat, slippers, umbrella stand, parcels, pots, milk box, newspaper
-  if (lod >= 1) H.props.doorstep(FF, du, dw, porchTop, pw, pd, S);
+  if (lod >= 1) H.props.doorstep(real, du, dw, porchTop, pw, pd, S);
 }
 
 // =============================================================================================

@@ -807,6 +807,8 @@ async function init() {
   }
   if (labEnabled()) {
     stage('正在烘焙实验区光照…');
+    // The lamps have to burn while the bake looks for what gives light; the clock turns them down again.
+    for (const kit of [station.ctx.services.shrineKit, station.ctx.services.houseKit]) kit?.update(21);
     worldBase.lab.stats = bakeLightLab(scene, station.root, renderer,
       shopFrontsFromRooms(layoutModule, station.ctx.services.shopInteriors ?? [], {}, true).map((f) => ({ ...f, color: SHOP_LIGHT[/^(konbini|laundry)$/.test(f.kind) ? 'cool' : 'warm'] })));
     if (scansEnabled()) {
@@ -845,6 +847,7 @@ async function init() {
       worldBase.labHomes?.update(state.hour);
       worldBase.labDressing?.update(state.hour);
       station.ctx.services.shrineKit?.update(state.hour);
+      station.ctx.services.houseKit?.update(state.hour);
       worldBase.towers?.update?.(state.hour);
       tintSunBounce(sun.color, sun.intensity);
       shots.start();
