@@ -806,11 +806,14 @@ async function init() {
     } catch (error) { fail(error); }
   }
   if (labEnabled()) {
+    // Finer marks in worldBase.stages; the loading text stays.
+    const mark = (message) => worldBase.stages.push({ message, ms: performance.now() });
     stage('正在烘焙实验区光照…');
     // The lamps have to burn while the bake looks for what gives light; the clock turns them down again.
     for (const kit of [station.ctx.services.shrineKit, station.ctx.services.houseKit]) kit?.update(21);
-    worldBase.lab.stats = bakeLightLab(scene, station.root, renderer,
+    const baking = bakeLightLab(scene, station.root, renderer,
       shopFrontsFromRooms(layoutModule, station.ctx.services.shopInteriors ?? [], {}, true).map((f) => ({ ...f, color: SHOP_LIGHT[/^(konbini|laundry)$/.test(f.kind) ? 'cool' : 'warm'] })));
+    mark('lab:scans');
     if (scansEnabled()) {
       await loadScans();
       worldBase.lab.scannedMaterials = installStreetScans(scene);
@@ -818,9 +821,13 @@ async function init() {
     worldBase.lab.materialTable = installMaterialTable(scene);
     const clearColour = new URLSearchParams(location.search).get('color') !== 'old';
     if (clearColour) worldBase.lab.colour = await installClearColour(look, scene);
+    mark('lab:sky');
     const labSky = worldBase.lab.sky = await createLabSky({ renderer, scene, island, worldBase, weather, sun, fill: skyFill });
     island.rebakeClouds = () => {}; // the painted sky follows the sun by itself
     const setClock = await createClock({ renderer, sun, skyFill, island });
+    mark('lab:bake-wait');
+    worldBase.lab.stats = await baking;
+    mark('lab:reflections');
     const live = createLiveReflections({ renderer, scene, station, hidden: [worldBase.garden.water] });
     worldBase.lab.glassPanes = live?.panes ?? 0;
     const faces = [0, 1, 2, 3, 4, 5].flatMap((face) => Array.from({ length: PARTS }, (_, part) => [face, part])), shoot = worldBase.garden.water.userData.shoot;
@@ -866,6 +873,7 @@ async function init() {
     worldBase.lab.beams = createBeams({ look, camera, sun });
     installFx({ look, camera, island, sun, floorY: station.root.position.y });
     worldBase.lab.fx = fxUniforms;
+    mark('lab:weather');
     worldBase.lab.wind = installLabWind({ scene, garden: worldBase.garden, weather, station });
     const cover = coverMap({ renderer, scene, boxes: shopInteriorBoxes(layoutModule, station, .08), floor: station.root.position.y });
     fxUniforms.uFxCover.value = cover.texture;
@@ -876,6 +884,7 @@ async function init() {
     worldBase.lab.rain = createLabRain({ camera, scene, look, station, weather, cover,
       colour: () => ({ horizon: island.U.uSkyHorizon.value, night: labSky.period.night }) });
     if (spreadWanted()) worldBase.lab.spread = spreadShadow({ renderer, scene, light: sun });
+    mark('lab:draw-order');
     // Before the occlusion test, which keeps a list of what there is.
     const parts = [];
     scene.traverse((o) => { if (/^(lab-shop|lab-wagashi|garden)$/.test(o.name) && o.isGroup) parts.push(o); });
@@ -887,6 +896,7 @@ async function init() {
       worldBase.drawOrder = installDrawOrder({ renderer, scene, roots: [...parts.map((o) => [o]), [station.root.getObjectByName('static'), 48], [scene.getObjectByName('station-city-background'), 48]], still: [station.root.getObjectByName('static'), scene.getObjectByName('vegetation-scatter')] });
       worldBase.occlusion = installOcclusion({ renderer, scene, camera, pipeline: look.pipeline });
     }
+    mark('lab:pace');
     worldBase.pace = installPace({ gl: renderer.getContext(), upscale: look.upscale, levels: LEVELS });
     worldBase.quality = installQuality({ worldBase, look, sun, renderer, frameCap });
   }

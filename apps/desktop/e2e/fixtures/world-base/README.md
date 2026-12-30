@@ -128,6 +128,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 远处高楼（`src/tower-blocks.js` 的 `kit`，模型 `towers/`）：五种楼换成新模型，整栋一个材质，每组楼一个网格；夜窗随钟点亮，白天几乎不亮。`?skyline=old` 对照。
 - 花店侧墙的月季花架（`florist/` 的 `trellis-rose`），由 `src/lab-dressing.js` 放。
 - 夜里的街（`src/light-lab.js`、`main.js` 的 `SHOP_LIGHT`，对比图 `evidence/light-lab-2026-12-28/54-night-street-shrine.jpg`）：每家亮灯的店在门面外放一排朝街的发光面，和灯、招牌一起烘进灯光贴图，路面、人行道、车和对面的墙都会被照到，也会被立牌、柱子挡住。烘焙范围从 z 36 米延长到 62 米（到神社以南），那一段白天也有了墙脚和屋檐下的接触阴影。贴图从约 11 MB 增到 21 MB，云端烘焙从约 10 秒增到 18～25 秒，每帧不多画东西。`?streetlight=old` 对照。
+- 灯光烘焙的追光线和反弹（`src/light-bake.js`）分给最多 8 个 Worker 同时算，和天空、材质、钟点的准备并行；开不了 Worker 就回主线程算，结果一样。云端 4 核从约 18 秒降到约 12 秒（同时还在用 CPU 模拟显卡）。加载各段的耗时在 `worldBase.stages`，实验区的段名以 `lab:` 开头。
 - 绿树（`src/lab-greens.js`，模型 `evergreen/`）：神社两棵樟树、山茶和临街院子的小树换成有枝有叶簇的模型，离街 30 米以外还是原来的。`?greens=old` 对照。
 - 神社（`src/lab-shrine.js`，模型 `shrine/`）：鸟居、石灯笼、石狐、手水钵、社殿、赛钱箱换成新模型，位置、碰撞和字不变，石灯笼天黑后亮。`?shrine=old` 对照。
 - 住宅门口（`src/lab-house-kit.js`，模型 `house-parts/`，对比图 `evidence/light-lab-2026-12-28/55-house-porches.jpg`）：主街两边住宅的门廊、门柱（带信箱、门铃、灯）、院门和砌块/抹灰围墙换成新模型，顺着坡走；房子主体、碰撞、名牌、墙脚青苔不变。零件按 48 米一块合并。模型里的窗和阳台栏杆还没用。`?porches=old` 对照。
