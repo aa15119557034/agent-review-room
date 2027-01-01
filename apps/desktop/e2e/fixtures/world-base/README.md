@@ -134,6 +134,7 @@ node scripts\baseline.cjs --scene=combined --electron=D:\codex\2026-11-16\world-
 - 住宅门口（`src/lab-house-kit.js`，模型 `house-parts/`，对比图 `evidence/light-lab-2026-12-28/55-house-porches.jpg`）：主街两边住宅的门廊、门柱（带信箱、门铃、灯）、院门和砌块/抹灰围墙换成新模型，顺着坡走；房子主体、碰撞、名牌、墙脚青苔不变。零件按 48 米一块合并。模型里的窗和阳台栏杆还没用。`?porches=old` 对照。
 - 水景园（`src/garden.js`，对比图 `evidence/light-lab-2026-12-28/56-pond-cherry-wall.jpg`）：池边樱花和灌木换成和街上同一套模型；桜月堂临园的大白墙开三扇格子窗，带小板檐，和纸入夜透光。铁路道口信号灯的光晕在立方体倒影里会盖满一整面（投影上下翻转，尺寸算错），已在 `crossing/glow.js` 改正。
 - 广场设施、神社木件、停着的车（`src/lab-fixtures.js`，模型 `plaza/`、`shrine-wood/`、`cars/`，对比图 `evidence/light-lab-2026-12-28/57-plaza-shrine-cars.jpg`）：候车亭、站牌、电话亭、三块告示牌、钟、自行车架、护柱，地藏堂、绘马架、玉垣、社号标，出租车和轻自动车换成新模型；位置、碰撞和字不变，绘马仍用原来各不相同的图。灯箱和出租车顶灯天黑后亮。车身法线按面积加权，长侧面才不会出现色阶条纹；车漆进材质表，有高光。对照 `?plaza=old`、`?shrine=old`、`?cars=old`。帧率待实测。
+- 住宅周围的零碎（`src/lab-fixtures.js` 的 `loadYard`，模型 `street-bits/`、`yard-bits/`，对比图 `evidence/light-lab-2026-12-28/58-yard-bits.jpg`）：空调外机、煤气表、煤气瓶、热水器、卫星天线、晾晒的被子、伞架、水龙头、浇水壶、扫帚和盆栽架换成新模型，只换主街附近的住宅，位置不变。`?yards=old` 对照。同时改了两处旧毛病（`houses/lot.js`，不受开关影响）：门柱灯原来是一个不透光的黑方块，改成有灯罩和灯框；盆栽架会横在大门前，改放到屋子另一头，放不下就不放。电车、道口、站房、贩卖机和公寓的新模型（B15～B18、B20）没有装：前四样现有的更细，公寓离得远。帧率待实测。
 - 雪山（`src/lab-mountain.js`，模型 `mountain/`）：第三轮（#353 `2682d4cf`）坡面太光滑，不如现在的山，不再改，沿用原来的；`?mountain=new` 可看第二轮。
 - 着色器：地面材质原本就用满 16 个贴图位（Windows 默认后端的上限），实验区的光照在顶点里取样。
 

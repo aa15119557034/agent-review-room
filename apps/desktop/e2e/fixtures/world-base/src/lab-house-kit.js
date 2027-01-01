@@ -11,8 +11,8 @@ export const DECK = 0.26, PORCH_DEPTH = 0.82; // of the porch model: height of i
 
 const nothing = () => {};
 /** A frame that draws nothing but still answers questions about places. */
-function mute(frame) {
-  return new Proxy(frame, { get: (t, key) => (/^(raw|cyl|beam|box|boxB)$/.test(key) ? nothing : key === 'sub' ? (...a) => mute(t.sub(...a)) : t[key]) });
+export function mute(frame) {
+  return new Proxy(frame, { get: (t, key) => (key === 'hidden' ? true : /^(raw|cyl|beam|box|boxB)$/.test(key) ? nothing : key === 'sub' ? (...a) => mute(t.sub(...a)) : t[key]) });
 }
 
 export async function loadHouseKit(ctx) {

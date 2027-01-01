@@ -16,7 +16,7 @@ import { loadMatureSakura } from './mature-sakura.js';
 import { loadSakuraKit } from './lab-sakura.js';
 import { loadGreens, mute } from './lab-greens.js';
 import { loadShrine } from './lab-shrine.js';
-import { loadPlaza, loadShrineWood, loadCars } from './lab-fixtures.js';
+import { loadPlaza, loadShrineWood, loadCars, loadYard } from './lab-fixtures.js';
 import { loadHouseKit, DECK, PORCH_DEPTH } from './lab-house-kit.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
@@ -245,6 +245,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     if (query.get('lab') === '1' && query.get('shrine') !== 'old') ctx.services.shrineWood = await loadShrineWood(ctx);
     if (query.get('lab') === '1' && query.get('plaza') !== 'old') ctx.services.plazaKit = await loadPlaza(ctx);
     if (query.get('lab') === '1' && query.get('cars') !== 'old') ctx.services.carKit = await loadCars(ctx);
+    if (query.get('lab') === '1' && query.get('yards') !== 'old') ctx.services.yardKit = await loadYard(ctx);
     if (query.get('lab') === '1' && query.get('porches') !== 'old') ctx.services.houseKit = Object.assign(await loadHouseKit(ctx), { DECK, PORCH_DEPTH });
   }
   for (const name of STATION_MODULES) {
@@ -328,6 +329,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   }
   const batch = batchStatic(ctx.staticRoot, { mat: ctx.mat });
   streetscape.lanes = addLaneDetails(ctx, root);
+  ctx.services.yardKit?.finish(ctx.staticRoot); // the lanes add their own meters and air conditioners
   for (const material of displayMaterials.values()) material.dispose();
   const batchMs = Math.round(performance.now() - batchStart);
   root.position.fromArray(offset);

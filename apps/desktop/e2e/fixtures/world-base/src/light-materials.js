@@ -14,7 +14,7 @@ export const MATERIALS = {
   metal:    { rough: 0.38, f0: 0.45, porosity: 0, tint: 1, darken: 0, match: /rw-(clips|plates|fishplates|bolts|oldrail|net)|apartment-pbr-metal|trains\.(paint|metal)|art-r-fence-steel|tool-shed/ },
   wood:     { rough: 0.72, f0: 0.04, porosity: 0.7, tint: 1, darken: 1, match: /rw-wood-sleepers|sakura:bark|garden-post|shrine-wood-(kit|lacquer)/ },
   enamel:   { rough: 0.22, f0: 0.05, porosity: 0, tint: 1, darken: 0, match: /car-enamel-kit/ },
-  paint:    { rough: 0.45, f0: 0.04, porosity: 0, tint: 1, darken: 0, match: /street-props|laundry-washer|vend-|plaza-frame-kit/ },
+  paint:    { rough: 0.45, f0: 0.04, porosity: 0, tint: 1, darken: 0, match: /street-props|laundry-washer|vend-|plaza-frame-kit|street-bits-kit|yard-bits-kit/ },
 };
 
 export const materialUniforms = { uMatWet: { value: 0 }, uMatSky: { value: new THREE.Color(0.3, 0.45, 0.7) } };

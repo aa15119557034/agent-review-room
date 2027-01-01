@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { plain } from './lab-sakura.js';
 import { mute } from './lab-greens.js';
+import { mute as muteFrame } from './lab-house-kit.js';
 
 // 实验区（?lab=1）的广场设施、神社木件和停着的车：换成林离用 Blender 做的（assets/model-kit-2026-12-30 的 plaza、shrine-wood、cars，两个引擎共用）。
 // 位置、碰撞和字都是原来的。灯箱、电话亭和出租车顶灯天黑后亮。`?plaza=old`、`?shrine=old`、`?cars=old` 保留原来拼的。
@@ -104,6 +105,62 @@ export const loadShrineWood = (ctx) => standing(ctx, 'shrine-wood', (map) => ({
   stone: ctx.mat.toon('#ffffff', { map, vertexColors: true, paint: 0.03, name: 'shrine-wood-stone' }),
   'wood-lacquer': ctx.mat.toon('#ffffff', { map, vertexColors: true, paint: 0.03, name: 'shrine-wood-lacquer' }),
 }), { without: { 'ema-rack': [1, 4] } }); // the painted tablets are the old ones, each with its own wish
+
+/** Things around the houses: the outdoor unit of the air conditioner, meters, gas bottles, heater, dish, quilt, tap, brooms, umbrellas. */
+export async function loadYard(ctx) {
+  const [street, yard] = await Promise.all([
+    standing(ctx, 'street-bits', (map) => ({
+      'street-enamel': ctx.mat.toon('#ffffff', { map, vertexColors: true, paint: 0.04, name: 'street-bits-kit' }),
+      'petals-foliage': ctx.mat.toon('#ffffff', { map, vertexColors: true, side: 'double', name: 'street-bits-petals' }),
+    })),
+    standing(ctx, 'yard-bits', (map) => ({
+      yard: ctx.mat.toon('#ffffff', { map, vertexColors: true, paint: 0.04, name: 'yard-bits-kit' }),
+      cloth: ctx.mat.toon('#ffffff', { map, vertexColors: true, name: 'yard-bits-cloth' }),
+    })),
+  ]);
+  const near = (p) => Math.abs(p.x) < 36 && p.z > -25 && p.z < 131, stats = {};
+  const put = (kit, name, F, x, y, z, ry) => {
+    const place = F.sub(x, y, z, ry).m;
+    (stats[name] ??= []).push([...new THREE.Vector3().setFromMatrixPosition(place), Math.atan2(place.elements[8], place.elements[10])].map((v) => +v.toFixed(2))); // where it stands and which way it faces
+    kit.add(name, place);
+  };
+  // Each takes the same arguments as the builder of that name in houses/props.js.
+  const pieces = {
+    acUnit(M, F, u, y, z, toY) {
+      put(street, 'ac-unit', F, u, y, z);
+      if (toY - y > 1.3) F.boxB(M.plain, '#dcd8cc', 0.1, toY - y - 1.3, 0.08, u + 0.32, y + 1.3, 0.04);
+    },
+    gasMeter(M, F, u, y, g0) {
+      put(street, 'gas-meter', F, u, y - 0.4, 0);
+      F.boxB(M.plain, '#d6c06a', 0.035, y - 0.36 - g0, 0.035, u - 0.08, g0 - 0.05, 0.1);
+    },
+    propane(M, F, u, g0) { put(yard, 'propane', F, u, g0, 0); },
+    waterHeater(M, F, u, y) { put(yard, 'heater', F, u, y, 0); },
+    dish(M, F, x, y, z, ry) { put(yard, 'dish', F, x, y, z, ry); },
+    futon(M, F, x, y, z) { put(yard, 'futon', F, x, y, z); },
+    wateringCan(M, F, x, y, z) { put(yard, 'watering-can', F, x, y, z); },
+    faucet(M, F, x, y, z) { put(yard, 'faucet', F, x, y, z); },
+    broom(M, F, x, y, z, ry) { put(street, 'broom-set', F, x, y, z + 0.14, ry); },
+    dustpan() {}, // comes with the broom
+    bonsaiShelf(M, F, x, y, z) { put(yard, 'plant-shelf', F, x, y, z); },
+    umbrellas(M, F, x, y, z) { put(yard, 'umbrella-pot', F, x, y, z); },
+  };
+  return {
+    stats,
+    /** The old builder still runs, drawing nothing, so that the random numbers after it stay the same. */
+    furnish(P, M) {
+      for (const [name, piece] of Object.entries(pieces)) {
+        const old = P[name];
+        P[name] = (F, ...rest) => {
+          if (!near(F.origin)) return old(F, ...rest);
+          old(muteFrame(F), ...rest);
+          if (!F.hidden) piece(M, F, ...rest);
+        };
+      }
+    },
+    finish(root) { street.finish(root); yard.finish(root); },
+  };
+}
 
 /** Cars come as meshes for the vehicle builder, which sets them on the road. */
 export async function loadCars(ctx) {

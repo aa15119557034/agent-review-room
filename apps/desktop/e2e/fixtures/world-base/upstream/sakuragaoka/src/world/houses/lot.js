@@ -203,7 +203,14 @@ export function buildLot(H, D) {
       if (lod >= 2 && r() < 0.35) F.box(M.atlas, '#ffffff', 0.13, 0.08, 0.01, pp, g + 0.55, fz + 0.155, { uv: { rect: H.A.rects[r() < 0.5 ? 'sticker_dog' : 'sticker_nosale'], white: H.A.white } });
     }
     // gate lamp on the pillar
-    if (r() < 0.35 && !kit) { F.box(M.plain, '#4b4d52', 0.16, 0.2, 0.16, gxL, gy(gxL, fz) + ph + 0.15, fz); F.box(M.lampDim, null, 0.12, 0.14, 0.12, gxL, gy(gxL, fz) + ph + 0.17, fz, { shadow: false }); }
+    if (r() < 0.35 && !kit) { // a lantern: foot, cap and four posts round the lit glass
+      const y = gy(gxL, fz) + ph + 0.05, c = '#4b4d52';
+      F.boxB(M.plain, c, 0.17, 0.025, 0.17, gxL, y, fz);
+      F.boxB(M.plain, c, 0.2, 0.03, 0.2, gxL, y + 0.195, fz);
+      F.boxB(M.plain, c, 0.1, 0.02, 0.1, gxL, y + 0.225, fz);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) F.boxB(M.plain, c, 0.018, 0.17, 0.018, gxL + sx * 0.07, y + 0.025, fz + sz * 0.07);
+      F.boxB(M.lampDim, null, 0.125, 0.17, 0.125, gxL, y + 0.025, fz, { shadow: false });
+    }
     // leaves: aluminium lattice gate (門扉), closed or ajar
     const open = r() < 0.45;
     const lw = gateW / 2 - 0.02;
@@ -439,6 +446,11 @@ function gardenPlanting(H, F, o, r, gy, isKept) {
   }
   if (traditional && lod >= 2 && r() < 0.8) {
     const bx = hx1 - 0.9, bz = hz1 + 0.6;
-    if (!isKept(bx, bz) && baseZ < fz - 0.8) P.bonsaiShelf(F, bx, gy(bx, bz), bz, r);
+    if (!isKept(bx, bz) && baseZ < fz - 0.8) {
+      // Where the door is on that side the shelf would stand across it: use the other end of the house, or leave it out.
+      const mute = H.ctx.services.houseKit?.mute, blocked = (x) => Math.abs(x - (hcx + du)) < 1.7 || inPark(x);
+      const sx = mute && blocked(bx) ? hx0 + 0.9 : bx;
+      P.bonsaiShelf(mute && (blocked(sx) || isKept(sx, bz)) ? mute(F) : F, sx, gy(sx, bz), bz, r);
+    }
   }
 }
