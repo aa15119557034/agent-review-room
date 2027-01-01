@@ -1,6 +1,6 @@
 from pathlib import Path
 import subprocess,heapq
-from math import hypot,sqrt
+from math import sqrt
 import numpy as np
 from PIL import Image
 src=Path(__file__).parent
@@ -13,48 +13,61 @@ def bilinear(a,i,j):
     s,t=i-x,j-z
     return (a[z,x]*(1-s)+a[z,x+1]*s)*(1-t)+(a[z+1,x]*(1-s)+a[z+1,x+1]*s)*t
 
-def erode(steps,K):
-    # Invert the first study's square-to-disc mapping on a metric raster.
-    base=resize(resize(np.load(src/'initial.npy'),33),173)
-    z,x=np.mgrid[-1:1:1024j,-1:1:1024j]
+# Multiresolution uplift and stream power follow the project study 649fc068.
+def noise(n,cells,seed):
+    a=np.random.default_rng(seed).standard_normal((cells+3,)*2)
+    return np.clip(resize(a,round(n*(cells+3)/cells))[n//(2*cells):n//(2*cells)+n,n//(2*cells):n//(2*cells)+n],-2,2)
+
+def fields(n):
+    z,x=np.mgrid[-1:1:n*1j,-1:1:n*1j]
+    u=x+.10*noise(n,5,3)
+    v=z+.10*noise(n,5,4)
+    radius=np.hypot(u/.86,v/.8)
+    spine=.07*np.sin(3.1*x+.6)
+    core=np.exp(-((v-spine)/.42)**2-(abs(u)/.74)**2.4)
+    t=np.clip((.97-radius)/.5,0,1)
+    t=t*t*(3-2*t)
+    lift=(.10+.90*core)*(.06+.94*t)*(1+.16*noise(n,7,5))
+    lift*=1-.27*np.exp(-((x+.37)/.26)**2-((z-.25)/.32)**2)
+    lift+=.43*np.exp(-(x/.39)**2-(z/.17)**2)
     r=np.hypot(x,z)
-    def inverse(x,z):
-        a=2+x*x-z*z
-        b=2*np.sqrt(2)*x
-        return (np.sqrt(np.maximum(0,a+b))-np.sqrt(np.maximum(0,a-b)))*.5
-    h=bilinear(base,86*(1+inverse(x,z)),86*(1+inverse(z,x)))
-    h=374*(np.maximum(h,0)/h.max())**.84
-    h+=28*np.exp(-(r/.131)**2)
-    rng=np.random.default_rng(630)
-    h+=resize(rng.normal(size=(180,180)),N)*1.85+rng.normal(size=h.shape)*.24
-    # Fade to sea over the apron, keep the outer 300 m submerged.
-    coast=790+np.clip(resize(rng.normal(size=(16,16)),N)*43,-114,55)
-    w=np.clip((coast-r*1150)/236,0,1)
-    h=h*w*w*(3-2*w)-np.clip((r*1150-815)/335,0,1)*10
-    result=subprocess.check_output(['node',str(src/'erosion.cjs'),str(steps),str(K)],input=h.astype('<f8').tobytes())
-    h,area=np.frombuffer(result,'<f8').reshape(2,N,N)
-    print('raw peak',h.max(),np.unravel_index(h.argmax(),h.shape),'max area',area.max(),flush=True)
-    # Translate both fields together; the offshore apron absorbs the offset.
+    lift=np.where((radius<.97)&(r<.92),np.maximum(.004,lift),0)
+    shore=np.clip((.776-r)/.35,0,1)
+    lift*=shore*shore*(3-2*shore)*(.34+.66*np.exp(-((x/.65)**2+(z/.43)**2)))
+    strength=.35*noise(n,12,6)
+    if n>=512:strength+=.19*noise(n,75,42)+.08*noise(n,135,53)
+    critical=1.15*np.exp(.15*noise(n,24,8)+.10*noise(n,60,9))
+    strength-=.24*np.exp(-(r/.32)**2)
+    if n>=512:
+        strength+=np.exp(-(r/.28)**2)*(.28+.32*noise(n,53,36))
+    return lift,.16*np.exp(strength),critical
+
+def erode(U=2.95):
+    rng=np.random.default_rng(7)
+    for n,steps in [(256,120),(512,60),(1024,25)]:
+        h=rng.random((n,n))*5 if n==256 else resize(h,n).clip(0)+rng.random((n,n))*(768/n)
+        lift,k,sc=fields(n)
+        data=np.stack((h,lift*U,k,sc)).astype('<f8')
+        raw=subprocess.check_output(['node',str(src/'erosion.cjs'),str(steps),str(n)],input=data.tobytes())
+        h,area=np.frombuffer(raw,'<f8').reshape(2,n,n)
+        print(n,h.max(),np.unravel_index(h.argmax(),h.shape),flush=True)
+    # Regional uplift shared by the bed and channels, separated from
+    # local relief so the hillslope limiter cannot erase the massif.
+    z,x=np.mgrid[-1:1:1024j,-1:1:1024j]
+    dome=np.clip(1-(x/.76)**2-((z-.035*np.sin(x*6))/.65)**2,0,1)**2.45
+    h=h+228*dome
+    print("summit",h.max(),flush=True)
     shift=tuple(512-i for i in np.unravel_index(h.argmax(),h.shape))
-    # Taper the recentering towards the coast.
-    w=np.clip((660-r*1150)/490,0,1)
-    w=w*w*(3-2*w)
+    h=np.roll(h,shift,(0,1))
     j,i=np.indices(h.shape)
-    h=bilinear(h,i-w*shift[1],j-w*shift[0])
-
-    r=np.hypot(x,z)*1150
-    s=np.clip((r-730)/120,0,1)
-    h=h*(1-s*s*(3-2*s))-s*s*(3-2*s)*(1+np.maximum(0,r-850)*.03)
-    for _ in range(4):
-        h=.5*h+.125*sum(np.roll(h,d,a) for d in (-1,1) for a in (0,1))
-    # Keep the summit anchored after the last one-cell diffusion.
-    h[512,512]=h.max()+.001
-    # Recompute drainage at the final submerged boundary.
-    post=subprocess.check_output(['node',str(src/'erosion.cjs'),'0','0'],input=h.astype('<f8').tobytes())
-    h,area=np.frombuffer(post,'<f8').reshape(2,N,N)
-    return h*(477/h.max()),area
-
-def reduce_grid(h):
+    r=np.hypot(i-512,j-512)*2300/1023
+    h=h*(477/h.max())
+    w=np.clip((850-r)/125,0,1)
+    h=h*w*w*(3-2*w)-np.clip((r-800)/350,0,1)*10
+    raw=subprocess.check_output(['node',str(src/'erosion.cjs'),'0','1024'],input=np.stack((h,lift,k,sc)).astype('<f8').tobytes())
+    area=np.frombuffer(raw,'<f8').reshape(2,1024,1024)[1]
+    return h,area
+def reduce_grid(h,splits=4050):
     # Dyadic subdivision by departure from local linear interpolation.
     # Shared boundary samples prevent T-junctions between unequal cells.
     L=1024
@@ -77,7 +90,7 @@ def reduce_grid(h):
         if j<=peak[0]<=j+w and i<=peak[1]<=i+w:score+=10000
         heapq.heappush(queue,(-score,i,j,w))
     add(0,0,L)
-    for _ in range(4050):
+    for _ in range(splits):
         item=heapq.heappop(queue)
         frozen=[]
         while item[3]<=2:
@@ -96,12 +109,11 @@ def reduce_grid(h):
     points=[]
     index={}
     faces=[]
-    ca,sa=901/hypot(901,644),644/hypot(901,644)
     def point(i,j):
         if (i,j) not in index:
             index[i,j]=len(points)
             x,z=a[j,i],b[j,i]
-            points.append((1150*(ca*x-sa*z),grid[j,i],1150*(sa*x+ca*z),(512.5+511.5*x)/1024,(512.5+511.5*z)/1024))
+            points.append((1150*x,grid[j,i],1150*z,(512.5+511.5*x)/1024,(512.5+511.5*z)/1024))
         return index[i,j]
     for _,i,j,w in sorted(queue):
         c=point(i+w//2,j+w//2)
