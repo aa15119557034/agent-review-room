@@ -259,6 +259,32 @@ B12～B20 收件结果：B12、B13、B14 装了；B15 的伞架和 B19 的院子
 - 交 `weeds/weeds.glb`：`ivy-wall-a`（贴墙一米宽一片）、`weed-crack-a`～`weed-crack-c`（水沟缝、墙脚）、`dandelion-a`、`fallen-petals-a`（落花堆，平铺）。
 - 每件 ≤ 1.5 千三角面。
 
+## 第六张清单 B26～B29（2027-01-01 追加，给 Godot 版）
+
+第五张的结果：B21、B22、B24 全部收下；B23 收针叶树和针叶丛，阔叶放弃；B25 只剩墙藤一轮。
+
+**每项开工前先和现在的样子并排比**（街景截图在 `evidence/`，Godot 版的图在 #350）。如果现有的已经更细，就写一句「不做」跳到下一项，不算没完成。Godot 线程提了更急的东西，会插到前面。交法、约定、自查照旧，一项一个草稿 PR。
+
+### B26 住宅和店铺的侧墙零件（先做，大白墙最显眼）
+
+- 交 `wall-parts/wall-parts.glb`：`downpipe`（雨水管，可重复的一段、弯头、落水口各一）、`gutter`（檐沟一段和端头）、`vent-hood-a`、`vent-hood-b`、`meter-box`（电表箱带管线）、`conduit`（墙面管线一段和转角）、`small-window-a`、`small-window-b`（带窗框、窗台、格栅）、`siding-trim`（外墙板的转角收边和腰线一段）。
+- 能重复的段两端要对得上，长度写进 NOTES.md；每件 ≤ 2 千三角面。
+
+### B27 瓦屋顶的边和脊
+
+- 交 `roof-parts/roof-parts.glb`：`eave-tile`（檐口瓦一段）、`ridge-tile`（脊瓦一段）、`ridge-end`（鬼瓦端头，原创纹样）、`gable-edge`（山墙边瓦一段）、`roof-valley`（斜沟一段）、`snow-guard`（雪止一段）。
+- 瓦的弧面分段要够，一段 0.9 米左右，能直接接起来；每段 ≤ 3 千三角面，`-lod1` ≤ 600。
+
+### B28 店里店外看得见的货
+
+- 交 `shop-goods/shop-goods.glb`，按篮、按盘成组：`bread-tray-a`、`bread-tray-b`、`wagashi-tray-a`、`wagashi-tray-b`（樱饼、团子、大福）、`cake-case-row`（蛋糕一排）、`flower-bucket-a`～`flower-bucket-c`（花桶里成束的花）、`book-stack`、`tea-set`。
+- 花束照 B21 第二轮的叶片做法；每组 ≤ 5 千三角面。包装和价签留空。
+
+### B29 街尾海边
+
+- 交 `seaside/seaside.glb`：`seawall`（防波堤一段）、`sea-rail`（栏杆一段和端柱）、`tetrapod`（消波块，单块，能堆）、`bollard-mooring`（系船柱）、`small-boat-a`（小渔船）、`float-net`（浮球和渔网一堆）、`steps`（下海台阶）。
+- 船 ≤ 1 万，消波块 ≤ 500，其余 ≤ 3 千三角面。
+
 ## 已经做过的，不要重做
 
 白色小货车、店铺二楼（窗、花箱、栏杆、空调外机）、街尾海边（护栏、长椅、转弯镜、箭头牌、救生圈、松树）、圆筒邮筒、消防栓、池岸石、池沿、石灯笼、睡莲、池边枫树、锦鲤、绿篱叶片、公寓楼梯间；以及 B1～B15 的全部内容。
