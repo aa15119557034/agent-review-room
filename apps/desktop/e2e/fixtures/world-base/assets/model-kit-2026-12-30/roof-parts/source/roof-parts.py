@@ -27,30 +27,70 @@ def barrel(x,y,z,r,h,L,c,front=False):
     for j,row in enumerate(rings):
         for i in range(n):
             m.quad(*([row[i],row[i+1],row[-i-2],row[-i-1]][::1 if j==0 else -1]))
+def wave(x):
+    a=tau*x/.30
+    return .045+.026*cos(a)+.006*sin(2*a)
+def tiled(width,rows):
+    count=round(width/.3)*(4 if lod and rows==4 else 5 if lod else 21)
+    grid=np.linspace(-width/2,width/2,count+1)
+    for j in range(rows):
+        z=j*.25-rows*.125
+        path=[(0,0),(.245,.021),(.25,0)] if lod else [(0,0),(.237,.021),(.245,.019),(.25,0)]
+        for k in range(1,len(path)):
+            strip=[]
+            for dz,dy in path[k-1:k+1]:
+                row=[]
+                for x in grid:
+                    a=tau*(x)/.30
+                    slope=(.026*sin(a)-.012*cos(2*a))*tau/.30
+                    normal=unit(V(slope,1,(-.09 if k==1 else 2)))
+                    row.append(m.point(V(x,wave(x)+dy,z+dz),normal,uv(1 if k==1 else 0)))
+                strip.append(row)
+            a,b=strip
+            for i in range(count):m.quad(a[i],b[i],b[i+1],a[i+1])
+            for idx in [0,-1]:
+                left,right=m.p[a[idx]],m.p[b[idx]]
+                points=[left,right,V(right[0],0,right[2]),V(left[0],0,left[2])]
+                m.face(points if idx==-1 else points[::-1],[uv(3)]*4)
+        m.face([V(-width/2,0,z),V(width/2,0,z),V(width/2,0,z+.25),V(-width/2,0,z+.25)],[uv(3)]*4)
+    for x0,x1 in zip(grid,grid[1:]):
+        for sign in [-1,1]:
+            path=[V(x0,0,.125*rows*sign),V(x1,0,.125*rows*sign),V(x1,wave(x1),.125*rows*sign),V(x0,wave(x0),.125*rows*sign)]
+            m.face(path if sign>0 else path[::-1],[uv(0)]*4)
+    if rows==1:
+        for x in [-.30,0,.30]:
+            pipe(m,[V(x,.042,.122),V(x,.042,.149)],.033,1,12 if lod else 32)
+            if not lod:arc(m,V(x,.042,.151),.024,.003,2,count=24,k=4)
 for lod in [False,True]:
     suffix='-lod1' if lod else ''
     m=Mesh()
-    box(0,0,-.104,.90,.039,.277,3)
+    box(0,-.035,-.104,.90,.025,.277,3)
     for x in [-.30,0,.30]:
         previous=[]
         for dx in np.linspace(-.5,.5,5 if lod else 17):
             row=[]
             for dy,dz in [(.014,.021),(.014,-.241),(-.014,-.241),(-.014,.021)]:
-                q=V(x+dx*.296,.011+.097*dx*dx+dy,dz)
-                row.append(m.point(q,unit(V(-.66*dx,1,0))*np.sign(dy),uv(1)))
+                q=V(x+dx*.296,.012+.027*cos(tau*dx)+dy,dz)
+                row.append(m.point(q,unit(V(.573*sin(tau*dx),1,0))*np.sign(dy),uv(1)))
             if previous:
                 for k in range(4):m.quad(previous[k-1],row[k-1],row[k],previous[k])
             else:m.quad(*row[::-1])
             previous=row
         m.quad(*row)
         if not lod:
-            box(x,.002,.022,.289,.032,.023,2,.006)
+            box(x,-.033,.022,.289,.028,.023,2,.006)
         barrel(x,.026,-.077,.069,.065,.332,1,True)
         pipe(m,[V(x,.032,.079),V(x,.032,.099)],.065,0,10 if lod else 32)
         if not lod:
             arc(m,V(x,.032,.10),.052,.005,2,count=28)
             pipe(m,[V(x,.032,.098),V(x,.032,.106)],.023,1,24)
+    pack('eave-tile-temple'+suffix,m)
+    m=Mesh()
+    tiled(.90,1)
     pack('eave-tile'+suffix,m)
+    m=Mesh()
+    tiled(1.20,4)
+    pack('roof-field'+suffix,m)
     m=Mesh()
     for y,d,c in [(.024,.28,0),(.072,.239,2),(.117,.193,0)]:
         box(0,y,0,.9,.044,d,c)
