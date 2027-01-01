@@ -144,6 +144,10 @@ export function makeProps(H) {
   };
   /** dwarf pine / cloud-pruned niwaki (矮松) — trunk + flat-bottomed cloud pads */
   P.pine = (F, x, y, z, s, r) => {
+    // Modelled trees stand in for these; the builder below still draws its random numbers.
+    const greens = ctx.services.greens;
+    const p = greens && F.w(x, y, z);
+    if (greens?.near(p)) { greens.add('pine', p.x, p.y, p.z, s, (x * 7.3 + z * 3.1) % 6.283); F = greens.mute(F); }
     const lean = (r() - 0.5) * 0.5;
     const hi = (H.lod ?? 2) >= 2;
     F.cyl(M.plain, '#6b5244', 0.07 * s, 0.9 * s, x, y + 0.45 * s, z, { rz: lean, seg: 6, rTop: 0.05 * s });
@@ -170,6 +174,10 @@ export function makeProps(H) {
   };
   /** garden tree: kind = 'maple'|'olive'|'osmanthus'|'camellia'|'round' */
   P.tree = (F, x, y, z, s, r, kind = 'round') => {
+    // Modelled trees stand in for these; the builder below still draws its random numbers.
+    const greens = ctx.services.greens;
+    const p = greens && F.w(x, y, z);
+    if (greens?.near(p)) { greens.add(kind, p.x, p.y, p.z, s, (x * 7.3 + z * 3.1) % 6.283); F = greens.mute(F); }
     const hi = (H.lod ?? 2) >= 2;
     const tc = kind === 'olive' ? '#8f887a' : kind === 'maple' ? '#7a6252' : '#6e5646';
     // species silhouettes: [trunk h, canopy radius, canopy squash, blob count, palette]
@@ -331,6 +339,16 @@ export function makeProps(H) {
     F.cyl(M.plain, '#efe7ea', 0.075, w, x, y + 0.04, z, { rz: Math.PI / 2, seg: 8 });
     for (const s of [-0.3, 0.3]) F.box(M.plain, '#6a8fc0', 0.05, 0.14, 0.24, x + s, y + 0.02, z);
   };
+  /** stand with three umbrellas */
+  P.umbrellas = (F, x, y, z, r) => {
+    F.cyl(M.plain, pick(r, ['#8a8f96', '#6b5a4c', '#c9c2b2']), 0.12, 0.45, x, y + 0.225, z, { seg: 8 });
+    for (let i = 0; i < 3; i++) {
+      const c = pick(r, ['#3f5f8f', '#e9e4da', '#c84a57', '#4f7a52', '#e8b84a', '#3a3346']);
+      const a = (i - 1) * 0.22;
+      F.cyl(M.plain, c, 0.035, 0.75, x + Math.sin(a) * 0.18, y + 0.5, z + (i - 1) * 0.04, { rz: a, seg: 6, rTop: 0.012 });
+      F.box(M.plain, '#6b5244', 0.02, 0.1, 0.06, x + Math.sin(a) * 0.36, y + 0.9, z + (i - 1) * 0.04, { rz: a });
+    }
+  };
   /** doorstep life around the porch (face frame of the entrance) */
   P.doorstep = (F, du, dw, top, pw, pd, S) => {
     const r = S.rng;
@@ -341,15 +359,7 @@ export function makeProps(H) {
     const side = du > 0 ? -1 : 1; // put stuff on the side away from the lamp
     const sx = du + side * (pw / 2 - 0.25);
     // umbrella stand + umbrellas
-    if (r() < 0.65) {
-      F.cyl(M.plain, pick(r, ['#8a8f96', '#6b5a4c', '#c9c2b2']), 0.12, 0.45, sx, top + 0.225, 0.3, { seg: 8 });
-      for (let i = 0; i < 3; i++) {
-        const c = pick(r, ['#3f5f8f', '#e9e4da', '#c84a57', '#4f7a52', '#e8b84a', '#3a3346']);
-        const a = (i - 1) * 0.22;
-        F.cyl(M.plain, c, 0.035, 0.75, sx + Math.sin(a) * 0.18, top + 0.5, 0.3 + (i - 1) * 0.04, { rz: a, seg: 6, rTop: 0.012 });
-        F.box(M.plain, '#6b5244', 0.02, 0.1, 0.06, sx + Math.sin(a) * 0.36, top + 0.9, 0.3 + (i - 1) * 0.04, { rz: a });
-      }
-    }
+    if (r() < 0.65) P.umbrellas(F, sx, top, 0.3, r);
     // a folded umbrella left leaning by the door (折りたたみ傘)
     if (r() < 0.22) { const ux = du + side * (dw / 2 + 0.12); F.cyl(M.plain, pick(r, ['#3f5f8f', '#c84a57', '#6b5a8a', '#4f7a52']), 0.028, 0.62, ux, top + 0.3, 0.07, { rz: side * 0.14, rx: -0.1, seg: 6, rTop: 0.012 }); F.box(M.plain, '#3a3346', 0.025, 0.08, 0.025, ux - side * 0.04, top + 0.64, 0.04); }
     // parcel / cardboard box
@@ -446,6 +456,7 @@ export function makeProps(H) {
     F.box(M.atlas, '#ffffff', 0.5, 0.3, 0.02, x + 0.5, y + 0.8, z + 0.47, at('gomi_sign'));
     if (r() < 0.6) for (let i = 0; i < 2; i++) F.raw(M.plain, '#eeeae0', blobRaw(i + 2, 0), x - 0.4 + i * 0.35, y + 0.2, z - 0.1, { sx: 0.4, sy: 0.38, sz: 0.35 });
   };
+  ctx?.services?.yardKit?.furnish(P, M);
   if (globalThis.__plantStats) { const S = globalThis.__plantStats; for (const k of ['bush','hedge','pine','nandina','tree','pot','planter','sillPot','bonsaiShelf']) { const fn = P[k]; P[k] = (...a) => { const t0 = H.gb.tris; const depth = (S._d = (S._d||0)+1); const res = fn(...a); S._d--; if (depth === 1) { S[k] = (S[k]||0) + H.gb.tris - t0; S[k+'#'] = (S[k+'#']||0)+1; } return res; }; } }
   return P;
 }

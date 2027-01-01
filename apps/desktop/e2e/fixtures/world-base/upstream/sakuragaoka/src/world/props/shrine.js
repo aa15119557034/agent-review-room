@@ -22,6 +22,25 @@ export function buildShrine(ctx, H) {
   const cWalk = (lx, lz, w, d, lrot, top) => { const p = W(lx, lz); physics.addWalkBox(p.x, p.z, w, d, f.rotY + lrot, top); };
   const sub = (lx, y, lz, rot = 0) => { const g = new THREE.Group(); g.position.set(lx, y, lz); g.rotation.y = rot; root.add(g); return g; };
   const rnd = ctx.rng('props.shrine');
+  // Modelled pieces stand in for the ones below (their collisions stay); the builders then draw nothing.
+  const kit = ctx.services.shrineKit, own = (k) => (kit ? kit.mute(k) : k);
+  const model = (name, lx, y, lz, rot = 0) => {
+    if (!kit) return;
+    const p = W(lx, lz);
+    kit.add(name, new THREE.Matrix4().makeRotationY(f.rotY + rot).setPosition(p.x, y, p.z));
+  };
+  const letter = (g, name, map) => { // the original lettering on the blank board of the model
+    if (!kit) return;
+    const b = kit.boards[name], c = b.getCenter(new THREE.Vector3());
+    ctx.kit(g).plane(b.max.x - b.min.x, b.max.y - b.min.y, mat.toon('#ffffff', { map, paint: 0.01 }), [c.x, c.y, b.max.z + 0.004]).castShadow = false;
+  };
+
+  const wood = ctx.services.shrineWood, quiet = (k) => (wood ? wood.mute(k) : k);
+  const timber = (name, lx, y, lz, rot = 0, length = 1) => {
+    if (!wood) return;
+    const p = W(lx, lz);
+    wood.add(name, new THREE.Matrix4().makeRotationY(f.rotY + rot).scale(new THREE.Vector3(1, 1, length)).setPosition(p.x, y, p.z));
+  };
 
   // ---------------------------------------------------------------- materials
   const M = {
@@ -127,9 +146,10 @@ export function buildShrine(ctx, H) {
     const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz), ang = Math.atan2(dx, dz);
     for (let i = 0; i <= n; i++) {
       if ((i === 0 && skipA) || (i === n && skipB)) continue;
-      const t = i / n; K.mesh(postG, M.stone, [a[0] + dx * t, FB, a[1] + dz * t]);
+      const t = i / n; timber('fence-post', a[0] + dx * t, FB, a[1] + dz * t, ang); quiet(K).mesh(postG, M.stone, [a[0] + dx * t, FB, a[1] + dz * t]);
     }
-    for (const h of [0.17, 0.47]) K.mesh(tiledBox(0.055, 0.06, len, 0.8), M.stone, [(a[0] + b[0]) / 2, FB + h, (a[1] + b[1]) / 2], [0, ang, 0]);
+    for (let i = 0; i < n; i++) timber('fence-rail', a[0] + dx * (i + 0.5) / n, FB, a[1] + dz * (i + 0.5) / n, ang, len / n);
+    for (const h of [0.17, 0.47]) quiet(K).mesh(tiledBox(0.055, 0.06, len, 0.8), M.stone, [(a[0] + b[0]) / 2, FB + h, (a[1] + b[1]) / 2], [0, ang, 0]);
     const p = W((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
     physics.addBox(p.x, p.z, 0.16, len, f.rotY + ang, tb, FB + 0.68);
   };
@@ -141,10 +161,11 @@ export function buildShrine(ctx, H) {
   // donor names on a few front posts (奉納 …)
   [[-4.04, 0], [-3.07, 1], [2.97, 2], [4.04, 3]].forEach(([lx, i]) => K.plane(0.075, 0.3, mat.decal('#ffffff', { map: tx.kennoTex[i], transparent: true }), [lx, FB + 0.3, -0.76 + 0.057]));
   // 社号標 (shrine-name pillar) and the south gate pillar
-  K.mesh(tiledBox(0.44, 0.12, 0.44, 0.8), M.coping, [-1.0, FB + 0.06, -0.76]);
-  K.mesh(tiledBox(0.27, 1.34, 0.27, 0.8), M.stone, [-1.0, FB + 0.12 + 0.67, -0.76]);
-  K.mesh(new THREE.CylinderGeometry(0.01, 0.19, 0.08, 4).rotateY(Math.PI / 4), M.stone, [-1.0, FB + 0.12 + 1.34 + 0.04, -0.76]);
-  K.plane(0.19, 1.14, mat.decal('#ffffff', { map: tx.shagou, transparent: true }), [-1.0, FB + 0.12 + 0.69, -0.76 + 0.1375]);
+  timber('name-pillar', -1.0, FB, -0.76);
+  quiet(K).mesh(tiledBox(0.44, 0.12, 0.44, 0.8), M.coping, [-1.0, FB + 0.06, -0.76]);
+  quiet(K).mesh(tiledBox(0.27, 1.34, 0.27, 0.8), M.stone, [-1.0, FB + 0.12 + 0.67, -0.76]);
+  quiet(K).mesh(new THREE.CylinderGeometry(0.01, 0.19, 0.08, 4).rotateY(Math.PI / 4), M.stone, [-1.0, FB + 0.12 + 1.34 + 0.04, -0.76]);
+  K.plane(0.19, 1.14, mat.decal('#ffffff', { map: tx.shagou, transparent: true }), [-1.0, FB + 0.12 + 0.69, -0.76 + (wood ? 0.141 : 0.1375)]);
   cBox(-1.0, -0.76, 0.44, 0.44, 0, tb, FB + 1.55);
   K.mesh(tiledBox(0.3, 0.1, 0.3, 0.8), M.coping, [1.8, FB + 0.05, -0.76]);
   K.mesh(tiledBox(0.2, 0.86, 0.2, 0.8), M.stone, [1.8, FB + 0.1 + 0.43, -0.76]);
@@ -153,7 +174,8 @@ export function buildShrine(ctx, H) {
 
   // ---------------------------------------------------------------- torii (稲荷鳥居: vermilion, black kasagi, daiwa rings)
   {
-    const g = sub(0.4, TY, -1.3); const k = ctx.kit(g);
+    const g = sub(0.4, TY, -1.3); const k = own(ctx.kit(g));
+    model('shrine-torii', 0.4, TY, -1.3); letter(g, 'shrine-torii', tx.gaku);
     const lean = 1.4 * DEG;
     for (const s of [-1, 1]) {
       const x = s * 1.05;
@@ -175,7 +197,8 @@ export function buildShrine(ctx, H) {
 
   // ---------------------------------------------------------------- stone lanterns (石灯籠)
   for (const lx of [-0.82, 1.62]) {
-    const g = sub(lx, TY, -2.95); const k = ctx.kit(g);
+    const g = sub(lx, TY, -2.95); const k = own(ctx.kit(g));
+    model('shrine-lantern', lx, TY, -2.95);
     k.cyl(0.3, 0.32, 0.13, M.stone, [0, 0.065, 0], null, 6);
     k.cyl(0.22, 0.26, 0.1, M.stone, [0, 0.18, 0], null, 6);
     k.cyl(0.085, 0.095, 0.62, M.stone, [0, 0.54, 0], null, 12);
@@ -209,7 +232,9 @@ export function buildShrine(ctx, H) {
 
   // ---------------------------------------------------------------- 手水鉢 (hand-washing basin)
   {
-    const g = sub(2.95, TY, -2.35, -Math.PI / 2); const k = ctx.kit(g);
+    const g = sub(2.95, TY, -2.35, -Math.PI / 2); const k = own(ctx.kit(g));
+    model('shrine-basin', 2.95, TY, -2.35, -Math.PI / 2);
+    if (kit) ctx.kit(g).plane(0.8, 0.42, M.water, [kit.water.x, kit.water.y, kit.water.z], [-Math.PI / 2, 0, 0]).castShadow = false;
     k.mesh(tiledBox(1.0, 0.2, 0.62, 0.8), M.coping, [0, 0.1, 0]);
     const bw = mat.toon('#ffffff', { map: tx.stone, paint: 0.05 });
     for (const s of [-1, 1]) k.mesh(tiledBox(0.9, 0.42, 0.07, 0.8), bw, [0, 0.41, s * 0.225]);
@@ -235,10 +260,11 @@ export function buildShrine(ctx, H) {
 
   // ---------------------------------------------------------------- hokora on a stone base + offering box + bell
   {
-    K.mesh(tiledBox(1.9, 0.28, 1.5, 0.8), M.coping, [0.4, TY + 0.14, -12.55]);
-    K.mesh(tiledBox(1.5, 0.34, 1.16, 0.8), M.stone, [0.4, TY + 0.28 + 0.17, -12.7]);
+    model('shrine-hokora', 0.4, TY, -12.55);
+    own(K).mesh(tiledBox(1.9, 0.28, 1.5, 0.8), M.coping, [0.4, TY + 0.14, -12.55]);
+    own(K).mesh(tiledBox(1.5, 0.34, 1.16, 0.8), M.stone, [0.4, TY + 0.28 + 0.17, -12.7]);
     cBox(0.4, -12.55, 1.9, 1.5, 0, TY - 0.2, TY + 1.8);
-    const g = sub(0.4, TY + 0.62, -12.74); g.scale.setScalar(1.18); const k = ctx.kit(g);
+    const g = sub(0.4, TY + 0.62, -12.74); g.scale.setScalar(1.18); const k = own(ctx.kit(g));
     k.box(1.0, 0.06, 0.9, M.woodDark, [0, 0.03, 0]);
     k.box(0.7, 0.6, 0.5, M.wood, [0, 0.36, -0.08]);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.05, 0.62, 0.05, M.woodDark, [sx * 0.36, 0.37, -0.08 + sz * 0.26]);
@@ -270,7 +296,8 @@ export function buildShrine(ctx, H) {
     k.cyl(0.06, 0.05, 0.02, M.porcelain, [0, 0.01, 0.36], null, 14);
     k.sphere(0.035, M.porcelain, [0, 0.025, 0.36], 10).scale.y = 0.5;
     // 賽銭箱
-    const sb = sub(0.4, TY + 0.03, -11.43); const s = ctx.kit(sb);
+    const sb = sub(0.4, TY + 0.03, -11.43); const s = own(ctx.kit(sb));
+    model('shrine-saisen', 0.4, TY + 0.03, -11.43); letter(sb, 'shrine-saisen', tx.saisen);
     s.box(0.62, 0.34, 0.38, M.woodDark, [0, 0.2, 0]);
     s.box(0.66, 0.035, 0.42, M.woodMid, [0, 0.385, 0]);
     for (let i = 0; i < 6; i++) s.box(0.56, 0.035, 0.035, M.woodMid, [0, 0.41, -0.15 + i * 0.06], [Math.PI / 4, 0, 0]);
@@ -282,19 +309,21 @@ export function buildShrine(ctx, H) {
 
   // ---------------------------------------------------------------- inari fox pair (key / jewel) on pedestals
   [[-0.85, 0.32, 'jewel'], [1.65, -0.32, 'key']].forEach(([lx, rot, holds]) => {
-    const g = sub(lx, TY + 0.02, -10.35); const k = ctx.kit(g);
+    const g = sub(lx, TY + 0.02, -10.35); const k = own(ctx.kit(g));
+    model(`shrine-fox-${holds}`, lx, TY + 0.02, -10.35, rot);
     k.mesh(tiledBox(0.52, 0.12, 0.52, 0.8), M.coping, [0, 0.06, 0]);
     k.mesh(tiledBox(0.38, 0.58, 0.38, 0.8), M.stone, [0, 0.12 + 0.29, 0]);
     k.mesh(tiledBox(0.46, 0.08, 0.46, 0.8), M.coping, [0, 0.74, 0]);
     const fg = new THREE.Group(); fg.position.set(0, 0.78, 0); fg.rotation.y = rot; fg.scale.setScalar(1.12); g.add(fg);
-    fox(ctx, ctx.kit(fg), M, ell, holds);
+    fox(ctx, own(ctx.kit(fg)), M, ell, holds);
     cBox(lx, -10.35, 0.52, 0.52, 0, TY - 0.2, TY + 1.5);
   });
 
   // ---------------------------------------------------------------- jizo shelter (地蔵堂) with three jizo, pinwheels
   {
     const JX = 3.3, JZ = -8.0, JR = -Math.PI / 2;
-    const g = sub(JX, TY, JZ, JR); const k = ctx.kit(g);
+    const g = sub(JX, TY, JZ, JR); const k = quiet(ctx.kit(g));
+    timber('jizo-shelter', JX, TY, JZ, JR);
     k.mesh(tiledBox(1.7, 0.2, 0.86, 0.8), M.coping, [0, 0.1, 0]);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.07, 1.45, 0.07, M.woodDark, [sx * 0.76, 0.2 + 0.725, sz * 0.36]);
     k.box(1.52, 1.34, 0.03, M.wood, [0, 0.2 + 0.67, -0.365]);
@@ -308,11 +337,11 @@ export function buildShrine(ctx, H) {
     k.box(1.98, 0.05, rl, M.slate, [0, 1.84, -0.315], [-ra, 0, 0]);
     k.box(2.0, 0.06, 0.09, M.roofTin, [0, 2.03, 0]);
     k.box(0.14, 0.36, 0.02, M.woodDark, [0, 1.38, 0.395]);
-    k.plane(0.113, 0.34, mat.toon('#ffffff', { map: tx.jizoPlaque, paint: 0.02 }), [0, 1.38, 0.4065]);
+    ctx.kit(g).plane(0.113, 0.34, mat.toon('#ffffff', { map: tx.jizoPlaque, paint: 0.02 }), [0, wood ? 1.39 : 1.38, wood ? 0.411 : 0.4065]);
     // jizo statues
     [[-0.5, 0.86, false], [0.0, 1.0, true], [0.5, 0.78, false]].forEach(([x, s, cap], i) => {
       const jg = new THREE.Group(); jg.position.set(x, 0.2, -0.04); jg.rotation.y = (i - 1) * -0.08; g.add(jg);
-      jizo(ctx, ctx.kit(jg), M, ell, s, cap);
+      jizo(ctx, quiet(ctx.kit(jg)), M, ell, s, cap);
     });
     // offerings: flower vases, a cup, a small incense stand
     for (const [x, cols] of [[-0.25, ['#f2b5c8', '#f7e3a0', '#ffffff']], [0.27, ['#e9a1c0', '#b9d6f0', '#f7e3a0']]]) {
@@ -334,7 +363,8 @@ export function buildShrine(ctx, H) {
   // ---------------------------------------------------------------- ema rack (絵馬掛所)
   {
     const EX = -3.25, EZ = -9.7, ER = Math.PI / 2;
-    const g = sub(EX, TY, EZ, ER); const k = ctx.kit(g);
+    const g = sub(EX, TY, EZ, ER); const tablets = ctx.kit(g), k = quiet(tablets);
+    timber('ema-rack', EX, TY, EZ, ER);
     for (const sx of [-1, 1]) { k.mesh(tiledBox(0.2, 0.1, 0.2, 0.8), M.coping, [sx * 0.74, 0.05, 0]); k.box(0.08, 1.82, 0.08, M.woodDark, [sx * 0.74, 0.1 + 0.91, 0]); }
     const ra = Math.atan2(0.15, 0.32), rl = Math.hypot(0.32, 0.15);
     k.box(1.84, 0.04, rl, M.woodDark, [0, 1.99, 0.16], [ra, 0, 0]);
@@ -342,7 +372,7 @@ export function buildShrine(ctx, H) {
     k.box(1.86, 0.05, 0.07, M.woodMid, [0, 2.07, 0]);
     k.box(1.56, 0.08, 0.06, M.woodDark, [0, 1.9, 0]);
     k.box(0.54, 0.14, 0.02, M.woodMid, [0, 1.76, 0.03]);
-    k.plane(0.5, 0.125, mat.toon('#ffffff', { map: tx.emaSign, paint: 0.02 }), [0, 1.76, 0.0405]);
+    tablets.plane(0.5, 0.125, mat.toon('#ffffff', { map: tx.emaSign, paint: 0.02 }), [0, 1.76, wood ? 0.044 : 0.0405]);
     const bars = [0.95, 1.24, 1.53];
     for (const y of bars) k.box(1.44, 0.035, 0.035, M.woodMid, [0, y, 0]);
     let cell = 0;
@@ -355,9 +385,9 @@ export function buildShrine(ctx, H) {
           if (rnd() < (side < 0 ? 0.15 : 0.06)) continue;
           const x = -0.64 + (i + (side < 0 ? 0.5 : 0)) * (1.28 / (n - 0.5)) + (rnd() - 0.5) * 0.03;
           const c = (cell++ * 7 + bi * 3) % tx.wishes;
-          const e = k.mesh(getEma(c), M.ema, [x, by - 0.108 - (i % 3) * 0.006, side * (0.024 + (i % 2) * 0.009)], [side * 0.06 + (rnd() - 0.5) * 0.06, side < 0 ? Math.PI + (rnd() - 0.5) * 0.2 : (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.22]);
+          const e = tablets.mesh(getEma(c), M.ema, [x, by - 0.108 - (i % 3) * 0.006, side * (0.024 + (i % 2) * 0.009)], [side * 0.06 + (rnd() - 0.5) * 0.06, side < 0 ? Math.PI + (rnd() - 0.5) * 0.2 : (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.22]);
           e.castShadow = false;
-          k.cyl(0.0025, 0.0025, 0.06, M.cord, [x, by - 0.025, side * 0.022], [side * 0.3, 0, 0], 4).castShadow = false;
+          tablets.cyl(0.0025, 0.0025, 0.06, M.cord, [x, by - 0.025, side * 0.022], [side * 0.3, 0, 0], 4).castShadow = false;
         }
       }
     });
@@ -366,14 +396,15 @@ export function buildShrine(ctx, H) {
 
   // ---------------------------------------------------------------- community notice board (last year's 夏まつり poster)
   {
-    const g = sub(-3.0, TY, -1.38, 0.06); const k = ctx.kit(g);
+    const g = sub(-3.0, TY, -1.38, 0.06); const paper = ctx.kit(g), k = quiet(paper);
+    timber('notice-board', -3.0, TY, -1.38, 0.06);
     for (const sx of [-1, 1]) k.box(0.07, 1.95, 0.07, M.woodDark, [sx * 0.7, 0.975, -0.02]);
     k.box(1.34, 0.86, 0.035, M.woodMid, [0, 1.25, 0]);
-    k.plane(1.26, 0.78, M.notice, [0, 1.25, 0.0185]);
+    paper.plane(1.26, 0.78, M.notice, [0, 1.25, wood ? 0.022 : 0.0185]);
     k.box(1.4, 0.05, 0.06, M.woodDark, [0, 1.7, 0.01]); k.box(1.4, 0.05, 0.06, M.woodDark, [0, 0.8, 0.01]);
     for (const sx of [-1, 1]) k.box(0.05, 0.95, 0.06, M.woodDark, [sx * 0.675, 1.25, 0.01]);
     k.box(0.96, 0.13, 0.03, M.woodDark, [0, 1.8, 0]);
-    k.plane(0.9, 0.1125, M.noticeHead, [0, 1.8, 0.0155]);
+    paper.plane(0.9, 0.1125, M.noticeHead, [0, 1.8, wood ? 0.019 : 0.0155]);
     k.box(1.6, 0.035, 0.36, M.roofTin, [0, 1.92, 0.03], [0.16, 0, 0]);
     const p = W(-3.0, -1.38); physics.addBox(p.x, p.z, 1.5, 0.16, f.rotY + 0.06, TY - 0.2, TY + 1.95);
   }
@@ -503,6 +534,8 @@ function lobeGeo(tone, v) {
 
 function tree(ctx, K, M, pos, trunkH, s, rnd, seed) {
   const [x, y, z] = pos;
+  const greens = ctx.services.greens;
+  if (greens) { const f = ctx.L.lotFrame(ctx.L.lotById('E6')), p = ctx.L.lotToWorld(ctx.L.lotById('E6'), x, z); greens.add(`shrine-${seed}`, p.x, y, p.z, s, f.rotY); K = greens.mute(K); }
   const fm = foliageMaterial(ctx);
   K.mesh(new THREE.CylinderGeometry(0.09 * s, 0.16 * s, trunkH, 10), M.trunk, [x, y + trunkH / 2, z]);
   for (let i = 0; i < 2; i++) { const a = i * 2.6 + seed; K.mesh(new THREE.CylinderGeometry(0.03 * s, 0.06 * s, 1.0 * s, 7), M.trunk, [x + Math.sin(a) * 0.3, y + trunkH * 0.75, z + Math.cos(a) * 0.3], [Math.cos(a) * 0.7, 0, -Math.sin(a) * 0.7]); }
@@ -521,6 +554,8 @@ function tree(ctx, K, M, pos, trunkH, s, rnd, seed) {
 function bush(ctx, K, M, pos, s, rnd, flowers) {
   const [x, y, z] = pos;
   for (let i = 0; i < 4; i++) { rnd(); rnd(); rnd(); } // same RNG draws as the old 4-lobe bush
+  const greens = ctx.services.greens;
+  if (greens) { const f = ctx.L.lotFrame(ctx.L.lotById('E6')), p = ctx.L.lotToWorld(ctx.L.lotById('E6'), x, z); greens.add(flowers ? 'flowers' : 'bush', p.x, y, p.z, s, f.rotY + x); if (flowers) for (let i = 0; i < 27; i++) rnd(); return; }
   const v = Math.floor(s * 100) % 3;
   // camellia / evergreen mound matching the old 4-lobe footprint (~1.1 s wide, ~1.2 s tall)
   const geo = shrubGeometry({ rx: 0.72, ry: 0.7, rz: 0.66, seed: 120 + v * 5, detail: 5, lumps: 0.2, puff: 0.26, colors: EVERGREEN.mid });

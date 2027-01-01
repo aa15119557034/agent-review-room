@@ -154,7 +154,7 @@ export async function build(ctx) {
 
   // ================================================================== DECAL BUILDERS
   const lineB = new MeshBuilder(true), paintB = new MeshBuilder(true), glyphB = new MeshBuilder(true), utilB = new MeshBuilder(false), utilTopB = new MeshBuilder(false);
-  const C_WHITE = colOf('#e7e5de'), C_ORANGE = colOf('#e59b3c'), C_YELLOW = colOf('#e4c14a'), C_GREEN = colOf('#86b494');
+  const C_WHITE = colOf('#f4f4f4'), C_ORANGE = colOf('#e59b3c'), C_YELLOW = colOf('#e4c14a'), C_GREEN = colOf('#86b494');
   const LINE_LIFT = 0.006, GLYPH_LIFT = 0.007, UTIL_LIFT = 0.004;
   /** ribbon along a 2D polyline */
   function strip(B, pts, w, col, lift = LINE_LIFT, hFn = roadY, tile = 0.8) {

@@ -119,18 +119,20 @@ export function buildBike(ctx, K, lot) {
   for (const o of win2) {
     const w = o.a1 - o.a0, h = o.y1 - o.y0, cx = (o.a0 + o.a1) / 2;
     K.window(g, { x: cx, y0: o.y0, z: ZF - 0.07, w, h, frame: mAluDark, glass: mGlass, panes: 2, behind: K.curtain(cx < 0 ? '#e8dfd2' : '#f0e2d8'), behindD: 0.1, sillMat: mTrim });
+    if (ctx.services.shopFittings?.active) continue; // the new windows have their own frames
     B(w + 0.2, 0.05, 0.14, mTrim, [cx, o.y1 + 0.1, ZF + 0.04]);
     for (const sx of [-1, 1]) B(0.05, h + 0.1, 0.05, mTrim, [cx + sx * (w / 2 + 0.07), o.y0 + h / 2, ZF + 0.02]);
   }
   // flower boxes + a hanging towel on the south window — lived-in
   // planter on the left window sill (sits on the sill, in front of the glass)
-  K.box(g, 1.3, 0.15, 0.16, K.m('#b98a6a'), [-1.9, Y1 + 0.97, ZF + 0.1]);
-  K.hedge(g, -1.9, Y1 + 1.03, ZF + 0.1, 1.24, 0.17, 0.15, 7);
-  for (let i = 0; i < 5; i++) K.sph(g, 0.033, K.m(['#f2b5c8', '#f7e28a', '#e9e2f2'][i % 3]), [-2.33 + i * 0.22, Y1 + 1.19, ZF + 0.17], 6);
+  const plain = !ctx.services.shopFittings?.active;
+  if (plain) K.box(g, 1.3, 0.15, 0.16, K.m('#b98a6a'), [-1.9, Y1 + 0.97, ZF + 0.1]);
+  if (plain) K.hedge(g, -1.9, Y1 + 1.03, ZF + 0.1, 1.24, 0.17, 0.15, 7);
+  if (plain) for (let i = 0; i < 5; i++) K.sph(g, 0.033, K.m(['#f2b5c8', '#f7e28a', '#e9e2f2'][i % 3]), [-2.33 + i * 0.22, Y1 + 1.19, ZF + 0.17], 6);
   // AC outdoor unit on a wall bracket left of the window (clear of the sign band)
   K.acUnit(g, -3.58, Y1 + 0.98, ZF + 0.18, 0, false);
-  B(0.84, 0.04, 0.34, mAluDark, [-3.58, Y1 + 0.96, ZF + 0.17]);
-  for (const x of [-3.9, -3.26]) B(0.04, 0.3, 0.04, mAluDark, [x, Y1 + 0.84, ZF + 0.1], [0.8, 0, 0]);
+  if (plain) B(0.84, 0.04, 0.34, mAluDark, [-3.58, Y1 + 0.96, ZF + 0.17]);
+  if (plain) for (const x of [-3.9, -3.26]) B(0.04, 0.3, 0.04, mAluDark, [x, Y1 + 0.84, ZF + 0.1], [0.8, 0, 0]);
   K.pipeRun(g, [[-3.26, Y1 + 1.3, ZF + 0.05], [-3.08, Y1 + 1.3, ZF + 0.05], [-3.08, Y1 + 2.3, ZF + 0.05]], 0.035, K.m('#e7e1d1'));
 
   // ---------------------------------------------------------------- side + back walls, roof (ridge along z)

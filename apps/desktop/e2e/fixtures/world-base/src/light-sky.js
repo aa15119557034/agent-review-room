@@ -1,3 +1,4 @@
+import { startingQuality } from './quality.js';
 import * as THREE from 'three';
 import { streetBeamK } from './wet-road.js';
 import { createCloudVolume } from './light-clouds.js';
@@ -76,7 +77,7 @@ export async function createLabSky({ renderer, scene, island, worldBase, weather
   const table = await (await fetch(read('./light-sky.json'))).json();
   const query = new URLSearchParams(location.search);
   const volume = query.get('clouds') === 'painted' ? null
-    : createCloudVolume(renderer, { 1024: 1024, 2048: 2048 }[query.get('cloudres')] ?? 4096);
+    : createCloudVolume(renderer, { 1024: 1024, 2048: 2048 }[query.get('cloudres') ?? startingQuality().values.clouds] ?? 4096);
   const loader = new THREE.TextureLoader();
   const names = volume ? [] : [...new Set(LOOKS.map((name) => table[name].sheet))];
   const sheets = Object.fromEntries(await Promise.all(names.map(async (name) => {

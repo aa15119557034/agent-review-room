@@ -1,0 +1,559 @@
+{
+ "about": "World metres, Y up, model front +Z. quaternion is x,y,z,w and includes the slope of the road; rotationY (degrees) is the same turn without the slope. The station root stands at stationRoot; local = position - stationRoot. The shop-front items (upper floors) name a node of shop-front.glb and have no slope; they replace the old window, box, rail and air-conditioner boxes of the shops.",
+ "stationRoot": [280, 8, 900],
+ "items": [
+  {
+   "file": "kei-van.glb",
+   "position": [280.8557, 9.89, 972.2148],
+   "rotationY": 186.165,
+   "quaternion": [-0.000748, 0.998457, -0.013895, -0.053764],
+   "scale": 1,
+   "replaces": "group named keiVan"
+  },
+  {
+   "file": "kei-van.glb",
+   "position": [282.1, 8.218, 912.5],
+   "rotationY": 0.0,
+   "quaternion": [-0.013996, 0, 0, 0.999902],
+   "scale": 1,
+   "replaces": "group named keiVan"
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-95x110",
+   "position": [262.92, 8.0852, 907.8],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-220",
+   "position": [263.14, 8.6352, 908.375],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-95x110",
+   "position": [262.92, 8.0619, 906.65],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-220",
+   "position": [263.14, 8.6119, 907.225],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [262.92, 8.2044, 912.3],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-120",
+   "position": [263.1, 8.5044, 912.8],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-95x80",
+   "position": [264.8, 12.1634, 912.8],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-95x80",
+   "position": [264.8, 12.1634, 911.6],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-95x80",
+   "position": [264.8, 12.1634, 910.4],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-wood-160x130",
+   "position": [288.68, 12.3011, 905.1],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "flower-box-160-a",
+   "position": [288.68, 11.9811, 905.1],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-wood-160x130",
+   "position": [288.68, 12.3011, 908.5],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "rail-160x78",
+   "position": [288.68, 12.3011, 908.5],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-wood-160x130",
+   "position": [288.68, 12.3011, 911.9],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "flower-box-160-b",
+   "position": [288.68, 11.9811, 911.9],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-wood-160x140",
+   "position": [293, 12.2012, 903.19],
+   "quaternion": [0, 1, 0, 0]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [297.85, 8.0336, 904.9],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-220",
+   "position": [297.67, 8.3336, 904.4],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [297.85, 8.0504, 906],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-220",
+   "position": [297.67, 8.3504, 905.5],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-wood-140x120",
+   "position": [297.52, 12.3011, 905.8],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-wood-160x193",
+   "position": [297.52, 11.6712, 910.6],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [295.2, 12.0012, 914.08],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-bracket",
+   "position": [295.2, 12.0012, 914.08],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-120",
+   "position": [295.7, 12.3012, 913.9],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-160x110",
+   "position": [272.62, 12.642, 920.45],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "flower-box-160-b",
+   "position": [272.62, 12.322, 920.45],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-160x110",
+   "position": [272.62, 12.642, 917.55],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "flower-box-160-a",
+   "position": [272.62, 12.322, 917.55],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-120x120",
+   "position": [269.6, 12.292, 922.07],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-100x120",
+   "position": [267.7, 12.292, 915.95],
+   "quaternion": [0, 1, 0, 0]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [268, 8.5058, 922.35],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-120",
+   "position": [268.5, 8.8058, 922.17],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [263.75, 8.3584, 917.8],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-220",
+   "position": [263.93, 8.6584, 918.3],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-120x110",
+   "position": [268.4107, 12.9646, 939.9613],
+   "quaternion": [0, 0.01325, 0, 0.99991]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-100x110",
+   "position": [266.7046, 12.9646, 932.2038],
+   "quaternion": [0, 0.99991, 0, -0.01325]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-140x120",
+   "position": [272.972, 13.0646, 938.4399],
+   "quaternion": [0, 0.71641, 0, 0.69768]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-140x120",
+   "position": [272.9058, 13.0646, 935.9408],
+   "quaternion": [0, 0.71641, 0, 0.69768]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-cream-140x120",
+   "position": [272.8395, 13.0646, 933.4417],
+   "quaternion": [0, 0.71641, 0, 0.69768]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [264.6976, 8.7748, 931.9669],
+   "quaternion": [0, 0.99991, 0, -0.01325]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-120",
+   "position": [264.2025, 9.0748, 932.1601],
+   "quaternion": [0, 0.99991, 0, -0.01325]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [262.9476, 8.9355, 938.4055],
+   "quaternion": [0, -0.69768, 0, 0.71641]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-220",
+   "position": [263.1408, 9.2355, 938.9006],
+   "quaternion": [0, -0.69768, 0, 0.71641]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-lattice-110x110",
+   "position": [286.07, 12.359, 915.75],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-lattice-110x110",
+   "position": [286.07, 12.359, 920.75],
+   "quaternion": [0, -0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-grey-140x100",
+   "position": [295.33, 12.309, 917.75],
+   "quaternion": [0, 0.70711, 0, 0.70711]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [291.8, 8.489, 921.77],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-alu-200x105",
+   "position": [286.6597, 13.0877, 941.03],
+   "quaternion": [0, -0.68898, 0, 0.72478]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "rail-200x50",
+   "position": [286.6597, 13.0877, 941.03],
+   "quaternion": [0, -0.68898, 0, 0.72478]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-alu-200x105",
+   "position": [286.8521, 13.0877, 944.8251],
+   "quaternion": [0, -0.68898, 0, 0.72478]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "rail-200x50",
+   "position": [286.8521, 13.0877, 944.8251],
+   "quaternion": [0, -0.68898, 0, 0.72478]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [286.287, 12.3377, 939.9975],
+   "quaternion": [0, -0.68898, 0, 0.72478]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-bracket",
+   "position": [286.287, 12.3377, 939.9975],
+   "quaternion": [0, -0.68898, 0, 0.72478]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-grey-150x100",
+   "position": [296.2657, 13.0877, 941.6946],
+   "quaternion": [0, 0.72478, 0, 0.68898]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-alu-200x105",
+   "position": [273.8667, 13.6723, 955.9742],
+   "quaternion": [0, 0.73441, 0, 0.67871]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "flower-box-130",
+   "position": [273.8667, 13.3523, 955.9742],
+   "quaternion": [0, 0.73441, 0, 0.67871]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-alu-200x105",
+   "position": [273.5676, 13.6723, 952.186],
+   "quaternion": [0, 0.73441, 0, 0.67871]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [274.2482, 13.7023, 957.6294],
+   "quaternion": [0, 0.73441, 0, 0.67871]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-bracket",
+   "position": [274.2482, 13.7023, 957.6294],
+   "quaternion": [0, 0.73441, 0, 0.67871]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-grey-100x90",
+   "position": [269.4605, 13.5223, 950.0979],
+   "quaternion": [0, 0.99922, 0, -0.03939]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "window-grey-180x100",
+   "position": [264.1947, 13.5223, 954.9324],
+   "quaternion": [0, -0.67871, 0, 0.73441]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [267.1735, 9.2907, 950.3537],
+   "quaternion": [0, 0.99922, 0, -0.03939]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-80x60",
+   "position": [270.85, 11.632, 922.365],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "shop-front.glb",
+   "node": "ac-duct-120",
+   "position": [271.35, 11.932, 922.185],
+   "quaternion": [0, 0, 0, 1]
+  },
+  {
+   "file": "street-end.glb",
+   "node": "paving",
+   "position": [287, 11.5742, 1031.4],
+   "quaternion": [-0.014, 0, 0, 0.9999],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [269, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [273, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [277, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [281, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [285, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [289, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [293, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [297, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [301, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "sea-rail-400",
+   "position": [305, 11.6394, 1033.55],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "arrow-board",
+   "position": [287, 11.6296, 1033.2],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "traffic-mirror",
+   "position": [282.7, 11.6282, 1033.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "bench",
+   "position": [292.4, 11.6002, 1032.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "bench",
+   "position": [278.4, 11.6002, 1032.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "life-ring",
+   "position": [294.6, 11.6282, 1033.15],
+   "quaternion": [0, 0, 0, 1],
+   "scale": 1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-a",
+   "position": [274.5, 11.7472, 1037.4],
+   "quaternion": [0, 0.19867, 0, 0.98007],
+   "scale": 1.05
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-b",
+   "position": [278.8, 11.82, 1040],
+   "quaternion": [0, 0.94898, 0, 0.31532],
+   "scale": 1.15
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-b",
+   "position": [298.5, 11.764, 1038],
+   "quaternion": [0, 0.09983, 0, 0.995],
+   "scale": 1.1
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-a",
+   "position": [303.4, 11.8256, 1040.2],
+   "quaternion": [0, -0.3429, 0, 0.93937],
+   "scale": 1.2
+  },
+  {
+   "file": "street-end.glb",
+   "node": "pine-b",
+   "position": [308, 11.7528, 1037.6],
+   "quaternion": [0, 0.99271, 0, 0.1205],
+   "scale": 0.95
+  }
+ ]
+}

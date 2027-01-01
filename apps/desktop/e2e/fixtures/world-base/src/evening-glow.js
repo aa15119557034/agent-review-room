@@ -48,7 +48,7 @@ export function applyEveningSakura(scene) {
   scene.traverse((object) => {
     if (!object.isMesh) return;
     for (const material of [].concat(object.material)) {
-      if (seen.has(material) || !/^sakura:(blob|cards)$/.test(material.name)) continue;
+      if (seen.has(material) || !(/^sakura:(blob|cards)$/.test(material.name) || material.userData.sakuraKit)) continue;
       seen.add(material);
       const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey;
       material.onBeforeCompile = (shader, renderer) => {

@@ -28,12 +28,12 @@ const ROLE_BY_PART = (name, mat) => {
   return { body: 'wall', podium: 'podium', pilaster: 'pilaster', trim: 'trim', terracotta: 'core' }[mat] ?? 'wall';
 };
 
-async function loadTemplates(shapes = SHAPES) {
+async function loadTemplates(shapes = SHAPES, kit = false) {
   const loader = new GLTFLoader(), templates = [];
-  let image = null;
+  let image = null, bump = null;
   for (const shape of shapes) for (const roof of ROOFS) {
     let gltf;
-    try { gltf = await loader.loadAsync(`${BASE}skyline-tower-${shape === 'midrise' ? 'midrise30' : shape}-${roof}.glb`); }
+    try { gltf = await loader.loadAsync(`${kit ? '/model-kit/towers/' : BASE}skyline-tower-${shape === 'midrise' ? 'midrise30' : shape}-${roof}.glb`); }
     catch (error) { if (!SPECIAL.includes(shape)) throw error; console.warn(`[world-base] r26: ${shape}-${roof}.glb unavailable, skipped`, error?.message); continue; }
     gltf.scene.updateMatrixWorld(true);
     const t = { shape, roof, name: `${shape}-${roof}`, parts: [], W: 0, D: 0, top: 0, core: null, board: null };
@@ -41,11 +41,12 @@ async function loadTemplates(shapes = SHAPES) {
       if (!o.isMesh) return;
       const g = o.geometry, mat = [].concat(o.material)[0];
       if (mat.map?.image && !image) image = mat.map.image;
+      if (kit && mat.normalMap && !bump) bump = mat.normalMap;
       const pos = g.attributes.position.array.slice(), nrm = g.attributes.normal.array.slice();
       const idx = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
       const uv = g.attributes.uv ? g.attributes.uv.array.slice() : null;
       g.computeBoundingBox();
-      const box = g.boundingBox.clone(), name = o.name;
+      const box = g.boundingBox.clone(), name = o.name.replace(/^skyline-tower-[a-z0-9]+-(tank|billboard)-/, '');
       if (name === 'body-1') { t.W = box.max.x - box.min.x; t.D = box.max.z - box.min.z; }
       if (name === 'parapet') t.top = box.min.y;
       if (name === 'core') t.core = box;
@@ -55,12 +56,31 @@ async function loadTemplates(shapes = SHAPES) {
         for (let i = 0; i < 24; i++) b.expandByPoint(new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]));
         t.board = b;
       }
+      if (kit) {
+        // The Blender towers carry their own colours and their own rooftops: one texture for the whole building, so one mesh per cluster.
+        if (name === 'podium') { t.W = box.max.x - box.min.x - 0.8; t.D = box.max.z - box.min.z - 0.8; }
+        if (name === 'roof-detail') t.top = box.min.y;
+        t.core = null; t.board = null;
+        const c = g.attributes.color, col = new Float32Array(pos.length);
+        for (let i = 0; i < col.length; i++) col[i] = c ? c.getComponent(i / 3 | 0, i % 3) : 1;
+        t.parts.push({ name, kind: 'kit', role: 'wall', pos, nrm, idx, uv, box, col });
+        return;
+      }
       t.parts.push({ name, kind: name === 'windows' ? 'atlas' : 'flat', role: ROLE_BY_PART(name, mat.name), pos, nrm, idx, uv, box });
     });
     templates.push(t);
-    gltf.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); } } });
+    gltf.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); if (m.normalMap !== bump) m.normalMap?.dispose(); m.dispose(); } } });
   }
-  return { templates, image };
+  return { templates, image, bump };
+}
+
+/** The Blender towers: their 2048 colour sheet as it is, and the separate sheet of lit windows. */
+async function kitAtlas(image) {
+  const color = new THREE.Texture(image), emissive = await new THREE.TextureLoader().loadAsync('/model-kit/towers/windows-night.png');
+  for (const t of [color, emissive]) {
+    t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
+  }
+  return { color, emissive, rowLit: [0, 0, 0, 0], rows: [0] };
 }
 
 /** The 512 tower atlas: 4 x 4 cells of 2 x 2 panes. Evening: every pane repainted (exactly `share` of the 64 panes lit, warm / cool mix),
@@ -123,17 +143,18 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /**
  * Replace every tower slot of `massing` with a tower GLB. `shared` comes from makeShared (palette, sign atlas / material, fog uniforms).
  */
-export async function createTowerBlocks({ station, island, massing, params, shared, timeOfDay = 'evening', midband = null, extraSlots = null }) {
+export async function createTowerBlocks({ station, island, massing, params, shared, timeOfDay = 'evening', midband = null, extraSlots = null, kit = false }) {
   const { B, L, palette, evening, signs, signMat } = shared, T = B.towers;
   const o = station.root.position, ox = o.x, oz = o.z;
   const heightAt = (x, z) => island.heightAt(x + ox, z + oz);
-  const { templates, image } = await loadTemplates(midband ? [...SHAPES, ...SPECIAL] : SHAPES);
+  const { templates, image, bump } = await loadTemplates(midband ? [...SHAPES, ...SPECIAL] : SHAPES, kit);
   const has = shape => templates.some(t => t.shape === shape);
-  const atlas = buildAtlas(image, evening, T.litShare, palette.coolShare ?? 0.22, hash32(params.seed, 25));
+  const atlas = kit ? await kitAtlas(image) : buildAtlas(image, evening, T.litShare, palette.coolShare ?? 0.22, hash32(params.seed, 25));
   const color = hex => new THREE.Color(hex);
   const flat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: station.ctx.mat.gradientMap, name: 'massing-blocks-tower-flat' });
   const atlasMat = new THREE.MeshToonMaterial({ vertexColors: true, map: atlas.color, gradientMap: station.ctx.mat.gradientMap, name: 'massing-blocks-tower-atlas' });
   if (evening) { atlasMat.emissive = new THREE.Color(1, 1, 1); atlasMat.emissiveMap = atlas.emissive; atlasMat.emissiveIntensity = L.emissive; }
+  if (kit) { atlasMat.normalMap = bump; atlasMat.normalScale.set(1, 1); }
   atlasMat.userData.wbNoFlat = true; atlasMat.userData.wbNoSignLine = true; atlasMat.userData.wbEveningGlow = true;
   patchAerial(flat, shared.aerial, 'lit'); patchAerial(atlasMat, shared.aerial, 'lit');
   // r26b: the mid-band cluster ('midband') gets its own copies of the three materials with the fog gain blocks.midband.fogGain (default 0.55); everything else
@@ -143,6 +164,7 @@ export async function createTowerBlocks({ station, island, massing, params, shar
     mids.flat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: station.ctx.mat.gradientMap, name: 'massing-blocks-tower-flat' });
     mids.atlas = new THREE.MeshToonMaterial({ vertexColors: true, map: atlas.color, gradientMap: station.ctx.mat.gradientMap, name: 'massing-blocks-tower-atlas' });
     if (evening) { mids.atlas.emissive = new THREE.Color(1, 1, 1); mids.atlas.emissiveMap = atlas.emissive; mids.atlas.emissiveIntensity = L.emissive; }
+    if (kit) mids.atlas.normalMap = bump;
     mids.atlas.userData.wbNoFlat = true; mids.atlas.userData.wbNoSignLine = true; mids.atlas.userData.wbEveningGlow = true;
     patchAerial(mids.flat, shared.aerial, 'lit', fogGain); patchAerial(mids.atlas, shared.aerial, 'lit', fogGain);
   }
@@ -238,6 +260,13 @@ export async function createTowerBlocks({ station, island, massing, params, shar
       parts = t.parts.map(p => p.name === 'roof-detail' ? reshapeBoard(p, t.board, boardW / sxz, boardH, BR.postAt) : p);
     }
     for (const part of parts) {
+      if (kit) {
+        // Buildings of one shape differ by a slight tint; the window grid slides by whole windows (16 across), so no two show the same lights.
+        const c = new THREE.Color(), slide = part.name === 'windows' ? [(hash32(slots.indexOf(slot), 17) % 16) / 16, 0] : [0, 0];
+        const tint = WHITE.clone().lerp(wallC, 0.3).multiplyScalar(1.12);
+        addPart(cl.atlas, F, part, i => c.setRGB(part.col[i * 3], part.col[i * 3 + 1], part.col[i * 3 + 2]).multiply(tint), () => slide, map(part));
+        continue;
+      }
       if (part.kind === 'flat') { const col = roleColors[part.role]; addPart(cl.flat, F, part, () => col, null, map(part)); continue; }
       // window strips: one box per floor and side (24 vertices); each takes a random atlas row (+ a whole-cell u shift, the texture repeats)
       const n = part.pos.length / 3 / 24, shifts = [];
@@ -290,6 +319,8 @@ export async function createTowerBlocks({ station, island, massing, params, shar
   let disposed = false;
   return {
     meshes, materials, stats, atlas, placed,
+    // The lab's clock: a few windows stay lit by day, the rest come on at dusk.
+    update: kit ? (h) => { const on = Math.min(1, Math.max(0, h > 12 ? (h - 16.8) / 1.4 : (6.6 - h) / 1)); for (const m of [atlasMat, mids.atlas]) if (m?.emissiveMap) m.emissiveIntensity = L.emissive * (0.03 + 0.97 * on); } : null,
     dispose() {
       if (disposed) return; disposed = true;
       for (const m of meshes) { m.removeFromParent(); m.geometry.dispose(); }

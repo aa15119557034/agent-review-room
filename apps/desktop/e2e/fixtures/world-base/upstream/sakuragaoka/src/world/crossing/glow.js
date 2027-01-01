@@ -20,7 +20,8 @@ const VERT = /* glsl */`
     mvPosition.xyz += normalize(-mvPosition.xyz) * 0.16;
     float s = aSize * (0.55 + 0.45 * vFace);
     // keep a minimum on-screen size so distant lamps still read (anime "sparkle")
-    float minPx = 7.0 / max(projectionMatrix[1][1], 1e-3) * (-mvPosition.z) / 360.0;
+    // abs: a cube camera (reflections) has a flipped projection; without it one lamp covers a whole face
+    float minPx = 7.0 / max(abs(projectionMatrix[1][1]), 1e-3) * (-mvPosition.z) / 360.0;
     s = max(s, minPx);
     mvPosition.xy += aCorner * s * vec2(1.35, 1.0);
     gl_Position = projectionMatrix * mvPosition;

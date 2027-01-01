@@ -961,6 +961,55 @@ function dressShutterOutdoor(bucket, F, cube, pos, heightAt, y0, seed, evening) 
   }
 }
 
+// The terracotta stair tower on the end of modules 01, 03 and 04 was one bare block: give it landing windows on its three
+// open faces, a joint at every floor, a coping, a downpipe and vents. Lab only; `?cores=old` keeps the block.
+const CORES = typeof location !== 'undefined' && new URLSearchParams(location.search).get('lab') === '1' && new URLSearchParams(location.search).get('cores') !== 'old';
+function dressStairCore(bucket, F, cube, t, colors) {
+  const part = CORES && t.parts.find((p) => p.role === 'core' && p.name.startsWith('core'));
+  if (!part) return;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  part.pos.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); });
+  const out = lo[0] + hi[0] > 0 ? 1 : -1, cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2, wx = hi[0] - lo[0], wz = hi[2] - lo[2], top = hi[1];
+  const frame = new THREE.Color('#e4dcca'), glass = new THREE.Color('#7f98ae'), sheen = new THREE.Color('#b4c9d6'), dark = new THREE.Color('#4a4550'), steel = new THREE.Color('#8d939c');
+  const joint = colors.core.clone().multiplyScalar(0.72), pale = colors.core.clone().lerp(new THREE.Color('#f0c9a8'), 0.3);
+  // u runs along the face, d away from it.
+  const faces = [
+    { width: wz, at: (u, d, y, w, h, t_) => [[out > 0 ? hi[0] + d : lo[0] - d, y, cz + u], [t_, h, w]] },
+    { width: wx, at: (u, d, y, w, h, t_) => [[cx + u, y, hi[2] + d], [w, h, t_]] },
+    { width: wx, at: (u, d, y, w, h, t_) => [[cx + u, y, lo[2] - d], [w, h, t_]] },
+  ];
+  const put = (face, color, u, y, w, h, depth, d = depth / 2) => {
+    const [at, size] = face.at(u, d, y, w, h, depth);
+    addPart(bucket, F, cube, () => color, null, (a, b, c) => [at[0] + a * size[0], at[1] + b * size[1], at[2] + c * size[2]]);
+  };
+  const floors = Math.max(2, Math.round((top - 1.2) / 3.2)), rise = (top - 0.9) / floors;
+  faces.forEach((face, side) => {
+    for (let f = 0; f < floors; f++) {
+      const base = 0.9 + f * rise;
+      if (f) put(face, joint, 0, base, face.width + 0.02, 0.09, 0.035);
+      const w = side ? 0.62 : 1.5, h = side ? 1.25 : 1.35, y = base + rise * 0.56;
+      if (!f && !side) { // a service door instead of the lowest window
+        put(face, frame, 0, 1.25, 1.24, 2.3, 0.07); put(face, steel, 0, 1.22, 1.06, 2.16, 0.1); put(face, dark, 0.38, 1.2, 0.06, 0.2, 0.16);
+        put(face, frame, 0, 2.62, 1.7, 0.1, 0.75);
+        continue;
+      }
+      put(face, frame, 0, y, w + 0.2, h + 0.2, 0.09);
+      put(face, glass, 0, y, w, h, 0.115);
+      put(face, sheen, side ? 0 : -w / 4, y + h * 0.2, side ? w - 0.1 : w / 2 - 0.1, h * 0.46, 0.12);
+      put(face, frame, 0, y - h * 0.08, w, 0.055, 0.15);
+      if (!side) put(face, frame, 0, y, 0.06, h, 0.15);
+      put(face, pale, 0, y - h / 2 - 0.13, w + 0.34, 0.08, 0.2);
+      put(face, dark, 0, y + h / 2 + 0.17, w + 0.3, 0.05, 0.24);
+    }
+    put(face, pale, 0, top - 0.14, face.width + 0.24, 0.3, 0.12);
+    put(face, joint, 0, top - 0.36, face.width + 0.1, 0.1, 0.06);
+  });
+  const outer = faces[0];
+  put(outer, frame, wz / 2 - 0.3, top / 2, 0.13, top - 0.5, 0.13, 0.12);
+  for (let y = 1.4; y < top - 0.6; y += 2.7) put(outer, steel, wz / 2 - 0.3, y, 0.22, 0.08, 0.2);
+  for (let f = 1; f < floors; f += 2) { put(outer, steel, -wz / 2 + 0.42, 0.9 + (f + 0.72) * rise, 0.3, 0.3, 0.1); put(outer, dark, -wz / 2 + 0.42, 0.9 + (f + 0.7) * rise, 0.2, 0.16, 0.13); }
+}
+
 // 5a: Dress exposed blank side walls (all non-shared ends except t.n===4 -X which
 // already has dressServiceEnd) with seeded pipes, signboards, wall lamps & vents.
 function dressSideWall(bucket, F, cube, t, colors, side, seed, evening) {
@@ -1621,6 +1670,7 @@ export async function createFacadeBlocks({ station, island, massing, params, sha
         addPart(cl.atlas, F, part, () => tint);
       }
       if (t.n === 1 || t.n === 3) dressWalkup(cl.flat, F, solid, t, roleColors, hash32(params.seed, si, k), trimX);
+      if ([1, 3, 4].includes(t.n)) dressStairCore(cl.flat, F, solid, t, roleColors);
       // 04 has a stair core at +X. At -X only an unshared end can take fittings.
       if (t.n === 4 && minX === -Infinity) dressServiceEnd(cl.flat, F, solid, t, roleColors);
       if (minX === -Infinity && t.n !== 4) dressSideWall(cl.flat, F, solid, t, roleColors, -1, hash32(params.seed, si, k, 71), evening);

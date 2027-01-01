@@ -390,6 +390,7 @@ export function makeCommon(ctx) {
   P.acUnit = (S, x, y, z, rotY = 0, o = {}) => {
     const w = o.w ?? 0.8, h = o.h ?? 0.6, d = o.d ?? 0.29;
     const gq = S.k.group([x, y, z], rotY); const k = ctx.kit(gq);
+    if (ctx.services.shopFittings?.take('ac', S.id, gq, { w, h, y, ductH: o.duct === false ? 0 : o.ductH ?? 1.4 })) return gq;
     const body = M.t('#e4e2da');
     k.rbox(w, h, d, 0.03, body, [0, h / 2 + 0.06, 0]);
     k.cyl(h * 0.36, h * 0.36, 0.02, M.t('#5d6068'), [-w * 0.14, h / 2 + 0.06, d / 2 + 0.005], [Math.PI / 2, 0, 0], 16);
@@ -614,6 +615,7 @@ export function makeCommon(ctx) {
   /** framed window: frame + glass (+ optional mullions / backing). pos = bottom centre on wall plane. */
   P.window = (S, x, y, z, w, h, o = {}) => {
     const gq = S.k.group([x, y, z], o.rotY ?? 0); const k = ctx.kit(gq);
+    if (ctx.services.shopFittings?.take('window', S.id, gq, { w, h, y, frame: o.frameMat })) return gq;
     const ft = o.ft ?? 0.06, fd = o.fd ?? 0.1, fm = o.frameMat ?? M.wood(o.frame ?? '#5a4032');
     k.box(w + ft * 2, ft, fd, fm, [0, h + ft / 2, 0]);
     k.box(w + ft * 2, ft, fd, fm, [0, -ft / 2, 0]);

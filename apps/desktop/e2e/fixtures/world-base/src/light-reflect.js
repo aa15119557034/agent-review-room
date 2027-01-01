@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { glassMaterial } from './street-reflections.js';
-import { shootFace } from './cube-shot.js';
+import { shootFace, PARTS } from './cube-shot.js';
 import { ZONE } from './light-lab.js';
 
 // 实验区的玻璃反射（只在 ?lab=1 时安装）。原来的橱窗和湿路面反射的是一张事先拍好的静态街景，
@@ -11,9 +11,11 @@ export function createLiveReflections({ renderer, scene, station, hidden = [] })
   if (new URLSearchParams(location.search).get('glass') === '0') return null;
   const reflections = station.streetReflections, uniforms = reflections.uniforms;
   const baked = uniforms.uStreetEnvironment.value;
-  const target = new THREE.WebGLCubeRenderTarget(256, {
+  // Two maps: one is shown while the other is being drawn over many frames.
+  const make = () => new THREE.WebGLCubeRenderTarget(256, {
     type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
   });
+  let target = make(), shown = make(), complete = false;
   const camera = new THREE.CubeCamera(0.1, 4000, target);
   camera.position.copy(uniforms.uStreetOrigin.value).applyMatrix4(station.root.matrixWorld);
 
@@ -35,16 +37,19 @@ export function createLiveReflections({ renderer, scene, station, hidden = [] })
 
   return {
     panes,
-    /** One of the six faces. */
-    capture(face) {
+    /** One of the six faces, or a part of it. The windows change over once all six are done. */
+    capture(face, part = 0) {
       // Windows and the wet road sample this map: give them the baked one while it is being drawn.
       uniforms.uStreetEnvironment.value = baked;
       uniforms.uStreetScale.value = 2;
-      const shown = hidden.filter((o) => o.visible);
-      for (const o of shown) o.visible = false;
-      shootFace(camera, renderer, scene, face);
-      for (const o of shown) o.visible = true;
-      uniforms.uStreetEnvironment.value = target.texture;
+      const off = hidden.filter((o) => o.visible);
+      for (const o of off) o.visible = false;
+      camera.renderTarget = target;
+      shootFace(camera, renderer, scene, face, part, PARTS);
+      for (const o of off) o.visible = true;
+      if (face === 5 && part === PARTS - 1) { [target, shown] = [shown, target]; complete = true; }
+      if (!complete) return;
+      uniforms.uStreetEnvironment.value = shown.texture;
       uniforms.uStreetScale.value = 1;
     },
   };

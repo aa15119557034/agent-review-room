@@ -1,3 +1,5 @@
+import { layPane, matchScene } from './glass.js';
+
 const panel = document.querySelector('#panel');
 const world = document.querySelector('#world');
 const toggles = panel.querySelectorAll('.toggle');
@@ -101,6 +103,43 @@ for (const button of credits.querySelectorAll('.sources button')) {
   });
 }
 
+// Settings: one page per tab. The quality page (quality.js) adds its own tab later, so look them up on use.
+const tablist = panel.querySelector('[role=tablist]');
+export function showPage(tab) {
+  for (const other of tablist.children) {
+    const on = other === tab;
+    other.setAttribute('aria-selected', String(on));
+    other.tabIndex = on ? 0 : -1;
+    document.getElementById(other.getAttribute('aria-controls')).hidden = !on;
+  }
+  document.querySelector('#page-name').textContent = tab.textContent;
+  document.querySelector('#settings .pages').scrollTop = 0;
+}
+tablist.addEventListener('click', event => { const tab = event.target.closest('[role=tab]'); if (tab) showPage(tab); });
+tablist.addEventListener('keydown', event => {
+  const tabs = [...tablist.children], i = tabs.indexOf(document.activeElement);
+  const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (i < 0 || next === undefined) return;
+  event.preventDefault();
+  const tab = tabs[(next + tabs.length) % tabs.length];
+  showPage(tab); tab.focus();
+});
+
+// The glass under the buttons flows into the card that opens, and back. Its place follows the open card, or the buttons.
+const bar = panel.querySelector('.bar');
+const lay = () => { const menu = panel.querySelector('section:not([hidden])'); layPane(menu ?? bar, !!menu); };
+const watch = new ResizeObserver(() => requestAnimationFrame(lay)); // not in the callback itself: it resizes an observed element
+for (const element of [bar, ...panel.querySelectorAll('section')]) watch.observe(element);
+addEventListener('resize', lay);
+let scene;
+function showing(menu) {
+  clearInterval(scene);
+  if (!menu) return;
+  const look = () => matchScene(world, menu, panel);
+  look(); scene = setInterval(look, 3000);
+  menu.querySelector('.close').focus({ preventScroll: true });
+}
+
 let mapped = false;
 function showMenu(menu) {
   if (credits.open) {
@@ -112,6 +151,8 @@ function showMenu(menu) {
     toggle.setAttribute('aria-expanded', String(target === menu));
     target.hidden = target !== menu;
   }
+  lay();
+  showing(menu);
   if (menu === atlas && !mapped) {
     drawMap();
     mapped = true;

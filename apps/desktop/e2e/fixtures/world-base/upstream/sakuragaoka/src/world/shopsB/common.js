@@ -380,6 +380,7 @@ export function createKit(ctx) {
   /** Window: frame + glass + sill, opening centred at (x, y0..y1) on a wall plane z (+Z facing). */
   K.window = (parent, o) => {
     const g = new THREE.Group(); g.position.set(o.x, o.y0, o.z); g.rotation.y = o.rotY || 0; parent.add(g);
+    if (ctx.services.shopFittings?.take('window', parent.name, g, { w: o.w, h: o.h, y: o.y0, frame: o.frame })) return g;
     const w = o.w, h = o.h, fm = o.frame, ft = o.ft ?? 0.05, fd = o.fd ?? 0.07;
     K.box(g, w + ft * 2, ft, fd, fm, [0, -ft / 2, 0]); K.box(g, w + ft * 2, ft, fd, fm, [0, h + ft / 2, 0]);
     K.box(g, ft, h, fd, fm, [-w / 2 - ft / 2, h / 2, 0]); K.box(g, ft, h, fd, fm, [w / 2 + ft / 2, h / 2, 0]);
@@ -490,6 +491,7 @@ export function createKit(ctx) {
   /** AC outdoor unit (室外機) standing at local (x,y,z), facing +Z by rotY. */
   K.acUnit = (parent, x, y, z, rotY = 0, withPipe = true) => {
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY; parent.add(g);
+    if (ctx.services.shopFittings?.take('ac', parent.name, g, { w: 0.78, h: 0.56, y })) return g;
     const body = K.m('#e3e1da'), dark = K.m('#8f949a');
     K.rbox(g, 0.78, 0.56, 0.28, 0.06, body, [0, 0.33, 0]);
     K.cyl(g, 0.2, 0.02, dark, [-0.1, 0.34, 0.14], 16, [Math.PI / 2, 0, 0]);

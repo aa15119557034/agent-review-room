@@ -13,9 +13,17 @@ import { createZoneUniforms } from './street-zones.js';
 import { addStationTexturedProps } from './textured-props.js';
 import { addArtR1Station } from './art-r1.js';
 import { loadMatureSakura } from './mature-sakura.js';
+import { loadSakuraKit } from './lab-sakura.js';
+import { loadGreens, mute } from './lab-greens.js';
+import { loadShrine } from './lab-shrine.js';
+import { loadPlaza, loadShrineWood, loadCars, loadYard } from './lab-fixtures.js';
+import { loadHouseKit, DECK, PORCH_DEPTH } from './lab-house-kit.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
 import { refineStationTrees } from './station-trees.js';
+import { takeOldVans } from './lab-van.js';
+import { createFittings } from './lab-upper.js';
+import { createHomePanes } from './lab-homes.js';
 import { addLaneDetails } from './city-lanes.js';
 
 // Keep the upstream dependency order. Characters and camera-centred petal shaders
@@ -31,6 +39,8 @@ function trimOutside(root, bounds) {
   const remove = [];
   root.traverse(object => {
     if (!object.isMesh) return;
+    // The second train waits beyond the boundary and drives in later. The clipping planes cut it there.
+    for (let o = object; o && o !== root; o = o.parent) if (/^train-/.test(o.name)) return;
     box.setFromObject(object);
     if (box.max.x < bounds.x0 || box.min.x > bounds.x1 || box.max.z < bounds.z0 || box.min.z > bounds.z1) remove.push(object);
   });
@@ -221,10 +231,23 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   if (replaceStreetProps) {
     ctx.services.streetPropReplacements = [];
     ctx.services.stationVending = [];
+    ctx.services.shopFittings = createFittings();
+    ctx.services.modelledTrellis = new URLSearchParams(location.search).get('dressing') !== 'old';
+    if (new URLSearchParams(location.search).get('homes') !== 'old') ctx.services.homePanes = createHomePanes();
     (ctx.services.weatheringBakes ??= []).push(new URL('./weathering-decals-vending.json', import.meta.url));
   }
   const moduleStats = {};
   let matureResources;
+  {
+    const query = new URLSearchParams(location.search);
+    if (query.get('lab') === '1' && query.get('greens') !== 'old') ctx.services.greens = Object.assign(await loadGreens(ctx), { mute });
+    if (query.get('lab') === '1' && query.get('shrine') !== 'old') ctx.services.shrineKit = Object.assign(await loadShrine(ctx), { mute });
+    if (query.get('lab') === '1' && query.get('shrine') !== 'old') ctx.services.shrineWood = await loadShrineWood(ctx);
+    if (query.get('lab') === '1' && query.get('plaza') !== 'old') ctx.services.plazaKit = await loadPlaza(ctx);
+    if (query.get('lab') === '1' && query.get('cars') !== 'old') ctx.services.carKit = await loadCars(ctx);
+    if (query.get('lab') === '1' && query.get('yards') !== 'old') ctx.services.yardKit = await loadYard(ctx);
+    if (query.get('lab') === '1' && query.get('porches') !== 'old') ctx.services.houseKit = Object.assign(await loadHouseKit(ctx), { DECK, PORCH_DEPTH });
+  }
   for (const name of STATION_MODULES) {
     onProgress(name);
     const start = performance.now();
@@ -232,9 +255,10 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     if (name === 'sakura') {
       const { variants, resources } = await loadMatureSakura(ctx);
       matureResources = resources;
-      await module.build(ctx, variants);
-      stationBlossoms(ctx.staticRoot);
-      stationCherryTips(ctx);
+      const query = new URLSearchParams(location.search), kit = query.get('lab') === '1' && query.get('sakura') !== 'old' ? await loadSakuraKit(ctx) : null;
+      ctx.services.sakuraKit = kit;
+      await module.build(ctx, variants, kit);
+      if (!kit) { stationBlossoms(ctx.staticRoot); stationCherryTips(ctx); }
     } else if (name === 'shopsA') {
       const fixtures = await loadKonbiniFixtures(ctx);
       await module.build(ctx, { konbiniFixtures: fixtures });
@@ -248,6 +272,11 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     moduleStats[name] = Math.round(performance.now() - start);
     await new Promise(resolve => setTimeout(resolve, 0));
   }
+  ctx.services.greens?.finish(ctx.staticRoot);
+  ctx.services.shrineKit?.finish(ctx.staticRoot);
+  ctx.services.houseKit?.finish(ctx.staticRoot);
+  ctx.services.shrineWood?.finish(ctx.staticRoot);
+  ctx.services.plazaKit?.finish(ctx.staticRoot);
   // Station yard gravel (#254 C15): the yards map 1.6 m onto a tile drawn as 1.5 m,
   // so at eye height the stones read as 6-8 cm cobbles. Halve the stone size.
   const gravel = ctx.tex.cache.get('st-gravel');
@@ -259,6 +288,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   await addRailLeafSprays(ctx);
   refineStationTrees(ctx);
   const artR1 = addArtR1Station({ ctx });
+  const vans = takeOldVans(root);
   onProgress('textured-props');
   const texturedProps = await addStationTexturedProps({ ctx, root });
   // Facade drops and batching bake matrixWorld. Finish while the detached root
@@ -299,6 +329,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   }
   const batch = batchStatic(ctx.staticRoot, { mat: ctx.mat });
   streetscape.lanes = addLaneDetails(ctx, root);
+  ctx.services.yardKit?.finish(ctx.staticRoot); // the lanes add their own meters and air conditioners
   for (const material of displayMaterials.values()) material.dispose();
   const batchMs = Math.round(performance.now() - batchStart);
   root.position.fromArray(offset);
@@ -322,7 +353,7 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   const walkers = new Set();
   const station = {
     root, ctx, physics: ctx.physics, camera, localCamera, bounds, walkExtra, moduleStats, batch, detailLod,
-    timings: { trimMs, batchMs }, removedMeshes, artR1, groundBlend, streetscape, wetRoad, streetReflections, texturedProps, zones, streetZones: null,
+    timings: { trimMs, batchMs }, removedMeshes, artR1, vans, fittings: ctx.services.shopFittings, homePanes: ctx.services.homePanes, groundBlend, streetscape, wetRoad, streetReflections, texturedProps, zones, streetZones: null,
     toLocal(position, target = new THREE.Vector3()) { return target.copy(position).applyMatrix4(inverse); },
     toWorld(position, target = new THREE.Vector3()) { return target.copy(position).applyMatrix4(root.matrixWorld); },
     cameraToWorld(position, quaternion) {
