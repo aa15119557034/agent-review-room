@@ -56,7 +56,7 @@ def weighted(mesh):
             mesh.n[i]=unit(sums[ids].sum(0))
 def finish(name):
     for mesh in (m,g,e):weighted(mesh)
-    assert len(m.f)+len(g.f)+len(e.f)<=6000,name
+    assert len(m.f)+len(g.f)+len(e.f)<=(9000 if name=='flower-shelf' else 6000),name
     pack(name,m,g,e)
 for end in [False,True]:
     start()
@@ -149,6 +149,7 @@ for j in range(3):
     pipe(m,[V(-1.39,y+.09,z+.051),V(1.39,y+.09,z+.051)],.007,2,10)
 for x in [-1.39,1.39]:b(x,.52,0,.024,1.04,.434,1,.003)
 finish('magazine-rack')
+foliage=Mesh()
 start()
 for j in range(3):
     y=.30+.26*j
@@ -156,18 +157,31 @@ for j in range(3):
     b(0,y,z,2.75,.035,.30,12,.004)
     for x in [-1.33,0,1.33]:b(x,y*.5,z,.04,y,.04,11)
     for i in range(6):
-        x=(i-2.5)*.44
+        x=(i-2.5)*.44+.064*sin(i*4+j*2)
         lathe(m,x,z,[(y+.018,.085),(y+.229,.118),(y+.245,.122),(y+.245,.103),(y+.21,.099)],[17 if i%2 else 24,2,24,3],10)
-        for k in range(5):
+        for leaf in range(36):
+            angle=leaf*2.4+j+i
+            d=V(cos(angle),0,sin(angle))
+            w=V(-sin(angle),0,cos(angle))*(.028+.012*cos(leaf))
+            root=V(x,y+.235,z)+d*.012
+            tip=root+d*(.125+.049*sin(leaf)) + Y*(.074+.074*cos(leaf*4))
+            q=(root+tip)*.5+Y*.047
+            pts=[root,q+w,tip,q-w]
+            foliage.face(pts,[uv([4,16,18][leaf%3])]*4)
+            foliage.n[-4:]=[unit(Y+d*.7)]*4
+        for k in range(7):
             a=k*2.4+i
             p=V(x,y+.21,z)
-            q=p+V(.131*cos(a),rng.uniform(.136,.33),.13*sin(a))
+            q=p+V(.131*cos(a),rng.uniform(.17,.36)+.045*cos(i*2+j),.13*sin(a))
             pipe(m,[p,q],.004,4,4)
             for s in [-1,1]:
                 u=p*.7+q*.3
                 v=u+V(.082*s,.108,.056*sin(a))
                 w=V(0,0,.034)
                 m.face([u,(u+v)/2+w,v,(u+v)/2-w],[uv(4 if s==-1 else 16)]*4)
+            if k>=5:
+                lathe(m,q[0],q[2],[(q[1],.008),(q[1]+.021,.022),(q[1]+.053,.006)],[4,[7,8,21,15,14][(j+i)%5]],6)
+                continue
             for f in range(5):
                 ang=tau*f/5+a
                 u=V(.049*cos(ang),.046*sin(ang),.014+.016*cos(a)*cos(ang))
@@ -175,6 +189,8 @@ for j in range(3):
                 m.face([q,q+u*.68-w,q+u,q+u*.68+w],[uv([7,8,21,15,14][(j+i)%5])]*4)
             m.face([q+V(.014*cos(t),.014*sin(t),.009) for t in np.arange(6)*tau/6],[uv(13)]*6)
 finish('flower-shelf')
+assert len(m.f)+len(foliage.f)<=9000
+items['flower-shelf']['leaves',3]=foliage
 start()
 b(0,.88,0,2.2,.05,.8,12,.009)
 for x in (-1.01,1.01):
@@ -213,4 +229,4 @@ for j in range(11):
     pipe(m,[V(x-.019,1.55,0),V(x+.019,1.55,0)],.055,c,16)
     b(x,1.39,.056,.027,.32,.004,c)
 finish('wall-shelf')
-save(out/'shop-interior.glb',items,[material('interior'),transparent('display-glass',.16),material('lamp-shop',emissiveFactor=[1,.92,.8])],[atlas])
+save(out/'shop-interior.glb',items,[material('interior'),transparent('display-glass',.16),material('lamp-shop',emissiveFactor=[1,.92,.8]),material('leaf-crown',doubleSided=True)],[atlas])
