@@ -6,18 +6,25 @@ extends Node
 signal changed(values: Dictionary)
 
 const OPTIONS := [
-	{"id": "clarity", "label": "画面清晰度", "choices": [[0.67, "67%"], [0.77, "77%"], [0.88, "88%"], [1.0, "100%"]]},
-	{"id": "auto", "label": "自动降档", "choices": [[false, "关"], [true, "开"]]},
+	{"id": "clarity", "saves": "显卡", "label": "画面清晰度", "choices": [[0.67, "67%"], [0.77, "77%"], [0.88, "88%"], [1.0, "100%"]]},
+	{"id": "auto", "hint": "显卡忙时临时降低清晰度，空了再升回来；关掉就固定用上面的清晰度", "label": "自动降档", "choices": [[false, "关"], [true, "开"]]},
 	{"id": "sharp", "label": "锐化", "choices": [[0.0, "关"], [0.4, "弱"], [0.8, "标准"], [1.0, "强"]]},
-	{"id": "cap", "label": "帧率上限", "choices": [[30, "30"], [60, "60"], [0, "不限"]]},
-	{"id": "shadow", "label": "阴影", "choices": [["low", "低"], ["normal", "标准"], ["high", "高"]]},
-	{"id": "contact", "label": "接触阴影", "choices": [[false, "关"], [true, "开"]]},
-	{"id": "beams", "label": "光束", "choices": [[false, "关"], [true, "开"]]},
-	{"id": "reflect", "label": "反射", "choices": [["low", "省"], ["normal", "标准"]]},
-	{"id": "plants", "label": "植被远近", "choices": [[0.5, "近"], [1.0, "标准"], [1.5, "远"]]},
-	{"id": "clouds", "label": "云", "choices": [[1024, "低"], [2048, "中"], [4096, "高"]]},
+	{"id": "cap", "saves": "处理器和显卡", "label": "帧率上限", "choices": [[30, "30"], [60, "60"], [0, "不限"]]},
+	{"id": "shadow", "saves": "处理器和显卡", "label": "阴影", "choices": [["low", "低"], ["normal", "标准"], ["high", "高"]]},
+	{"id": "contact", "saves": "显卡", "label": "接触阴影", "choices": [[false, "关"], [true, "开"]]},
+	{"id": "beams", "saves": "显卡", "label": "光束", "choices": [[false, "关"], [true, "开"]]},
+	{"id": "reflect", "hint": "省：天气慢慢变时不重拍", "saves": "处理器", "label": "反射", "choices": [["low", "省"], ["normal", "标准"]]},
+	{"id": "plants", "hint": "多远以内的树用精细模型", "saves": "处理器和显卡", "label": "植被远近", "choices": [[0.5, "近"], [1.0, "标准"], [1.5, "远"]]},
+	{"id": "clouds", "saves": "显卡", "label": "云", "choices": [[1024, "低"], [2048, "中"], [4096, "高"]]},
+	# 下面三项是 Godot 版独有的，不属于任何档位（换档不会动它们）
+	{"id": "upscale", "label": "超分方式", "hint": "清晰度低于 100% 时用哪种办法放大", "choices": [["fsr2", "FSR2"], ["fsr1", "FSR1"], ["off", "关"]]},
+	{"id": "vsync", "label": "垂直同步", "choices": [["off", "关"], ["on", "开"], ["adaptive", "自适应"]]},
+	{"id": "fps", "label": "显示帧数", "hint": "左上角显示帧数、每帧毫秒和 1% 低帧；F3 是详细浮层", "choices": [[false, "关"], [true, "开"]]},
 ]
-const NORMAL := {"clarity": 1.0, "auto": true, "sharp": 0.8, "cap": 0, "shadow": "normal", "contact": true, "beams": true, "reflect": "normal", "plants": 1.0, "clouds": 4096}
+const NORMAL := {"clarity": 1.0, "auto": true, "sharp": 0.8, "cap": 0, "shadow": "normal", "contact": true, "beams": true, "reflect": "normal", "plants": 1.0, "clouds": 4096, "upscale": "fsr2", "vsync": "on", "fps": false}
+const PERSONAL := ["upscale", "vsync", "fps"]
+const PRESET_LABELS := {"smooth": "流畅", "normal": "推荐", "high": "高", "best": "极致", "custom": "自定义"}
+const VSYNC := {"off": DisplayServer.VSYNC_DISABLED, "on": DisplayServer.VSYNC_ENABLED, "adaptive": DisplayServer.VSYNC_ADAPTIVE}
 const PRESETS := {
 	"smooth": {"clarity": 0.67, "shadow": "low", "contact": false, "beams": false, "reflect": "low", "plants": 0.5, "clouds": 1024},
 	"normal": {},
@@ -46,15 +53,40 @@ static func preset(id: String) -> Dictionary:
 	return NORMAL.merged(PRESETS.get(id, {}), true)
 
 
+## 现在的值正好是哪一档，都不是就是 "custom"
+static func preset_of(v: Dictionary) -> String:
+	for id: String in PRESETS:
+		var p := preset(id)
+		if OPTIONS.all(func(o): return o.id in PERSONAL or match_choice(o.id, v.get(o.id)) == p[o.id]):
+			return id
+	return "custom"
+
+
+## 把读来的值对到选项里的某一项（存档里的 60.0 算 60），对不上返回 null
+static func match_choice(id: String, v: Variant) -> Variant:
+	var number := [TYPE_INT, TYPE_FLOAT]
+	for o in OPTIONS:
+		if o.id != id:
+			continue
+		for c in o.choices:
+			var same: bool = typeof(c[0]) == typeof(v) or typeof(c[0]) in number and typeof(v) in number
+			if same and c[0] == v:
+				return c[0]
+	return null
+
+
 ## 只传要改的几项也行，例如 apply({"shadow": "low"})
 func apply(settings: Dictionary) -> void:
 	for o in OPTIONS:
-		if settings.has(o.id) and o.choices.any(func(c): return c[0] == settings[o.id]):
-			values[o.id] = settings[o.id]
+		var v: Variant = match_choice(o.id, settings.get(o.id))
+		if v != null:
+			values[o.id] = v
 	_set_clarity(values.clarity)
 	get_viewport().fsr_sharpness = 2.0 * (1.0 - float(values.sharp)) # Godot 里 0 最锐，2 最软
 	_set_sharpen()
 	Engine.max_fps = values.cap
+	if DisplayServer.window_get_vsync_mode() != VSYNC[values.vsync]:
+		DisplayServer.window_set_vsync_mode(VSYNC[values.vsync])
 	_set_shadow(SHADOWS[values.shadow])
 	var env := daylight.env
 	env.ssao_enabled = values.contact
@@ -88,22 +120,30 @@ func _set_sharpen() -> void:
 		m.shader = load("res://shaders/sharpen.gdshader")
 		_sharpen.material = m
 		layer.add_child(_sharpen)
-	_sharpen.visible = _live_clarity >= 1.0 and values.sharp > 0.0
+	_sharpen.visible = _own_sharpen()
 	_sharpen.material.set_shader_parameter("amount", values.sharp)
 
 
 func _set_clarity(scale: float) -> void:
 	_live_clarity = scale
 	if _sharpen:
-		_sharpen.visible = scale >= 1.0 and values.sharp > 0.0
+		_sharpen.visible = _own_sharpen()
 	var vp := get_viewport()
 	var full := scale >= 1.0
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if full else Viewport.SCALING_3D_MODE_FSR2
+	var how: String = "" if full else values.upscale
+	var mode := {"fsr2": Viewport.SCALING_3D_MODE_FSR2, "fsr1": Viewport.SCALING_3D_MODE_FSR}
+	vp.scaling_3d_mode = mode.get(how, Viewport.SCALING_3D_MODE_BILINEAR)
 	vp.scaling_3d_scale = scale
-	vp.msaa_3d = Viewport.MSAA_4X if full else Viewport.MSAA_DISABLED
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if full else Viewport.SCREEN_SPACE_AA_DISABLED
+	# FSR2 自带抗锯齿；另外几种要自己加
+	vp.msaa_3d = Viewport.MSAA_4X if full else Viewport.MSAA_DISABLED if how == "fsr2" else Viewport.MSAA_2X
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if how == "fsr2" else Viewport.SCREEN_SPACE_AA_SMAA
 	# 描边最细是一个渲染像素，放大后会变粗，按比例调淡
 	outline.set_shader_parameter("strength", 0.72 * scale)
+
+
+## FSR1 / FSR2 自带锐化；其余情况用自己那张全屏的
+func _own_sharpen() -> bool:
+	return (_live_clarity >= 1.0 or values.upscale == "off") and values.sharp > 0.0
 
 
 func _set_shadow(s: Dictionary) -> void:

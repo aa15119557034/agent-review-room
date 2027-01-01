@@ -4,6 +4,7 @@ extends Node3D
 ##   --walk=main 沿固定路线走并统计（--speed=3 米/秒，--seconds= 只走这么久）  --quality=smooth|normal|high|best
 ##   --batch=机位,机位 --hours=14,21 一次出多张（加 --warm=42 先把反射探头拍完）  --trace 打印每帧耗时
 ##   --weather=downpour 天气（名字见 weather.gd 的 PRESETS；出图时可写多个，用逗号隔开）  --turn=storm,6 开场后 6 秒渐变成另一种  --clock=52 列车时刻从第几秒开始  --series=4 每个机位连拍几张看动态
+##   --menu=quality|time|weather|view|help|closed 出图时带上设置界面（不读不写存档）
 ##   --at=x,y,z --look=x,y,z 自定机位  --collide 碰撞自检  --nogi 关 SDFGI  --noocc 关遮挡剔除  --flow=0.5 每秒走几小时
 ## 不带 --view / --out / --walk 就是自己走路。
 
@@ -64,10 +65,14 @@ func _ready() -> void:
 	var chosen := Quality.preset(args.get("quality", "normal"))
 	if args.has("clouds"): # 1024 / 2048 / 4096，试颜色时用小的
 		chosen.clouds = int(args.clouds)
+	for pair_text: String in args.get("set", "").split(",", false): # --set=beams:false,shadow:low 单改几项画质
+		chosen[pair_text.get_slice(":", 0)] = str_to_var(pair_text.get_slice(":", 1)) if pair_text.get_slice(":", 1) != "low" and pair_text.get_slice(":", 1) != "normal" and pair_text.get_slice(":", 1) != "high" else pair_text.get_slice(":", 1)
 	if args.has("fsr2"):
 		chosen.clarity = 0.67
 	if args.out != "" or args.has("live") or args.has("bench") or args.has("walk"):
 		chosen.auto = false
+	var ui := preload("res://scripts/ui/store.gd").new(args) # 设置界面（Esc）：读存档；命令行出图、测量时什么都不做
+	ui.startup(args, chosen)
 	daylight.hour_changed.connect(func(h):
 		reflections.flowing = daylight.flow != 0.0
 		reflections.refresh(h))
@@ -77,6 +82,7 @@ func _ready() -> void:
 	weather.setup()
 	weather.set_preset(args.get("weather", "clear").split(",")[0], 0.0)
 	quality.apply(chosen)
+	ui.attach(self)
 	if args.has("nogi"):
 		daylight.env.sdfgi_enabled = false
 	get_viewport().use_occlusion_culling = not args.has("noocc")

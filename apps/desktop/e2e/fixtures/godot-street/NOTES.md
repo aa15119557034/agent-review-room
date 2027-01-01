@@ -72,3 +72,14 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - 换了 kits 里的 glb 要重新导入：`godot --headless --path . --import`。
 - 软件显卡上退出会卡住，`main.gd` 直接结束进程；云端的毫秒数没有意义。
 - 素材部分有许可限制，只留本机。
+
+## 设置界面（液态玻璃）
+
+- Esc 或右上角圆按钮打开；页：画质、时间、天气、界面、操作。打开时放开鼠标、停走路，关上恢复。
+- 代码：`scripts/ui/`（`menu.gd` 界面、`widgets.gd` 控件和弹簧、`skin.gd` 颜色字体图标、`store.gd` 存取和接入、`overlay.gd` 帧数浮层）、`shaders/glass.gdshader`、`shaders/ui_fade.gdshader`。`main.gd` 只多了 `ui.startup()`、`ui.attach()` 两处。
+- **全场只有一块玻璃采屏幕**（`menu._pane`）：收起是按钮，打开时长成卡片。卡片里别再加采屏的东西。浮层是普通半透明底。
+- 画质选项仍只在 `quality.gd`；`upscale`、`vsync`、`fps` 三项是 Godot 独有的，不属于任何档位（`Quality.PERSONAL`）。
+- 存档 `user://settings.cfg`，改了就写；带 `--view/--batch/--out/--bench/--walk/--quality/--at/--live/--collide` 时不读不写、不显示界面。出图带界面加 `--menu=quality|time|weather|view|help|closed`。
+- 拖钟点时用很小的 `daylight.flow` 调 `set_hour`，反射探头才会一个一个拍；松手后 `reflections.weather_changed(false)`。
+- 字体：`assets/fonts/`，Noto Sans CJK SC 子集（GB2312 + 拉丁 + 假名），SIL OFL 1.1，见 `LICENSE.txt`。界面里用了子集外的字会缺字。
+- 不装整条街的小测试：`tools/ui_test.tscn`。功能测试 `godot --headless --path . res://tools/ui_test.tscn -- --test`；出图参数见 `tools/ui_test.gd` 开头。
