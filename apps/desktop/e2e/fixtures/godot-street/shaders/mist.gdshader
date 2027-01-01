@@ -27,5 +27,5 @@ void fog() {
 	vec2 cell = floor(q3.xz / 3.0), f = fract(q3.xz / 3.0) - 0.5;
 	float h = cell_hash(cell + 5.0), wide = 0.08 + 0.17 * fract(h * 31.0);
 	float gap = step(0.4, h) * smoothstep(wide * 1.6, wide * 0.4, length(f - (vec2(fract(h * 17.0), fract(h * 71.0)) - 0.5) * 0.5));
-	EMISSION = beam * under * gap * smoothstep(7.0, 4.0, p.y) * smoothstep(-0.2, 0.8, p.y - ground);
+	EMISSION = 1.4 * beam * under * gap * smoothstep(7.0, 4.0, p.y) * smoothstep(-0.2, 0.8, p.y - ground);
 }

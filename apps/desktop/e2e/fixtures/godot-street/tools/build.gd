@@ -351,6 +351,8 @@ func _tree_caster(t: Dictionary) -> ArrayMesh:
 		_shade_mat.shader = load("res://shaders/tree_shade.gdshader")
 		ResourceSaver.save(_shade_mat, A + "materials/tree_shade.tres")
 		_shade_mat = load(A + "materials/tree_shade.tres")
+	if t.kind == "mesh":
+		return _mesh_caster(t.lods[1])
 	var leaf := _arrays(t.lods[0].leaf)
 	var v: PackedVector3Array = leaf[Mesh.ARRAY_VERTEX]
 	var sway: PackedVector2Array = leaf[Mesh.ARRAY_TEX_UV2]
@@ -400,6 +402,32 @@ func _tree_caster(t: Dictionary) -> ArrayMesh:
 	return mesh
 
 
+## 叶子是实面的树（tools/dress.py 的 tree）：影子直接用 -lod1，不打洞
+func _mesh_caster(parts: Dictionary) -> ArrayMesh:
+	var pos := PackedVector3Array()
+	var data := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	for part: String in parts:
+		var a := _arrays(parts[part])
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var sway: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+		var start := pos.size()
+		for k in v.size():
+			data.append_array([v[k].x, v[k].y, v[k].z, -maxf(sway[k].y, 0.0) - 0.0001])
+		pos.append_array(v)
+		for k: int in a[Mesh.ARRAY_INDEX]:
+			idx.append(start + k)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pos
+	arrays[Mesh.ARRAY_CUSTOM0] = data
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	mesh.surface_set_material(0, _shade_mat)
+	return mesh
+
+
 func _tree_mesh(parts: Dictionary, kind: String) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	for part: String in parts:
@@ -410,7 +438,7 @@ func _tree_mesh(parts: Dictionary, kind: String) -> ArrayMesh:
 		else:
 			flags |= Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, load(A + "materials/tree_%s.tres" % kind) if part == "leaf" else _mat("solid"))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, load(A + "materials/tree_%s.tres" % kind) if part == "leaf" else _mat(part))
 	return mesh
 
 

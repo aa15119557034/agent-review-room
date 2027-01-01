@@ -8,9 +8,11 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - 从 three.js 导出重建（只有改了导出或 `pack.py` 才需要），按顺序：
   1. `python3 -I tools/kit_diff.py ../out-street ../out-street2`：两次导出逐三角形比，得出旧模型哪些要切、新模型哪些要补（`build/diff.npz`）。`out-street2` 是 three.js 换上 Blender 模型以后（提交 6bcefc51）的导出，`kit-places.json` 是每棵树、每件模型的位置。
   2. `python3 -I tools/pack.py ../out-street ../out-street2`
-  3. `python3 -I tools/blossom.py`（重画旧樱花贴图，pack 之后必跑）
-  4. `python3 -I tools/bake_light.py ../out-street`（夜灯体积图，自动并入新路灯 `build/kit-lamps.json`；先 `mkdir -p /tmp/w`；结果从 `build/glow.*` 拷到 `assets/`）
-  5. `tools/build.sh`，只重建一部分用 `--only=mat`（tex、mat、static、props、moving、plants、trees、water、collision、weather）。
+  3. `python3 -I tools/blossom.py`（重画旧樱花贴图，pack 之后必跑），再 `python3 -I tools/bark.py`（重画树皮和它的法线）
+  4. `python3 -I tools/dress.py`：第二批 Blender 模型（车、广场、神社、自行车、院子、瓦、墙上管线、花盆、园树、杂草）。见下面“摆新模型”
+  5. `python3 -I tools/bake_light.py ../out-street`（夜灯体积图，自动并入新路灯 `build/kit-lamps.json`；先 `mkdir -p /tmp/w`；结果从 `build/glow.*` 拷到 `assets/`）
+  6. `python3 -I tools/cover.py ../out-street`（雨雪遮挡，约 2.5 分钟）
+  7. `tools/build.sh`，只重建一部分用 `--only=mat`（tex、mat、static、props、moving、plants、trees、water、collision、weather）。
 - 自己走：直接运行工程。WASD、鼠标、Shift 跑、Esc 放鼠标。
 - 出图：`tools/shot.sh --batch=art-a-street,lab-shops --hours=14,17.3 --size=960x540 --frames=12 --out=/绝对路径/godot`
 - 其他参数见 `scripts/main.gd` 开头。机位名在 `assets/scene.json` 的 `cameras`，也可以写 `名字@x/y/z@看向x/y/z`。
@@ -59,6 +61,17 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - **雾**：天空低处和雾同色在 `sky.gdshader`（storm.y 是雾量），近处 60 米是 `mist.gdshader`，远处是深度雾。
 - **住宅高杆路灯**：`bake_light.py` 的 `street` 分支，往下照的一大圈；`lamps.gd` 里这几盏真灯照得更远。
 - `tools/cover.py` 算雨雪遮挡和雪面时跳过自行车（不然车架上堆一团棉花）；改了要接着 `build.sh --only=weather`。
+
+## 摆新模型（dress.py）
+
+- **摆哪里只改 `tools/places.py`**，一类一个函数；房子、店铺的位置从 `tools/site.json` 查（three.js 里每次调用的矩阵）。带 `K.` 的工具在 `dress.py`：`put` 并进同格同档的大网格，`cut` 切掉盒子里的旧三角形，`scatter` 成批的走 MultiMesh，`drop` 找地面高度，`add_box` 加碰撞。
+- 随便重跑（约 10 秒）：它先从 `build/base/` 恢复 pack 的结果再摆。**重跑 pack.py 之前要删掉 `build/base/`**，不然会恢复成旧的。之后 `tools/build.sh --only=mat,static,props,plants,trees,collision`；动了大件再跑 cover.py 和 `--only=weather`。
+- 结尾会报“没切到东西”的盒子，多半是那件旧物本来就没有；新旧重影先查这里。
+- 模型的颜色图集烘进了顶点色，不占贴图层。远近档：1 约 102 米，2 约 50 米且不投影。
+- 车的法线要按面积加权（`Kit(level=True)`），不然长车身会起波纹。
+- 园子里的松、枫（`trees.near` 里 `kind: mesh`）叶子是实的几何，影子用 `-lod1`；树干在 `wood()` 里借常绿树的树皮。
+- params 标记 1024 = 树皮：雪天枝背多积雪。花柄是单独的 `stalk-pink` 材质。
+- `wet.gdshader` 找倒影时当路面是平的，找到后再按波纹挪取色位置；反过来做会碎成带黑边的渣。
 
 ## 自检
 

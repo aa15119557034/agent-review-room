@@ -348,6 +348,12 @@ void fragment() {
 #else
 		float lie = smoothstep(0.24, 0.6, flat_up.y + (grain - 0.5) * 0.3);
 #endif
+#if !defined(PLANT) && !defined(GLASS)
+		if ((flags & 1024) != 0) { // 树干和粗枝：花冠挡不住雪，枝背上积一条，树干迎风一侧也沾一点
+			lie = smoothstep(0.02, 0.42, flat_up.y + (grain - 0.5) * 0.35 + 0.22 * max(dot(flat_up.xz, -wind.xy), 0.0) * step(0.55, grain));
+			sky_open = max(sky_open, 0.85);
+		}
+#endif
 		if (world_position.y < pond_box.w && distance(world_position.xz, pond_box.xy) < pond_box.z) lie = 0.0; // 池底
 		lie *= sky_open * smoothstep(0.0, 0.3, weather.y * 1.5 - grain * 0.6);
 		c.rgb = mix(c.rgb, vec3(0.62, 0.665, 0.745), lie);
