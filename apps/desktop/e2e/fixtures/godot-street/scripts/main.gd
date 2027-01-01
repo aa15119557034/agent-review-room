@@ -65,8 +65,11 @@ func _ready() -> void:
 	var chosen := Quality.preset(args.get("quality", "normal"))
 	if args.has("clouds"): # 1024 / 2048 / 4096，试颜色时用小的
 		chosen.clouds = int(args.clouds)
-	for pair_text: String in args.get("set", "").split(",", false): # --set=beams:false,shadow:low 单改几项画质
-		chosen[pair_text.get_slice(":", 0)] = str_to_var(pair_text.get_slice(":", 1)) if pair_text.get_slice(":", 1) != "low" and pair_text.get_slice(":", 1) != "normal" and pair_text.get_slice(":", 1) != "high" else pair_text.get_slice(":", 1)
+	for pair_text: String in args.get("set", "").split(",", false): # --set=beams:false,shadow:low,vsync:off 单改几项画质
+		for o in Quality.OPTIONS:
+			for c in o.choices:
+				if o.id == pair_text.get_slice(":", 0) and str(c[0]) == pair_text.get_slice(":", 1):
+					chosen[o.id] = c[0]
 	if args.has("fsr2"):
 		chosen.clarity = 0.67
 	if args.out != "" or args.has("live") or args.has("bench") or args.has("walk"):
