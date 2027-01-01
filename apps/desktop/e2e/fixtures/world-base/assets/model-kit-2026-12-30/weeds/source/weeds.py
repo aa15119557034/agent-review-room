@@ -52,12 +52,34 @@ for j in range(8):
     h=[.42,.78,.56,.73,.87,.55,.39,.68][j]
     path=[V(x+.043*sin(k*.83+j)+.034*sin(j*4)*k/10,h*k/10,.012+.004*sin(j+k)) for k in range(11)]
     pipe(m,path,[.005-.00037*k for k in range(11)],20,4)
-    for k in range(28):
-        t=.82+8.93*k/27
+    def runner(a,b,w):
+        d=unit(b-a)
+        side=V(-d[1],d[0],0)*w
+        f.face([a-side,b-side*.63,b+side*.63,a+side],[uv(20)]*4)
+    def shoot(p,k,top=False):
+        sign=(-1)**(k+j)
+        if abs(p[0])>.41:sign=-np.sign(p[0])
+        phi=local.uniform(-.95,.94)
+        q=p+V(sign*cos(phi),sin(phi),.19)*local.uniform(.021,.048)
+        q[1]=max(.064,q[1])
+        runner(p,q,.00145)
+        size=.065*local.uniform(.60 if top else .85,.87 if top else 1.20)
+        ivy(q,size,sign*local.uniform(.15,1.18),22 if top else 20+(k+j)%2)
+    for k in range(14):
+        t=1.25+8.57*k/13
         b=int(t)
-        p=path[b]+(path[b+1]-path[b])*(t-b)
-        a=(-1)**k*local.uniform(.49,1.36)
-        ivy(p,local.uniform(.049,.068)*(1-.26*(k>24)),a,22 if k>=26 else 20+(k+j)%2)
+        shoot(path[b]+(path[b+1]-path[b])*(t-b),k,k>=12)
+    for l in range(4):
+        p=path[min(8,max(1,round((.091+.106*l)*10/h)))]
+        sign=(-1)**(l+j)
+        if j in (0,7):sign=1 if not j else -1
+        for k in range(3):
+            q=p+V(sign*.038,.016*sin(k*2+j+l),.003)
+            if abs(q[0])>.435:q[0]=p[0]-sign*.038
+            runner(p,q,.0027)
+            shoot((p+q)/2,k*2)
+            shoot(q,k*2+1)
+            p=q
     if j in (0,2,5,7):
         side=1 if j>=4 else -1
         p=path[-1]
