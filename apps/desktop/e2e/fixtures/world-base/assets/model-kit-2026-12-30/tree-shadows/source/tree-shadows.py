@@ -50,7 +50,16 @@ def proxy(name,wood,leaves):
     m=Mesh()
     groups=clusters(leaves[::max(1,len(leaves)//9000)],20)
     factor=1.77 if name.startswith("garden-pine") else 1.02 if name.startswith("evergreen") else 1.10
-    for group in groups:lump(m,group,factor)
+    sakura=name.startswith('sakura-')
+    large=name in ('sakura-street','sakura-plaza')
+    if sakura:
+        # Subdivide by the actual petals, with alternating 3/4 lobes per scaffold.
+        for i,patch in enumerate(clusters(leaves[::max(1,len(leaves)//14000)],14 if large else 11)):
+            for j,sub in enumerate(clusters(patch,3+i%2)):
+                factor=1.29 if name in ('sakura-medium-b','sakura-medium-d') else (1.11 if large else 1.24)
+                lump(m,sub,factor*(.91+.09*((i+j)%3)))
+    else:
+        for group in groups:lump(m,group,factor)
     # Use medians of stem sections below the first crown.
     base=lo[1]
     level=max(.22*h,np.quantile(leaves[:,1],.12)-base)
@@ -79,7 +88,7 @@ def proxy(name,wood,leaves):
     scale=np.ptp(p,axis=0)/np.ptp(m.p,axis=0)
     m.n=[unit(n/scale) for n in m.n]
     m.p=p
-    assert len(m.f)<=600
+    assert len(m.f)<=(1500 if large else 1000 if sakura else 600)
     items[name+'-shadow']={('body',0):m}
 if __name__=='__main__':
     for group in ['sakura','other-sakura','evergreen','garden-trees']:

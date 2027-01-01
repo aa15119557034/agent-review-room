@@ -73,6 +73,7 @@ def render(pair,angle):
     for obj in sets:
         dst=np.zeros((344,716),'uint8')
         for p,i,u,m in obj:raster(dst,(p-center)*scale+[358,172],i,u,m)
+        print(round(dst.sum()/scale**2,3),end=' ')
         yield Image.fromarray(dst*255).resize((358,172),Image.Resampling.LANCZOS)
 
 proxy=dict(read((out/'tree-shadows.glb').read_bytes()))
