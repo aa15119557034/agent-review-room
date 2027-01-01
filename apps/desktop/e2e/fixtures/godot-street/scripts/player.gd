@@ -7,7 +7,9 @@ const STEP := 0.36
 const WALK := 1.9
 const RUN := 4.6
 ## 能走的范围（以街角为原点，米），外面有看不见的墙
-const BOUNDS := Rect2(-64, -74, 117, 183)
+const BOUNDS := Rect2(-64, -74, 117, 189.6)
+## 街的南头：z 大于第三个数以后，只有这个 x 区间能走（海边那段栏杆前的步道）
+const SEA_END := [-17.7, 20.5, 109.0]
 
 var camera: Camera3D
 var control := true         ## 关掉后由脚本给 drive 赋值
@@ -45,6 +47,13 @@ static func add_walls(parent: Node3D, pond: Array) -> void:
 		var b: Array = pond[(i + 1) % pond.size()]
 		var p := [Vector3(a[0], 0, a[1]), Vector3(b[0], 0, b[1]), Vector3(b[0], 4, b[1]), Vector3(a[0], 4, a[1])]
 		fence.append_array([p[0], p[1], p[2], p[0], p[2], p[3]])
+	for side in [[BOUNDS.position.x, SEA_END[0]], [SEA_END[1], BOUNDS.end.x]]:
+		var block := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(side[1] - side[0], 30, BOUNDS.end.y - SEA_END[2])
+		block.shape = box
+		block.position = Vector3((side[0] + side[1]) / 2.0, 0, (BOUNDS.end.y + SEA_END[2]) / 2.0)
+		body.add_child(block)
 	var ring := ConcavePolygonShape3D.new()
 	ring.backface_collision = true
 	ring.set_faces(fence)

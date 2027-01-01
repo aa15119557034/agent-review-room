@@ -1,6 +1,6 @@
 extends SceneTree
 ## 把 tools/pack.py 的中间文件存成 Godot 资源（assets/ 下的 .res、.scn、材质）。
-## 用法：godot --headless --path . --script res://tools/build.gd [-- --only=tex,mat,static,props,moving,plants,water,collision,weather]
+## 用法：godot --headless --path . --script res://tools/build.gd [-- --only=tex,mat,static,props,moving,plants,trees,water,collision,weather]
 
 const B := "res://build/"
 const A := "res://assets/"
@@ -28,13 +28,13 @@ func _initialize() -> void:
 	geo = FileAccess.open(B + "geometry.bin", FileAccess.READ)
 	for d in ["tex", "materials"]:
 		DirAccess.make_dir_recursive_absolute(A + d)
-	for step in ["tex", "mat", "static", "props", "moving", "plants", "water", "collision", "weather"]:
+	for step in ["tex", "mat", "static", "props", "moving", "plants", "trees", "water", "collision", "weather"]:
 		if only.size() and not step in only:
 			continue
 		var t := Time.get_ticks_msec()
 		call("_build_" + step)
 		print("%s %.1f s" % [step, (Time.get_ticks_msec() - t) / 1000.0])
-	quit()
+	OS.kill(OS.get_process_id()) # 软件显卡上正常退出会卡很久
 
 
 # ---- 贴图 ----
@@ -273,6 +273,79 @@ func _build_plants() -> void:
 				n.add_to_group("wind", true)
 			root.add_child(n, true)
 	_save(root, "instances.scn")
+
+
+## 新樱花、常绿树、住宅夜窗。缩小图是 pack.py 自己算的，叶子的疏密不随远近变
+func _build_trees() -> void:
+	var root := Node3D.new()
+	root.name = "Trees"
+	for kind: String in man.trees.kinds:
+		var size := int(man.trees.kinds[kind])
+		var img := Image.create_from_data(size, size, true, Image.FORMAT_RGBA8, FileAccess.get_file_as_bytes(B + kind + ".bin"))
+		img.compress(Image.COMPRESS_BPTC, Image.COMPRESS_SOURCE_GENERIC)
+		_save_tex(img, kind)
+		var m := ShaderMaterial.new()
+		m.resource_name = "tree_" + kind
+		m.shader = load("res://shaders/tree_%s.gdshader" % kind)
+		m.set_shader_parameter("leaf_map", load(A + "tex/%s.res" % kind))
+		ResourceSaver.save(m, A + "materials/tree_%s.tres" % kind)
+	for t: Dictionary in man.trees.near:
+		var swap := 30.0 if t.name in ["sakura_w3", "sakura_plaza"] else 24.0 if t.kind == "petal" else 16.0
+		for i in t.lods.size():
+			var n := MeshInstance3D.new()
+			n.name = "%s_%d" % [String(t.name).validate_node_name(), i]
+			n.position = Vector3(t.at[0], t.at[1], t.at[2])
+			n.mesh = _tree_mesh(t.lods[i], t.kind)
+			n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			n.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			if i == 0:
+				n.visibility_range_end = swap
+				n.visibility_range_end_margin = 3.0
+				n.add_to_group("tree_near", true)
+			else:
+				n.visibility_range_begin = swap
+				n.visibility_range_begin_margin = 3.0
+				n.add_to_group("tree_far", true)
+			root.add_child(n)
+	for e: Dictionary in man.trees.far:
+		var n := MeshInstance3D.new()
+		n.name = String(e.name).validate_node_name()
+		n.mesh = _tree_mesh({e.part: e.surface}, e.kind)
+		n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(n)
+	var room := Image.load_from_file(ProjectSettings.globalize_path(B + "home-atlas.png"))
+	room.generate_mipmaps()
+	_save_tex(room, "home_rooms")
+	var glow := ShaderMaterial.new()
+	glow.shader = load("res://shaders/home_lights.gdshader")
+	glow.set_shader_parameter("room_map", load(A + "tex/home_rooms.res"))
+	var a := _arrays(man.homes)
+	a[Mesh.ARRAY_CUSTOM0] = null
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	mesh.surface_set_material(0, glow)
+	var homes := MeshInstance3D.new()
+	homes.name = "HomeLights"
+	homes.mesh = mesh
+	homes.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	homes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(homes)
+	_save(root, "trees.scn")
+
+
+func _tree_mesh(parts: Dictionary, kind: String) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for part: String in parts:
+		var a := _arrays(parts[part])
+		var flags := Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
+		if part == "leaf":
+			a[Mesh.ARRAY_CUSTOM0] = null
+		else:
+			flags |= Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, load(A + "materials/tree_%s.tres" % kind) if part == "leaf" else _mat("solid"))
+	return mesh
 
 
 func _build_water() -> void:

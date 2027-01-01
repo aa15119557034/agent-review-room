@@ -19,6 +19,7 @@ func setup(data: Dictionary) -> void:
 	sea.material_override = _make({"is_sea": true})
 	add_child(sea)
 	add_meadow()
+	add_bank()
 
 
 func _make(p: Dictionary) -> ShaderMaterial:
@@ -29,14 +30,14 @@ func _make(p: Dictionary) -> ShaderMaterial:
 	return m
 
 
-## 原版的岛屿地形是运行时生成的，没有导出；街区外面先铺一块草地，路的尽头才不会露出海面
+## 岛屿地形在街区底下是空的，铺一块草地垫着；南边到路的尽头为止，再往外是导出的地形斜坡和海
 func add_meadow() -> void:
 	var land := MeshInstance3D.new()
 	land.name = "meadow"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(760, 620)
+	plane.size = Vector2(760, 400)
 	land.mesh = plane
-	land.position = Vector3(-5, -1.3, 20)
+	land.position = Vector3(-5, -1.3, -90)
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.36, 0.52, 0.22)
 	m.roughness = 1.0
@@ -45,3 +46,30 @@ func add_meadow() -> void:
 	land.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(land)
+
+
+## 街南头栏杆外的草坡：两边松树脚下是平的，中间一出栏杆就往下，让出海面
+func add_bank() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var at := func(i: int, j: int) -> Vector3:
+		var x := -34.0 + i * 2.0
+		var z := 115.75 + j * 1.0
+		var pines := smoothstep(5.5, 10.0, absf(x - 3.0))
+		var fall := maxf(z - (115.9 + 8.6 * pines + sin(x * 0.7) * 0.5), 0.0)
+		var ends := maxf(absf(x - 4.0) - 24.0, 0.0)
+		return Vector3(x, 3.76 - fall * 0.62 - ends * 0.35, z)
+	for i in 38:
+		for j in 26:
+			for c: Array in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+				st.add_vertex(at.call(i + c[0], j + c[1]))
+	st.index()
+	st.generate_normals()
+	var bank := MeshInstance3D.new()
+	bank.name = "bank"
+	bank.mesh = st.commit()
+	bank.material_override = load("res://assets/materials/terrain.tres")
+	bank.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bank)

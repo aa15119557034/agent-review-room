@@ -16,6 +16,7 @@ var reflections := Reflections.new()
 var water := Water.new()
 var moving := Moving.new()
 var kits := Kits.new()
+var trees := Trees.new()
 var wind := Wind.new()
 var weather := Weather.new()
 var player := Player.new()
@@ -30,16 +31,16 @@ func _ready() -> void:
 		var wh: PackedStringArray = args.size.split("x")
 		get_window().size = Vector2i(int(wh[0]), int(wh[1]))
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/scene.json"))
-	var pair := {"Daylight": daylight, "Lamps": lamps, "Reflections": reflections, "Water": water, "Moving": moving, "Kits": kits, "Wind": wind, "Weather": weather, "Quality": quality, "Player": player}
+	var pair := {"Daylight": daylight, "Lamps": lamps, "Reflections": reflections, "Water": water, "Moving": moving, "Kits": kits, "TreesControl": trees, "Wind": wind, "Weather": weather, "Quality": quality, "Player": player}
 	for id: String in pair:
 		pair[id].name = id
 	add_child(daylight)
 	daylight.setup(data)
 	var parts := {}
-	for file in ["street", "props", "instances", "collision"]:
+	for file in ["street", "props", "instances", "trees", "collision"]:
 		parts[file] = load("res://assets/%s.scn" % file).instantiate()
 		add_child(parts[file])
-	for n in [lamps, reflections, water, moving, kits, wind, weather, player]:
+	for n in [lamps, reflections, water, moving, kits, trees, wind, weather, player]:
 		add_child(n)
 	lamps.setup()
 	if not args.has("noprobe"):
@@ -52,11 +53,13 @@ func _ready() -> void:
 	if not args.has("noprobe"):
 		weather.reflections = reflections
 	kits.setup(parts.props, Vector3(data.recentreOffset[0], data.recentreOffset[1], data.recentreOffset[2]))
+	trees.setup(parts.trees, daylight)
 	Player.add_walls(self, data.water.garden_pond.outlineXZ)
 	_make_camera()
 	player.setup(camera)
 	quality.daylight = daylight
 	quality.reflections = reflections
+	quality.trees = trees
 	add_child(quality)
 	var chosen := Quality.preset(args.get("quality", "normal"))
 	if args.has("clouds"): # 1024 / 2048 / 4096，试颜色时用小的

@@ -34,6 +34,7 @@ const STEPS := [0.67, 0.77, 0.88, 1.0]
 var values := NORMAL.duplicate()
 var daylight: Daylight
 var reflections: Reflections
+var trees: Trees
 var outline: ShaderMaterial
 var _live_clarity := 1.0
 var _sharpen: ColorRect
@@ -66,6 +67,8 @@ func apply(settings: Dictionary) -> void:
 		if not n.has_meta("reach"):
 			n.set_meta("reach", n.visibility_range_end)
 		n.visibility_range_end = float(n.get_meta("reach")) * float(values.plants)
+	if trees:
+		trees.set_reach(values.plants)
 	get_viewport().mesh_lod_threshold = 1.0 if values.plants >= 1.0 else 2.0
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), values.auto)
 	changed.emit(values)

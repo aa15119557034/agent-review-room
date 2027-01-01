@@ -376,11 +376,13 @@ void fragment() {
 #endif
 	// 发光：灯具随夜晚变亮，商品和窗户另算
 	float kind = p_tex.w;
-	vec3 e = p_emit.rgb * (kind > 0.5 && kind < 1.5 ? day_lamp.x : kind < 0.5 ? day_lamp.y : kind < 2.5 ? 0.25 + max(day_lamp.x - 0.92, 0.0) * 3.5 : day_lamp.y * 0.8);
+	float night = smoothstep(0.66, 1.26, day_lamp.x);
+	vec3 e = kind > 3.5 ? p_emit.rgb * (kind < 4.5 ? night : (0.2 + 0.7 * night) * COLOR.a) // 4 天黑才亮的灯和远楼的窗，5 店铺二楼的窗（a=0 是没人的房间）
+			: p_emit.rgb * (kind > 0.5 && kind < 1.5 ? day_lamp.x : kind < 0.5 ? day_lamp.y : kind < 2.5 ? 0.25 + max(day_lamp.x - 0.92, 0.0) * 3.5 : day_lamp.y * 0.8);
 	if (p_emit.w >= 0.0) {
 		e *= map_at(p_emit.w, uv, dx, dy).rgb;
 	}
-	vec3 lamp = glow.rgb * day_lamp.z;
+	vec3 lamp = glow.rgb * day_lamp.z * (kind > 3.5 && kind < 4.5 ? night : 1.0); // 白天没亮的灯罩别被自己照黄
 #ifdef PLANT
 	lamp *= 0.5;
 #endif

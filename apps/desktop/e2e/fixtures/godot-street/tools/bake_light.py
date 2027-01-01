@@ -38,8 +38,9 @@ def blocked(p, q, skip0, skip1, steps):
 
 # 灯具：同类 1.2 米内并成一盏；货架上自发光的商品不算
 S = json.load(open(SRC + 'scene.json'))
+kit = OUT + 'kit-lamps.json'   # 新模型带来的灯，pack.py 写的
 cells = {}
-for e in S['emissiveLamps']:
+for e in S['emissiveLamps'] + (json.load(open(kit)) if os.path.exists(kit) else []):
     if 'goods' in e['material'] or 'massing' in e['material'] or 'poster' in e['material']:
         continue
     p, col = np.array(e['position']), np.array(e['color']) * e['intensity']

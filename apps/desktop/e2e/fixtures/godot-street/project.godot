@@ -7,6 +7,10 @@ config/name="小岛 · 商店街"
 run/main_scene="res://street.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
+[autoload]
+
+DebugMenu="*res://addons/debug_menu/debug_menu.tscn"
+
 [display]
 
 window/size/viewport_width=1600

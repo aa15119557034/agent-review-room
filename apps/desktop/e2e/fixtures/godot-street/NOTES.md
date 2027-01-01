@@ -5,8 +5,12 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 ## 重建和运行
 
 - 引擎：`/home/user/godot-dl/Godot_v4.7.1-stable_linux.x86_64`；一次只开一个（软件显卡，内存 15 GB）。
-- 从 three.js 导出重建（只有改了导出或 `pack.py` 才需要）：
-  `python3 -I tools/pack.py ../out-street` → `python3 -I tools/blossom.py`（重画樱花贴图，pack 之后必跑）→ `python3 -I tools/bake_light.py ../out-street`（夜灯体积图，结果要从 `build/glow.*` 拷到 `assets/`）→ `tools/build.sh`。只重建一部分：`tools/build.sh --only=mat`（tex、mat、static、props、moving、plants、water、collision）。
+- 从 three.js 导出重建（只有改了导出或 `pack.py` 才需要），按顺序：
+  1. `python3 -I tools/kit_diff.py ../out-street ../out-street2`：两次导出逐三角形比，得出旧模型哪些要切、新模型哪些要补（`build/diff.npz`）。`out-street2` 是 three.js 换上 Blender 模型以后（提交 6bcefc51）的导出，`kit-places.json` 是每棵树、每件模型的位置。
+  2. `python3 -I tools/pack.py ../out-street ../out-street2`
+  3. `python3 -I tools/blossom.py`（重画旧樱花贴图，pack 之后必跑）
+  4. `python3 -I tools/bake_light.py ../out-street`（夜灯体积图，自动并入新路灯 `build/kit-lamps.json`；先 `mkdir -p /tmp/w`；结果从 `build/glow.*` 拷到 `assets/`）
+  5. `tools/build.sh`，只重建一部分用 `--only=mat`（tex、mat、static、props、moving、plants、trees、water、collision、weather）。
 - 自己走：直接运行工程。WASD、鼠标、Shift 跑、Esc 放鼠标。
 - 出图：`tools/shot.sh --batch=art-a-street,lab-shops --hours=14,17.3 --size=960x540 --frames=12 --out=/绝对路径/godot`
 - 其他参数见 `scripts/main.gd` 开头。机位名在 `assets/scene.json` 的 `cameras`，也可以写 `名字@x/y/z@看向x/y/z`。
@@ -25,6 +29,8 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 | `scripts/water.gd` | 水面占位、海面、街区外的草地 |
 | `scripts/moving.gd` | 列车、道口等，现在静止；`part("train-A")` 取节点 |
 | `scripts/kits.gd` | 扫 `assets/kits/*/placement.json` 摆新模型并藏掉旧的 |
+| `scripts/trees.gd`、`shaders/tree_*.gdshader` | 新樱花和常绿树：近处一棵一个节点，24–30 米外换 `-lod1`，远的按 96 米一格合并（被墙和电线切掉的花团每棵不同，所以没用 MultiMesh）；住宅夜窗 `HomeLights` |
+| `addons/debug_menu` | 性能浮层（MIT，godot-debug-menu ff12461），默认隐藏，F3 切换 |
 | `scripts/player.gd`、`walk.gd`、`stats.gd` | 走路和碰撞、固定路线、统计 |
 | `scripts/wind.gd`、`weather.gd` | 风和天气。晴天能跑；雨、雪、雾、雷的画面还没在新布光下调过 |
 | `shaders/toon_body.gdshaderinc` | 全街共用材质：顶点 CUSTOM0.x 是材质编号，去 `params` 贴图查颜色和贴图层 |
@@ -41,6 +47,10 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - 远山 `toon_terrain.gdshader` 按高度、坡度和离山顶的方位算颜色。导出的地形贴图是坏的（只有一层雾色），别用。
 - 时间在走（`daylight.flow`）时：天空和调色 0.5 秒换一次，反射探头每过 1 个游戏小时才重拍、一次一个。停住改钟点则马上全部重拍。
 - 小件和一半花团在第 2 渲染层，不投影，也不进反射探头。
+
+- 花瓣边靠 `ALPHA_ANTIALIASING_EDGE` + MSAA 抹平；贴图小图在 `pack.py` 的 `coverage()` 里保过覆盖率，所以远处不变秃。别删 `ALPHA_TEXTURE_COORDINATE = vec2(0.0)`。
+- 发光种类（params 第 3 行 w）：4 是天黑才亮的（远楼、路灯、门灯），5 是店铺二楼的窗（白天 0.2，夜里 0.9，顶点色 a=0 是没人的房间）。
+- 街南头是海：草地 `meadow` 只铺到 z=110，栏杆外的草坡在 `water.gd` 的 `add_bank()`；能走到 z=115.6，见 `player.gd` 的 `SEA_END`。
 
 ## 自检
 

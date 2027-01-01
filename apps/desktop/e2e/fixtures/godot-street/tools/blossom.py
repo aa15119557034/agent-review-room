@@ -1,12 +1,14 @@
 """重画樱花贴图：花更小更碎，一团团小绒球，边缘有散花，底下深粉、顶上近白。原图花太大，远看像粉色纸片。
 在 pack.py 之后跑：python3 -I tools/blossom.py，改写 build/tex 里的两张。"""
-import os
+import json, os
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt
 
 B = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build') + '/'
 rng = np.random.default_rng(12)
+man = json.load(open(B + 'manifest.json')); n = man['params']['count']
+layer = int(np.fromfile(B + 'params.bin', 'f4').reshape(6, n, 4)[2, man['params']['names'].index('plant_vegetation-garden_2'), 0]) - 2000     # 水院小樱花用的那层
 DEEP, MID, PALE = np.array([206, 118, 146]), np.array([246, 186, 202]), np.array([255, 234, 238])
 
 
@@ -69,4 +71,4 @@ for t in range(4):
     out.paste(cluster(1024, balls, 30, 34, (512, 1010)), ((t % 2) * 1024, t // 2 * 1024))
 bleed(out).save(B + 'tex/2048_000.png', compress_level=1)
 balls = [(256 + np.cos(a) * q * 150, 256 + np.sin(a) * q * 150, rng.uniform(42, 62)) for a, q in zip(rng.random(20) * 6.28, np.sqrt(rng.random(20)))]
-bleed(cluster(512, sorted(balls, key=lambda p: p[1]), 15, 26)).save(B + 'tex/512_046.png', compress_level=1)
+bleed(cluster(512, sorted(balls, key=lambda p: p[1]), 15, 26)).save(B + 'tex/512_%03d.png' % layer, compress_level=1)
