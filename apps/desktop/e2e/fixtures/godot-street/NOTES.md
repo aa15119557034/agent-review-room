@@ -32,7 +32,7 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 | `scripts/trees.gd`、`shaders/tree_*.gdshader` | 新樱花和常绿树：近处一棵一个节点，24–30 米外换 `-lod1`，远的按 96 米一格合并（被墙和电线切掉的花团每棵不同，所以没用 MultiMesh）；住宅夜窗 `HomeLights` |
 | `addons/debug_menu` | 性能浮层（MIT，godot-debug-menu ff12461），默认隐藏，F3 切换 |
 | `scripts/player.gd`、`walk.gd`、`stats.gd` | 走路和碰撞、固定路线、统计 |
-| `scripts/wind.gd`、`weather.gd` | 风和天气。晴天能跑；雨、雪、雾、雷的画面还没在新布光下调过 |
+| `scripts/wind.gd`、`weather.gd` | 风和天气。晴天能跑，雨、雪、雾、雷都调过，见下面“影子和天气” |
 | `shaders/toon_body.gdshaderinc` | 全街共用材质：顶点 CUSTOM0.x 是材质编号，去 `params` 贴图查颜色和贴图层 |
 
 ## 光和颜色的规矩
@@ -51,6 +51,14 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - 花瓣边靠 `ALPHA_ANTIALIASING_EDGE` + MSAA 抹平；贴图小图在 `pack.py` 的 `coverage()` 里保过覆盖率，所以远处不变秃。别删 `ALPHA_TEXTURE_COORDINATE = vec2(0.0)`。
 - 发光种类（params 第 3 行 w）：4 是天黑才亮的（远楼、路灯、门灯），5 是店铺二楼的窗（白天 0.2，夜里 0.9，顶点色 a=0 是没人的房间）。
 - 街南头是海：草地 `meadow` 只铺到 z=110，栏杆外的草坡在 `water.gd` 的 `add_bank()`；能走到 z=115.6，见 `player.gd` 的 `SEA_END`。
+
+## 影子和天气
+
+- **树影**：看得见的花叶、枝干都不投影；影子由 `*_shade` 节点画（`build.gd` 的 `_tree_caster`、`shaders/tree_shade.gdshader`，只投影的不透明小方片）。光斑洞在顶点里算，洞的多少改 `gaps`。别再让叶片卡投影：软件渲染一帧会多 16 秒。
+- **雨里的路**：`shaders/wet.gdshader` 是盖在马路、人行道上的一层水膜（`weather.gd` 的 `_make_film`），自己在屏幕上找倒影，再到夜灯体积图里找屏幕外的灯。引擎的 SSR 在有点粗糙的面上几乎没有倒影，别指望它。`mirror.gdshaderinc` 和池塘共用。广场的地砖和墙同一个网格，另铺了一张平的水膜。
+- **雾**：天空低处和雾同色在 `sky.gdshader`（storm.y 是雾量），近处 60 米是 `mist.gdshader`，远处是深度雾。
+- **住宅高杆路灯**：`bake_light.py` 的 `street` 分支，往下照的一大圈；`lamps.gd` 里这几盏真灯照得更远。
+- `tools/cover.py` 算雨雪遮挡和雪面时跳过自行车（不然车架上堆一团棉花）；改了要接着 `build.sh --only=weather`。
 
 ## 自检
 

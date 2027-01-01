@@ -16,6 +16,7 @@ var _shot_hour := -99.0
 var _left := 0
 var _wait := 0.0
 var _queue: Array[ReflectionProbe] = []
+var gloomy := false       ## 阴天、雨雪雾，weather.gd 写
 var flowing := false      ## 时间在走
 
 
@@ -80,7 +81,11 @@ func weather_changed(at_once: bool) -> void:
 ## 改一下范围会让引擎重拍
 func _next_probe() -> void:
 	var r: ReflectionProbe = _queue.pop_front()
-	r.max_distance = 600.0 if r.max_distance != 600.0 else 601.0
+	# 阴雨雪雾里没有太阳影子，远处也看不见：不画影子、只拍近处，一个探头便宜好几倍，换天气不顿
+	var far := 180.0 if gloomy else 600.0
+	r.enable_shadows = not gloomy
+	r.mesh_lod_threshold = 12.0 if gloomy else 4.0
+	r.max_distance = far if r.max_distance != far else far + 1.0
 	_wait = GAP
 
 

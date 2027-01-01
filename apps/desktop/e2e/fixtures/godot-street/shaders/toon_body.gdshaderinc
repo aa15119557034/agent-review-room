@@ -293,11 +293,12 @@ void fragment() {
 	float pool = smoothstep(0.0, 0.3, weather.x * 1.15 - 0.72 + (soft_noise(world_position.xz * vec2(0.9, 0.45)) - 0.5) * 0.9 - mo * 1.4);
 	float rained = weather.x * (1.0 - weather.y) * sky_open;
 	w = max(w, vec2(weather.x, max(pool, 0.42 * smoothstep(0.6, 1.0, weather.x)) * step(0.05, weather.x)) * sky_open);
-	c.rgb *= mix(vec3(1.0), vec3(0.54, 0.57, 0.61), w.r) * mix(vec3(1.0), vec3(0.62, 0.70, 0.80), rained);
+	c.rgb *= mix(vec3(1.0), vec3(0.54, 0.57, 0.61), w.r) * mix(vec3(1.0), vec3(0.78, 0.86, 0.96), rained);
 	rough = mix(rough, 0.45, w.r);
 	rough = mix(rough, 0.06, smoothstep(0.35, 0.8, w.g));
 	n = normalize(mix(n, NORMAL, smoothstep(0.35, 0.8, w.g)));
-	SPECULAR = mix(0.35, 0.8, w.r) + 0.55 * rained * (0.35 + 0.65 * smoothstep(0.3, 0.8, w.g)); // 雨里路面像一层水镜
+	rough = mix(rough, max(rough, 0.4), smoothstep(0.0, 0.5, rained)); // 下雨时的倒影由 wet.gdshader 那层水膜画
+	SPECULAR = mix(mix(0.35, 0.8, w.r), 0.35, rained);
 #endif
 #if !defined(ROAD) && !defined(GLASS)
 	// 淋湿：朝天的面吸水变深、泛光，墙面只湿一点
@@ -323,7 +324,7 @@ void fragment() {
 	c.rgb *= mix(vec3(1.0), vec3(0.52, 0.57, 0.64), damp * smoothstep(0.2, 0.6, rough));
 	rough = mix(rough, min(rough, 0.32), damp);
 #ifdef SCAN
-	rough = mix(rough, 0.1, damp * smoothstep(0.45, 0.75, soft_noise(world_position.xz * 1.7) - mo));
+	rough = mix(rough, 0.2, damp * smoothstep(0.45, 0.75, soft_noise(world_position.xz * 1.7) - mo));
 	n = normalize(mix(n, NORMAL, damp * 0.6));
 #endif
 #endif
@@ -345,7 +346,7 @@ void fragment() {
 #ifdef PLANT
 		float lie = smoothstep(0.0, 0.7, flat_up.y + (grain - 0.5) * 0.9) * 0.8;
 #else
-		float lie = smoothstep(0.35, 0.72, flat_up.y + (grain - 0.5) * 0.3);
+		float lie = smoothstep(0.24, 0.6, flat_up.y + (grain - 0.5) * 0.3);
 #endif
 		if (world_position.y < pond_box.w && distance(world_position.xz, pond_box.xy) < pond_box.z) lie = 0.0; // 池底
 		lie *= sky_open * smoothstep(0.0, 0.3, weather.y * 1.5 - grain * 0.6);
@@ -383,11 +384,17 @@ void fragment() {
 		e *= map_at(p_emit.w, uv, dx, dy).rgb;
 	}
 	vec3 lamp = glow.rgb * day_lamp.z * (kind > 3.5 && kind < 4.5 ? night : 1.0); // 白天没亮的灯罩别被自己照黄
+#ifdef ROAD
+	lamp *= 1.0 + 1.5 * smoothstep(0.35, 1.1, glow.r); // 沥青太暗，高杆路灯正下方那一圈要看得出来
+#endif
 #ifdef PLANT
 	lamp *= 0.5;
 #endif
 #ifndef ROAD
 	SPECULAR = 0.35 + 0.35 * damp;
+#ifdef SCAN
+	SPECULAR -= 0.25 * damp * step(0.8, flat_up.y);
+#endif
 #endif
 	METALLIC = p_surf.y * 0.5;
 #ifdef GLASS

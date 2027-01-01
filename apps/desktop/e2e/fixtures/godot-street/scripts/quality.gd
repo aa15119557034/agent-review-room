@@ -33,7 +33,7 @@ const PRESETS := {
 }
 const SHADOWS := {
 	"low": {"size": 2048, "reach": 70.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW},
-	"normal": {"size": 8192, "reach": 80.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_ULTRA},
+	"normal": {"size": 4096, "reach": 80.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_HIGH},
 	"high": {"size": 8192, "reach": 110.0, "splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "filter": RenderingServer.SHADOW_QUALITY_SOFT_ULTRA},
 }
 const STEPS := [0.67, 0.77, 0.88, 1.0]

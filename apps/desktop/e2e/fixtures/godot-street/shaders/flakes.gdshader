@@ -5,6 +5,7 @@ uniform bool petal = false;
 varying float k;
 varying float shade;
 varying float soft;
+varying vec3 lamp;
 
 void vertex() {
 	vec4 seed = seed4(INSTANCE_ID + (petal ? 90000 : 70000));
@@ -18,13 +19,14 @@ void vertex() {
 	vec3 at = wrap_box(d, eye + vec3(0.0, petal ? 1.5 : 0.0, 0.0), span);
 	float far = length(at - eye), top = cover_at(at.xz);
 	// 花瓣只从附近的树冠下来，稀稀落落；雪花随量变密
-	k = smoothstep(0.35, 1.3, far) * (1.0 - smoothstep(span.x * 0.36, span.x * 0.5, far)) * step(seed.w * 0.98, amount) * step(top, at.y);
-	float size = petal ? 0.022 * (0.75 + 0.5 * seed.x) : mix(0.011, 0.030, seed.x * seed.x) * mix(1.0, 1.25, amount);
+	k = smoothstep(0.35, 1.3, far) * (1.0 - smoothstep(span.x * 0.36, span.x * 0.5, far)) * step(seed.w * 0.98, petal ? amount : min(amount * 1.1, 1.0)) * step(top, at.y);
+	float size = petal ? 0.022 * (0.75 + 0.5 * seed.x) : mix(0.007, 0.024, seed.x * seed.x * seed.x) * mix(1.0, 1.2, amount);
 	vec4 v = VIEW_MATRIX * vec4(at, 1.0);
 	float pixel = -v.z * 1.4 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
-	k *= min(1.0, size / pixel);
+	k *= min(1.0, size / pixel * 1.3);
 	size = max(size, pixel);
 	soft = clamp(size / pixel / 6.0, 0.0, 1.0) * (1.0 - smoothstep(0.4, 2.2, far));
+	lamp = glow_at(at).rgb * day_lamp.z;
 	vec2 c = VERTEX.xy * 2.0 * size;
 	shade = 1.0;
 	if (petal) {
@@ -35,7 +37,7 @@ void vertex() {
 	} else {
 		// 风大时拉长一点
 		vec2 along = (VIEW_MATRIX * vec4(wind.x, 0.0, wind.y, 0.0)).xy;
-		c += along * dot(c, along) * gust_at(at.xz) * 1.2;
+		c += along * dot(c, along) * min(gust_at(at.xz), 1.3) * 2.2;
 	}
 	v.xy += c;
 	POSITION = k > 0.01 && v.z < -0.2 ? PROJECTION_MATRIX * v : GONE;
@@ -51,7 +53,7 @@ void fragment() {
 	} else {
 		float r = length(q);
 		a = mix(smoothstep(1.0, 0.45, r), 0.55 * smoothstep(1.0, 0.0, r), soft);
-		ALBEDO = sky_weather.rgb * 1.7 + vec3(0.08);
+		ALBEDO = sky_weather.rgb * 1.7 + vec3(0.08) + lamp * 1.3;
 	}
 	ALPHA = a * min(k, 1.0) * (petal ? 1.0 : 0.92);
 }

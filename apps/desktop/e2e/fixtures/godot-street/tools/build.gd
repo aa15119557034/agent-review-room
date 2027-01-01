@@ -17,6 +17,7 @@ const NO_SHADOW := ["terrain", "wires", "glass", "blend0", "blend1", "blend2", "
 var man: Dictionary
 var geo: FileAccess
 var mats := {}
+var _shade_mat: ShaderMaterial
 
 
 func _initialize() -> void:
@@ -297,6 +298,7 @@ func _build_trees() -> void:
 			n.position = Vector3(t.at[0], t.at[1], t.at[2])
 			n.mesh = _tree_mesh(t.lods[i], t.kind)
 			n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			if i == 0:
 				n.visibility_range_end = swap
@@ -307,6 +309,13 @@ func _build_trees() -> void:
 				n.visibility_range_begin_margin = 3.0
 				n.add_to_group("tree_far", true)
 			root.add_child(n)
+		var shade := MeshInstance3D.new()
+		shade.name = "%s_shade" % String(t.name).validate_node_name()
+		shade.position = Vector3(t.at[0], t.at[1], t.at[2])
+		shade.mesh = _tree_caster(t)
+		shade.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		root.add_child(shade)
 	for e: Dictionary in man.trees.far:
 		var n := MeshInstance3D.new()
 		n.name = String(e.name).validate_node_name()
@@ -332,6 +341,63 @@ func _build_trees() -> void:
 	homes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(homes)
 	_save(root, "trees.scn")
+
+
+## 影子用的树冠：细模的叶片卡只有 17% 是实的，其余透明像素白白占了影子那一遍的九成时间。
+## 这里每隔几张取一张，换成不透明的小方片，枝干用 -lod1，合成一个面
+func _tree_caster(t: Dictionary) -> ArrayMesh:
+	if _shade_mat == null:
+		_shade_mat = ShaderMaterial.new()
+		_shade_mat.shader = load("res://shaders/tree_shade.gdshader")
+		ResourceSaver.save(_shade_mat, A + "materials/tree_shade.tres")
+		_shade_mat = load(A + "materials/tree_shade.tres")
+	var leaf := _arrays(t.lods[0].leaf)
+	var v: PackedVector3Array = leaf[Mesh.ARRAY_VERTEX]
+	var sway: PackedVector2Array = leaf[Mesh.ARRAY_TEX_UV2]
+	var index: PackedInt32Array = leaf[Mesh.ARRAY_INDEX]
+	var each := 2 if index.size() > 90000 or index.size() < 30000 else 3
+	var pos := PackedVector3Array()
+	var data := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	var i := 0
+	var count := 0
+	while i + 5 < index.size():
+		var a := index[i]
+		var quad: bool = index[i + 3] in [index[i], index[i + 1], index[i + 2]] or index[i + 4] in [index[i], index[i + 1], index[i + 2]]
+		var low := mini(a, mini(index[i + 1], index[i + 2]))
+		i += 6 if quad else 3
+		if not quad:
+			continue
+		count += 1
+		if count % each:
+			continue
+		var mid := (v[low] + v[low + 1] + v[low + 2] + v[low + 3]) * 0.25
+		var from := pos.size()
+		for k in 4:
+			# 四个角伸得不一样长，洞的边才不是一个个方块
+			var out := 0.44 + 0.34 * fposmod(sin(count * 12.9898 + k * 78.233) * 43758.5453, 1.0)
+			pos.append(mid + (v[low + k] - mid) * out)
+			data.append_array([mid.x, mid.y, mid.z, maxf(sway[low].y, 0.0)])
+		idx.append_array([from, from + 1, from + 2, from, from + 2, from + 3])
+	var wood := _arrays(t.lods[1].solid)
+	var w: PackedVector3Array = wood[Mesh.ARRAY_VERTEX]
+	var bend: PackedVector2Array = wood[Mesh.ARRAY_TEX_UV2]
+	var start := pos.size()
+	for k in w.size():
+		pos.append(w[k])
+		data.append_array([w[k].x, w[k].y, w[k].z, -maxf(bend[k].y, 0.0) - 0.0001])
+	for k: int in wood[Mesh.ARRAY_INDEX]:
+		idx.append(start + k)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pos
+	arrays[Mesh.ARRAY_CUSTOM0] = data
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	mesh.surface_set_material(0, _shade_mat)
+	print("%s caster %d" % [t.name, idx.size() / 3])
+	return mesh
 
 
 func _tree_mesh(parts: Dictionary, kind: String) -> ArrayMesh:

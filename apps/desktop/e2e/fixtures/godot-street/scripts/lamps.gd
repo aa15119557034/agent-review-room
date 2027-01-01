@@ -32,7 +32,7 @@ func setup() -> void:
 	for l: Dictionary in meta.lamps:
 		var p := Vector3(l.p[0], l.p[1], l.p[2])
 		if not _spots.any(func(o): return o.p.distance_squared_to(p) < 9.0):
-			_spots.append({"p": p, "c": Color(l.c[0], l.c[1], l.c[2]).linear_to_srgb(), "w": float(l.w)})
+			_spots.append({"p": p, "c": Color(l.c[0], l.c[1], l.c[2]).linear_to_srgb(), "w": float(l.w), "street": l.has("street")})
 	for i in POOL:
 		var o := OmniLight3D.new()
 		o.omni_range = 5.5
@@ -66,7 +66,9 @@ func _process(delta: float) -> void:
 					continue
 				l.position = s.p
 				l.light_color = s.c
-			goal = s.w * (0.35 + 0.75 * gain) * (1.0 - smoothstep(REACH * 0.6, REACH, cam.global_position.distance_to(s.p)))
+				l.omni_range = 13.0 if s.street else 5.5 # 高杆路灯照得到路面；湿路上的光带靠它
+				l.light_specular = 0.9 if s.street else 1.0
+			goal = s.w * (3.0 if s.street else 1.0) * (0.35 + 0.75 * gain) * (1.0 - smoothstep(REACH * 0.6, REACH, cam.global_position.distance_to(s.p)))
 		l.light_energy = move_toward(l.light_energy, goal, delta * 3.0)
 		l.visible = l.light_energy > 0.01
 

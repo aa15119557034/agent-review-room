@@ -22,7 +22,7 @@ const PRESETS := {
 const AXES := ["rain", "snowfall", "fog", "wind", "cloud"]
 const DROPS := 15000
 const SPLASHES := 3200
-const FLAKES := 9000
+const FLAKES := 26000
 const PETALS := 260
 const BOLTS := 3
 const RELIGHT := 0.4       ## 渐变时隔这么多秒让环境光重算一次
@@ -50,6 +50,7 @@ var _curtain: MeshInstance3D
 var _mist := FogVolume.new()
 var _mist_mat := ShaderMaterial.new()
 var _snow: Node3D
+var _film: Array[MeshInstance3D] = []  # 路面上的水膜
 var _bolts: Array[MeshInstance3D] = []
 var _bolt := 0
 var _flash_at := -99.0
@@ -72,6 +73,7 @@ func setup() -> void:
 	_petals.material_override.set_shader_parameter("petal", true)
 	_drip = _make_drips()
 	_curtain = _make_curtain()
+	_make_film()
 	_snow = load("res://assets/snow.scn").instantiate()
 	add_child(_snow)
 	for i in BOLTS:
@@ -139,6 +141,7 @@ func _process(delta: float) -> void:
 func _finish() -> void:
 	daylight.relight()
 	if reflections:
+		reflections.gloomy = daylight.overcast > 0.8
 		reflections.weather_changed(_seconds <= 0.0)
 	settled.emit(preset)
 
@@ -165,6 +168,7 @@ func _apply() -> void:
 
 ## 量为零的整层藏起来，不占绘制
 func _show() -> void:
+	_flakes.multimesh.visible_instance_count = int(FLAKES * clampf(state.snowfall * 1.15, 0.1, 1.0))
 	_rain.visible = state.rain > 0.01
 	_splash.visible = _rain.visible
 	_curtain.visible = state.rain > 0.12
@@ -172,6 +176,8 @@ func _show() -> void:
 	_flakes.visible = state.snowfall > 0.01
 	_petals.visible = petals > 0.0 and state.rain + state.snowfall < 0.25
 	_snow.visible = state.snow > 0.03
+	for n in _film:
+		n.visible = state.wet > 0.02 and state.snow < 0.95
 	_mist.visible = state.fog > 0.1
 	_rain.multimesh.visible_instance_count = int(DROPS * clampf(0.45 + 0.6 * state.rain, 0.0, 1.0))
 	_splash.multimesh.visible_instance_count = int(SPLASHES * clampf(state.rain * 1.1, 0.05, 1.0))
@@ -179,6 +185,7 @@ func _show() -> void:
 
 func _storm() -> void:
 	RenderingServer.global_shader_parameter_set("storm", Vector4(_flash, state.fog, _side.x, _side.y))
+	daylight.flash(_flash)
 
 
 ## 雨雪花瓣共用一份漂移：一阵风过来大家一起加速，不会跳
@@ -190,7 +197,7 @@ func _drift(delta: float) -> void:
 	var heavy := smoothstep(0.12, 0.85, state.rain)
 	var push: float = (gust + 0.35 * state.wind) * delta
 	var head := wind.heading
-	_path += Vector3(head.x * push * (3.0 + 3.5 * heavy), head.y * push * (3.0 + 3.5 * heavy), delta * (3.6 + 5.9 * heavy))
+	_path += Vector3(head.x * push * (3.0 + 0.8 * heavy), head.y * push * (3.0 + 0.8 * heavy), delta * (3.6 + 5.9 * heavy))
 	_slow_path += Vector3(head.x * push * 3.4, head.y * push * 3.4, delta * (0.75 + 0.7 * gust))
 	_roll += delta * (0.35 + 3.0 * state.wind)
 	if _rain.visible:
@@ -210,7 +217,7 @@ func _lightning() -> void:
 	if preset == "storm" and state.rain > 0.55 and _clock >= _next_bolt:
 		strike()
 	var t := _clock - _flash_at
-	var now := exp(-t * 5.0) * (0.8 + 0.2 * cos(25.0 * t)) if t < 1.4 else 0.0
+	var now := 1.6 * exp(-t * 5.0) * (0.8 + 0.2 * cos(25.0 * t)) if t < 1.4 else 0.0
 	if now > 0.0 or _flash > 0.0:
 		_flash = now
 		_storm()
@@ -282,6 +289,43 @@ func _make_drips() -> MultiMeshInstance3D:
 		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(e[k], e[k + 1], e[k + 2])))
 		mm.set_instance_custom_data(i, Color(e[k + 3], float(i / points), 0, 0))
 	return _layer("drip", mm)
+
+
+## 水膜：马路、人行道各自的网格再画一遍，材质换成 wet.gdshader。远的不画
+func _make_film() -> void:
+	var mats := {}
+	for cls in ["road", "ground"]:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/wet.gdshader")
+		m.render_priority = -5
+		m.set_shader_parameter("mottle_map", load("res://assets/tex/surface-mottle.png"))
+		m.set_shader_parameter("paving", 1.0 if cls == "ground" else 0.0)
+		mats[cls] = m
+	# 站前广场的地砖和墙是同一个网格，这里铺一张平的（广场是平地，高 0.02 米）
+	var plaza := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(38.0, 24.5)
+	plaza.mesh = plane
+	plaza.position = Vector3(-3.0, 0.02, -28.0)
+	plaza.material_override = mats.ground
+	plaza.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plaza.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	plaza.layers = 2
+	add_child(plaza)
+	_film.append(plaza)
+	for src: Node in get_parent().get_node("Static").get_children():
+		for cls: String in mats:
+			if src is MeshInstance3D and ("_%s_" % cls) in src.name and not String(src.name).begins_with("far"):
+				var n := MeshInstance3D.new()
+				n.mesh = src.mesh
+				n.material_override = mats[cls]
+				n.transform = src.transform
+				n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+				n.layers = 2
+				n.visibility_range_end = 120.0
+				add_child(n)
+				_film.append(n)
 
 
 ## 两层圆筒，半径 14 和 30 米

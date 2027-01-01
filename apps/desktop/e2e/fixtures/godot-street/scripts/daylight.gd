@@ -53,6 +53,7 @@ var _again := 0.0
 var clouds := Clouds.new()
 var _skies: Dictionary
 var _period := {}
+var _fog_tint := Vector3.ONE
 
 
 func setup(data: Dictionary) -> void:
@@ -122,22 +123,23 @@ func apply_weather() -> void:
 	var cloudy := smoothstep(0.2, 0.85, float(air.cloud))
 	overcast = clampf(maxf(maxf(cloudy, air.rain * 1.6), maxf(air.fog * 1.1, air.snowfall * 1.7)), 0.0, 1.0)
 	var open := _horizon.lerp(_middle, 0.35)
-	var light := open.dot(Vector3(0.3, 0.6, 0.1)) * (1.0 - 0.12 * cloudy) * (1.0 - 0.5 * pow(air.rain, 0.7)) * (1.0 + 0.45 * maxf(air.snowfall * 0.7, air.fog * (1.0 - air.rain)))
+	var light := open.dot(Vector3(0.3, 0.6, 0.1)) * (1.0 - 0.12 * cloudy) * (1.0 - 0.36 * pow(air.rain, 0.7)) * (1.0 + 0.45 * maxf(air.snowfall * 0.7, air.fog * (1.0 - air.rain)))
 	var pale := maxf(air.snowfall, air.fog * (1.0 - air.rain))
-	grey = Vector3(0.90, 0.985, 1.10).lerp(Vector3(0.70, 0.96, 1.26), air.rain).lerp(Vector3(0.97, 0.99, 1.03), pale) * light + Vector3(0.014, 0.013, 0.016)
+	grey = Vector3(0.90, 0.985, 1.10).lerp(Vector3(0.70, 0.96, 1.26), air.rain).lerp(Vector3(0.91, 0.99, 1.09), pale) * light + Vector3(0.014, 0.013, 0.016)
 	RenderingServer.global_shader_parameter_set("sky_weather", Vector4(grey.x, grey.y, grey.z, overcast))
 	var blocked := maxf(maxf(cloudy, minf(air.rain * 1.6, 1.0)), air.snowfall * 1.5) * (1.0 - 0.45 * float(air.fog) * (1.0 - float(air.rain)))
 	sun.light_energy = _sun_energy * (1.0 - 0.95 * minf(blocked, 1.0))
 	env.sdfgi_energy = look.gi
 	RenderingServer.global_shader_parameter_set("sky_cover", look.cover)
-	env.ambient_light_energy = look.sky * (1.0 + 0.12 * overcast) * (1.0 - 0.18 * air.rain)
+	env.ambient_light_energy = look.sky * (1.0 + 0.12 * overcast) * (1.0 - 0.06 * air.rain) * (1.0 - 0.16 * air.snowfall * air.snowfall)
 	env.adjustment_saturation = 1.0 - 0.22 * overcast * (1.0 - 0.8 * float(air.rain))
 	var tint := air_colour.lerp(grey, overcast)
+	_fog_tint = tint
 	env.fog_light_color = Color(tint.x, tint.y, tint.z).linear_to_srgb()
-	var thick := minf(pow(float(air.fog), 0.6) + 0.22 * float(air.rain), 1.0)
+	var thick := minf(pow(float(air.fog), 0.6) + 0.30 * float(air.rain) + 0.18 * float(air.snowfall), 1.0)
 	env.fog_aerial_perspective = 0.5 * (1.0 - overcast) # 阴天的雾一个颜色，远楼不能比天还深
 	env.fog_depth_begin = lerpf(20.0, 0.0, thick)
-	env.fog_depth_end = lerpf(600.0, 75.0, thick)
+	env.fog_depth_end = lerpf(600.0, 95.0, thick)
 	env.fog_depth_curve = lerpf(0.6, 0.85, thick)
 	env.fog_density = lerpf(look.haze, 0.97, smoothstep(0.0, 0.5, air.fog + air.rain * 0.2))
 	RenderingServer.global_shader_parameter_set("fog_shape", Vector4(env.fog_depth_begin, env.fog_depth_end, env.fog_depth_curve, env.fog_density))
@@ -145,6 +147,7 @@ func apply_weather() -> void:
 	# 晨雾里太阳还在：让光柱比四周的雾亮出一截
 	var misty := smoothstep(0.4, 0.86, float(air.fog)) * (1.0 - minf(float(air.rain) * 3.0 + float(air.snowfall) * 2.0, 1.0))
 	env.volumetric_fog_ambient_inject = overcast * 0.4
+	env.volumetric_fog_sky_affect = 0.9 * smoothstep(0.3, 0.8, float(air.fog)) # 雾天天空也要罩进去，不然楼比天还亮
 	beam = sun.light_color * (misty * sun.light_energy * 7.0)
 	sun.light_volumetric_fog_energy = 1.0 + 3.0 * misty
 	var fill: Vector3 = look.fill * (1.0 - 0.15 * overcast)
@@ -152,6 +155,12 @@ func apply_weather() -> void:
 	RenderingServer.global_shader_parameter_set("day_fill", Vector4(fill.x, fill.y, fill.z, look.leaf))
 	RenderingServer.global_shader_parameter_set("day_lamp", Vector4(0.5 + lamp * 0.4, 0.35 + lamp * 0.25, minf(look.glow + 0.35 * overcast, 1.0), minf(0.95, 0.55 + look.lamp * 0.35) * (1.0 - 0.3 * overcast * float(look.own))))
 	RenderingServer.global_shader_parameter_set("day_air", Vector4(tint.x, tint.y, tint.z, look.crown * (1.0 - overcast)))
+
+
+## 闪电那一下雾也跟着亮，不然远楼是一块黑的
+func flash(k: float) -> void:
+	var c := _fog_tint + Vector3(0.14, 0.17, 0.25) * k
+	env.fog_light_color = Color(c.x, c.y, c.z).linear_to_srgb()
 
 
 ## 让天空重算照到物体上的光（分几帧算完）

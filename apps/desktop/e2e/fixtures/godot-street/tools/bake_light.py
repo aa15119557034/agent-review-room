@@ -48,10 +48,11 @@ for e in S['emissiveLamps'] + (json.load(open(kit)) if os.path.exists(kit) else 
         continue
     w = e['area'] ** 0.6 * col.max() * (3.0 if e['material'].startswith('lamp_') else 1.0)
     k = tuple(np.floor(p / 1.2).astype(int))
-    c0 = cells.setdefault(k, [0, np.zeros(3), np.zeros(3), np.zeros(3)])
+    c0 = cells.setdefault(k, [0, np.zeros(3), np.zeros(3), np.zeros(3), False])
+    c0[4] |= 'street-props-lamp' in e['material']      # 住宅街的高杆路灯
     c0[0] += w; c0[1] += p * w; c0[2] += col / max(col.max(), 1e-6) * w
     c0[3] += np.array(e['facing'] or [0, 0, 0]) * w
-L = [(w, p / w, c / w, f / w) for w, p, c, f in cells.values() if w > 0.01]
+L = [(w, p / w, c / w, f / w, s) for w, p, c, f, s in cells.values() if w > 0.01]
 L.sort(key=lambda x: -x[0])
 L = L[:700]
 print('lamps', len(cells), 'kept', len(L), 'power', L[0][0], L[len(L) // 2][0], L[-1][0])
@@ -61,9 +62,9 @@ g = np.stack(np.meshgrid(*[np.arange(d) for d in dims], indexing='ij'), -1).asty
 ctr = (LO + (g + 0.5) * V).astype('f4')
 rgb = np.zeros((*dims, 3), 'f4')
 out = []
-R = 7.0
-for w, p, c, f in L:
+for w, p, c, f, street in L:
     power = min(w, 0.5) ** 0.7
+    R = 12.0 if street else 7.0
     lo = np.clip(np.floor((p - R - LO) / V).astype(int), 0, dims); hi = np.clip(np.ceil((p + R - LO) / V).astype(int), 0, dims)
     sl = tuple(slice(x, y) for x, y in zip(lo, hi))
     q = ctr[sl].reshape(-1, 3); d = np.linalg.norm(q - p, axis=1)
@@ -72,10 +73,13 @@ for w, p, c, f in L:
         continue
     vis = ~blocked(np.repeat(p[None].astype('f4'), m.sum(), 0), q[m], 0.45, 0.4, 16)
     fall = np.clip(1 - (d[m] / R) ** 2, 0, 1) ** 2 / (0.6 + d[m] ** 2)
+    if street:   # 灯罩只往下照：脚下一大圈亮的，往外慢慢暗掉；灯头以上没有光
+        down = (p[1] - q[m][:, 1]) / np.maximum(d[m], 0.1)
+        fall = 2.8 * np.clip(1 - (d[m] / R) ** 2, 0, 1) * np.clip((down - 0.38) / 0.5, 0, 1) ** 1.5 * (5.5 / np.maximum(d[m], 2.5)) ** 1.2
     e = np.zeros(len(q), 'f4'); e[m] = vis * fall * power
     warm = c * np.array([1.0, 0.92, 0.8])
     rgb[sl] += (e[:, None] * warm).reshape(*[y - x for x, y in zip(lo, hi)], 3)
-    out.append({'p': [round(float(x), 3) for x in p + f * 0.15], 'c': [round(float(x), 3) for x in c], 'w': round(float(power), 4)})
+    out.append({'p': [round(float(x), 3) for x in p + f * 0.15], 'c': [round(float(x), 3) for x in c], 'w': round(float(power), 4), **({'street': 1} if street else {})})
 
 # 天空可见度：上半球 20 条射线，最远 14 米
 dirs = []

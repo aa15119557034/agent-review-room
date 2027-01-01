@@ -30,7 +30,7 @@ void fragment() {
 #endif
 	float sky_open = weather.x + weather.y > 0.001 ? open_sky(world_position + wn * 0.12) : 0.0;
 	c *= 1.0 - 0.2 * weather.x * (1.0 - weather.y) * sky_open;
-	float lie = smoothstep(0.0, 0.7, wn.y + (soft_noise(world_position.xz * 7.0) - 0.5) * 0.9) * 0.8 * sky_open * smoothstep(0.0, 0.4, weather.y);
+	float lie = smoothstep(-0.05, 0.5, wn.y + (soft_noise(world_position.xz * 7.0) - 0.5) * 0.9) * 0.9 * sky_open * smoothstep(0.0, 0.4, weather.y);
 	c = mix(c, vec3(0.62, 0.665, 0.745), lie);
 #ifdef PETAL
 	if (IN_SHADOW_PASS && world_position.y > 2.6) {

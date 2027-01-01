@@ -217,7 +217,7 @@ func _batch() -> void:
 						await _frames(int(args.get("gap", "2")))
 					if args.has("strike"):
 						weather.strike()
-						await _frames(2)
+						await _frames(1) # 闪电很快就暗下去，只等一帧
 					var file := "%s-%s-%s%s%s.png" % [args.out, bits[0], h, "" if sky == "clear" else "-" + sky, "-%d" % i if args.has("series") else ""]
 					get_viewport().get_texture().get_image().save_png(file)
 					print("saved %s %s" % [file, JSON.stringify(Stats.counts(get_viewport().get_viewport_rid()))])

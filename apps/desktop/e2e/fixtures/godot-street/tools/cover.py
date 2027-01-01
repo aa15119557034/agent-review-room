@@ -69,6 +69,8 @@ for e in [] if reuse else man['static']:
     if e['cls'] in SOLID:
         add(e['surface'])
 for e in [] if reuse else man['props']:
+    if 'bicycle' in e['name']:       # 车架太细，铺出来的雪是一团棉花；车座的雪交给材质
+        continue
     for cls, s in e['surfaces'].items():
         if cls in SOLID:
             add(s, e['matrix'])

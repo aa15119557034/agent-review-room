@@ -44,6 +44,9 @@ void sky() {
 	float el = asin(clamp(d.y, -1.0, 1.0));
 	vec4 c = clouds(d, el);
 	col = mix(col, c.rgb, c.a);
+	// 雾天：低处的天和雾一个颜色，远楼才会化进去，往上慢慢透出天色
+	float fogged = smoothstep(0.12, 0.8, storm.y);
+	if (fogged > 0.0) col = mix(col, sky_weather.rgb, fogged * exp(-max(d.y, 0.0) * mix(7.0, 1.3, fogged)));
 	if (storm.x > 0.001) {
 		float toward = max(dot(d.xz / max(length(d.xz), 0.01), storm.zw), 0.0);
 		col += vec3(0.42, 0.5, 0.74) * storm.x * (0.12 + pow(toward, 14.0) * (0.35 + c.r)) * smoothstep(-0.02, 0.3, d.y);
