@@ -3,6 +3,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'sakura/source'))
 from geometry import *
 from junction import collar
+from bark import Bark,scar
 
 # Ground-relative canopy extents measured from B1 and B8.
 specs=[
@@ -109,7 +110,7 @@ def grow(idx):
 def wood(idx,tree,lod):
     p,child,parent,rad,tips,center,span=tree
     name,h,rx,rz,dbh,fork,k,low=specs[idx]
-    m=Mesh()
+    m=Bark(p[0],dbh/2)
     r=dbh/2
     rng=np.random.default_rng(716+idx)
     path=[p[0]*(u**2)+Y*fork*(u-u*u)+D(4*u+idx)*(.10*sin(pi*u)) for u in np.linspace(0,1,14)]
@@ -121,7 +122,9 @@ def wood(idx,tree,lod):
         m.tube([path[4],d*r*.91+Y*.29,d*r*1.67+Y*.09,d*r*2.43-Y*.02],
                [r*.51,r*.42,r*.19,.024],6 if lod else 13,(0,.59,.4,.38),twist=.05)
     arms=[(p[0],p[c],rad[c]) for c in child[0]]
+    lo=len(m.p)
     collar(m,p[0],r,arms,r*(.35 if lod else .133))
+    hi=len(m.p)
     # Follow the dominant daughter through each fork. Flare the side
     # branch base and blend its root normals toward the parent surface.
     stack=[(0,c) for c in child[0]]
@@ -170,10 +173,6 @@ def wood(idx,tree,lod):
             d=D(a)
             q=path[5+j]+d*r*.83
             u=r*rng.uniform(.12,.26)
-            m.tube([q,q+d*u*1.3+Y*u*.48,q+d*u*1.67+Y*u*.64],[u*1.53,u,u*.85],13,(.1,.18,.18,.09),twist=.072)
-    m.p=np.array(m.p)
-    m.p[:,1]=np.maximum(m.p[:,1],-.05)
-    tex=np.asarray(m.uv)
-    tex[:,1]=.044+.91*(1-abs(1-tex[:,1]%2))
-    m.uv=tex
+            scar(m,q+d*r*.15,d,u)
+    m.finish(lo,hi)
     return m

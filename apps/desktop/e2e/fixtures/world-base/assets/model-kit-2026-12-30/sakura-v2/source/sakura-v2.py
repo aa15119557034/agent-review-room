@@ -1,4 +1,5 @@
 from grow import *
+from bark import textures
 
 out=Path(__file__).resolve().parents[1]
 def original_images():
@@ -103,5 +104,5 @@ def build(indices,path):
             cards=flowers(idx,tree,lod,limit-len(body.f))
             items[name+('-lod1' if lod else '')]={('body',0):body,('leaves',1):cards}
         items[name+'-shadow']={('body',2):shadow(idx,tree)}
-    save(path,items,[material('warm-lenticel-bark',normalTexture=dict(index=2)),material('sakura-sprays',1,alphaMode='MASK',alphaCutoff=.48,doubleSided=True),dict(name='shadow-only',alphaMode='OPAQUE')],list(original_images()))
+    save(path,items,[material('warm-lenticel-bark',normalTexture=dict(index=2)),material('sakura-sprays',1,alphaMode='MASK',alphaCutoff=.48,doubleSided=True),dict(name='shadow-only',alphaMode='OPAQUE')],textures(list(original_images())[1]))
 if __name__=='__main__':build(range(6),out/'sakura-v2.glb')
