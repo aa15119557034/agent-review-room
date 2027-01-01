@@ -182,3 +182,12 @@ func _process(delta: float) -> void:
 		if _done >= _tiles:
 			_swap = 1
 	RenderingServer.global_shader_parameter_set("cloud_show", Vector4(float(_done) / _tiles if _from != _to else 1.0, turn, 0, 0))
+
+
+## 退出时先松开天空材质里的视口贴图，不然引擎报贴图没释放
+func _exit_tree() -> void:
+	for k in ["sheet_a", "sheet_b"]:
+		sky.set_shader_parameter(k, null)
+	for m in _mats:
+		m.set_shader_parameter("tNoise", null)
+		m.set_shader_parameter("tHeap", null)

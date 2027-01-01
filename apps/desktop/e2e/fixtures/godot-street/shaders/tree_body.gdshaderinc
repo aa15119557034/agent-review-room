@@ -4,9 +4,14 @@
 #define CROWN
 const vec3 PETAL_WARM = vec3(1.04, 0.98, 0.93); // 和 toon_body 一样：天光里的蓝收掉一点，阴面才是粉的
 uniform sampler2D leaf_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+instance uniform vec4 handover = vec4(0.0); // xyz 树冠中心（模型坐标），w 远近两档在几米处交接，近的为正、远的为负，0 是不交接
 varying vec3 world_position;
 
 void vertex() {
+	if (handover.w != 0.0) { // UV2.x 是每片的随机数：交接的 5 米里近的一片片收起来，远的一片片长出来
+		float gone = clamp((distance(NODE_POSITION_WORLD + handover.xyz, CAMERA_POSITION_WORLD) - abs(handover.w)) / 5.0 + 0.5, 0.0, 1.0);
+		if (handover.w > 0.0 ? UV2.x < gone : UV2.x >= gone) VERTEX = vec3(0.0);
+	}
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (wind.z > 0.0 && UV2.y > 0.0) {
 		vec3 push = bend_plant(world_position, UV2.y);
@@ -17,6 +22,7 @@ void vertex() {
 
 void fragment() {
 	vec4 t = texture(leaf_map, UV);
+	if (t.a < 0.08) discard; // 和下面的 ALPHA_SCISSOR_THRESHOLD 一样，早点丢掉，卡片空白处不用算后面那些
 	vec3 n = FRONT_FACING ? NORMAL : -NORMAL; // 引擎会把背面的法线翻过来，这里翻回去：正反面都朝冠外
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float deep = clamp(1.0 - pow(COLOR.g, 2.2), 0.0, 1.0); // 0 外层，约 0.65 冠心

@@ -480,6 +480,8 @@ np.save(B + 'light_tris.npy', np.concatenate([light] + covered).astype('f4') if 
 for i, n in enumerate(names):     # 树皮：着色器据此多积点雪
     if n in ('warm-lenticel-bark', 'camphor-bark', 'kit2-bark'):
         table[i] = table[i].copy(); table[i][10] = int(table[i][10]) | 1024
+    if n == 'kit2-roof-ceramic':    # 新瓦：雪天整片积雪，檐口也要有
+        table[i] = table[i].copy(); table[i][10] = int(table[i][10]) | 2048
 open(B + 'params.bin', 'wb').write(np.array(table, 'f4').reshape(-1, 6, 4).transpose(1, 0, 2).tobytes())
 man['params']['count'] = len(table)
 json.dump(man, open(B + 'manifest.json', 'w'))

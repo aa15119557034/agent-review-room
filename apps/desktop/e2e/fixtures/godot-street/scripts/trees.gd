@@ -6,6 +6,7 @@ extends Node
 var _homes: MeshInstance3D
 var _near: Array[Node] = []
 var _far: Array[Node] = []
+var _crowns: Array[Node] = [] # 花叶卡片：两档一片片交接，见 tree_body.gdshaderinc 的 handover
 
 
 func setup(root: Node3D, daylight: Daylight) -> void:
@@ -17,6 +18,9 @@ func setup(root: Node3D, daylight: Daylight) -> void:
 		elif n.is_in_group("tree_far"):
 			n.set_meta("reach", n.visibility_range_begin)
 			_far.append(n)
+		if n.is_in_group("tree_crown"):
+			_crowns.append(n)
+			n.set_meta("handover", n.get_instance_shader_parameter("handover"))
 	daylight.hour_changed.connect(_on_hour)
 
 
@@ -26,6 +30,13 @@ func set_reach(scale: float) -> void:
 		n.visibility_range_end = float(n.get_meta("reach")) * scale
 	for n in _far:
 		n.visibility_range_begin = float(n.get_meta("reach")) * scale
+	for n in _crowns:
+		var h: Vector4 = n.get_meta("handover")
+		n.set_instance_shader_parameter("handover", Vector4(h.x, h.y, h.z, h.w * scale))
+		if h.w > 0.0: # 引擎的远近限比交接的 5 米多留一点
+			n.visibility_range_end = h.w * scale + 3.5
+		else:
+			n.visibility_range_begin = maxf(-h.w * scale - 3.5, 0.0)
 
 
 func _on_hour(h: float) -> void:

@@ -108,7 +108,8 @@ def bikes(K):
 
 
 # ---- 院子里的东西 ----
-near = lambda M: abs(M[0, 3]) < 42 and -43 < M[2, 3] < 114
+# 水景园那块地上原来有一座房子，three.js 里拆了，摆放记录还在：不跳过的话，空调、电表会悬在园子里
+near = lambda M: abs(M[0, 3]) < 42 and -43 < M[2, 3] < 114 and not (1.5 < M[0, 3] < 14 and 4.5 < M[2, 3] < 13.2)
 
 
 def yards(K):
@@ -320,7 +321,8 @@ def pots(K):
         elif k == 'h.sillPot':
             K.cut(F @ K.T(*a[:3]), [-0.15, -0.02, -0.1], [0.15, 0.3, 0.1]); K.put(kit.parts('sill-box'), F @ K.T(*a[:3]))
         else:
-            s = a[3]; w = 0.42 * s; K.cut(F @ K.T(*a[:3]), [-w, -0.05, -w], [w, 1.6 * s, w], keep=small)
+            # 枝叶比盆宽得多，盒子要放大才切得干净，不然花盆上空悬着一团旧叶子
+            s = a[3]; w = (0.42 if s > 0.7 else 0.8) * s; K.cut(F @ K.T(*a[:3]), [-w, -0.05, -w], [w, (1.6 if s > 0.7 else 2.2) * s, w], cls=None if s > 0.7 else ['leaf', 'plant', 'cut'], keep=small if s > 0.7 else None)
             if s > 0.7:     # 小的那些种在盆里，盆已经换了
                 K.put(shrub.parts('nandina-a-lod1'), F @ K.T(*a[:3], spin, s * 0.95), band=1)
 
@@ -350,8 +352,8 @@ def weeds(K):
             uz = -uz                # 朝马路的一面
         for _ in range(rnd.poisson(0.9 * half)):
             spots.append((M[:3, 3] + ux * rnd.uniform(-half, half) + uz * 0.13, math.atan2(uz[0], uz[2]), rnd.choice(4, p=[0.4, 0.2, 0.3, 0.1]), rnd.uniform(0.6, 1.05), M[1, 3] + 0.9))
-        if half > 0.55 and rnd.random() < 0.22:
-            at = M[:3, 3] + ux * rnd.uniform(-half + 0.5, max(half - 0.5, -half + 0.51)) + uz * 0.075; spots.append((at, math.atan2(uz[0], uz[2]), 'ivy-wall-a', rnd.uniform(0.75, 1.0), M[1, 3] + 0.9))
+        if half > 0.55 and rnd.random() < 0.15:
+            at = M[:3, 3] + ux * rnd.uniform(-half + 0.5, max(half - 0.5, -half + 0.51)) + uz * 0.075; spots.append((at, math.atan2(uz[0], uz[2]), 'ivy-wall-a', rnd.uniform(0.5, 1.15), M[1, 3] + 0.9))
     for r in SITE:      # 房子侧墙、后墙
         if r['k'] == 'face' and r['vol'] == 'main' and r['side'] != 'front' and r['lod'] == 2 and near(K.station(r)):
             F = K.station(r)
@@ -367,7 +369,10 @@ def weeds(K):
         y = K.drop(at[0], at[2], top)
         if y is None or top - y > 2.2 and top != 6.0:
             continue
-        ivy = isinstance(kind, str); K.put(kit.parts(kind if ivy else kinds[kind]), K.T(at[0], y - 0.01, at[2], turn + (0 if ivy or rnd.random() < 0.5 else PI), s), band=3); K.report['weeds'] += 1
+        ivy = isinstance(kind, str); M = K.T(at[0], y - 0.01, at[2], turn + (0 if ivy or rnd.random() < 0.5 else PI), s)
+        if ivy:     # 只有一个模型：左右翻、贴着墙歪一点、高矮胖瘦都不同，看不出是同一丛
+            M = M @ K.RZ(rnd.uniform(-0.2, 0.2)) @ K.T(0, -0.06, 0, 0, (rnd.choice([-1, 1]) * rnd.uniform(0.75, 1.45), rnd.uniform(0.7, 1.15), 1))
+        K.put(kit.parts(kind if ivy else kinds[kind]), M, band=3); K.report['weeds'] += 1
 
 
 KERBS = [(-1, -14, 40), (1, -14, 40)]

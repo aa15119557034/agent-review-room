@@ -3,6 +3,7 @@ extends Node3D
 ## 命令行（写在 -- 后面）：--view=art-a-street --hour=14 --size=1600x900 --frames=40 --out=/tmp/a.png --bench=600 --fsr2
 ##   --walk=main 沿固定路线走并统计（--speed=3 米/秒，--seconds= 只走这么久）  --quality=smooth|normal|high|best
 ##   --batch=机位,机位 --hours=14,21 一次出多张（加 --warm=42 先把反射探头拍完）  --trace 打印每帧耗时
+##   --bench=600 / --walk 会打印平均帧数、1% 低帧和最慢的 10 帧在哪；默认关垂直同步，--set=vsync:on 打开
 ##   --weather=downpour 天气（名字见 weather.gd 的 PRESETS；出图时可写多个，用逗号隔开）  --turn=storm,6 开场后 6 秒渐变成另一种  --clock=52 列车时刻从第几秒开始  --series=4 每个机位连拍几张看动态
 ##   --menu=quality|time|weather|view|help|closed 出图时带上设置界面（不读不写存档）
 ##   --at=x,y,z --look=x,y,z 自定机位  --collide 碰撞自检  --nogi 关 SDFGI  --noocc 关遮挡剔除  --flow=0.5 每秒走几小时
@@ -38,7 +39,7 @@ func _ready() -> void:
 	add_child(daylight)
 	daylight.setup(data)
 	var parts := {}
-	for file in ["street", "props", "instances", "trees", "collision"]:
+	for file in ["street", "proxy", "props", "instances", "trees", "collision"]:
 		parts[file] = load("res://assets/%s.scn" % file).instantiate()
 		add_child(parts[file])
 	for n in [lamps, reflections, water, moving, kits, trees, wind, weather, player]:
@@ -134,6 +135,7 @@ func _make_camera() -> void:
 	camera.near = 0.08
 	camera.far = 9000.0
 	camera.fov = 60.0
+	camera.cull_mask = 0xFFFFF & ~4 # 第 3 层是只给反射看的简树
 	add_child(camera)
 	camera.make_current()
 	var quad := MeshInstance3D.new()
@@ -230,27 +232,36 @@ func _batch() -> void:
 func _report(kind: String, s: Stats, extra := {}) -> void:
 	var out := {"view": args.view, "hour": args.hour, "size": get_viewport().get_visible_rect().size, "adapter": RenderingServer.get_video_adapter_name(),
 		"fsr2": quality.values.clarity < 1.0, "dlss": "no plugin", "gpu_ms": Stats.summary(s.gpu, true), "frame_ms": Stats.summary(s.frame, true),
-		"low1_fps": s.low1(), "draw_calls": Stats.summary(s.draws), "primitives": Stats.summary(s.prims), "quality": quality.values}
+		"average_fps": s.average_fps(), "low1_fps": s.low1(), "vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED, "draw_calls": Stats.summary(s.draws), "primitives": Stats.summary(s.prims), "quality": quality.values}
 	out.merge(extra)
 	print(kind, " ", JSON.stringify(out))
+	print("%s：平均 %.1f 帧，1%% 低帧 %.1f，垂直同步%s" % [kind, out.average_fps, out.low1_fps, "开" if out.vsync else "关"])
+	for w: Dictionary in s.worst():
+		print("  慢帧 第 %.2f 秒  x %.2f z %.2f  %.1f 毫秒（显卡 %.1f）" % [w.second, w.x, w.z, w.frame_ms, w.gpu_ms])
+
+
+## 测速默认关垂直同步；命令行写了 --set=vsync:on 就照写的来
+func _free_run() -> void:
+	if not "vsync:" in args.get("set", ""):
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 
 
 ## 先跑一段让 SDFGI 收敛，再量每帧耗时
 func _bench(count: int) -> void:
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	_free_run()
 	await _frames(int(args.frames))
 	var s := Stats.new()
 	s.start(get_viewport())
 	for i in count:
 		await RenderingServer.frame_post_draw
-		s.add()
+		s.add(camera.global_position)
 	_report("bench", s)
 	_quit()
 
 
 func _walk() -> void:
 	player.control = false
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	_free_run()
 	var walk := Walk.new()
 	add_child(walk)
 	walk.setup(args.walk, player)
@@ -266,7 +277,7 @@ func _walk() -> void:
 	var shots := 0
 	while gone < walk.length and (Time.get_ticks_usec() - begin) / 1e6 < limit:
 		await RenderingServer.frame_post_draw
-		s.add()
+		s.add(camera.global_position)
 		gone = gone + fixed if fixed > 0.0 else (Time.get_ticks_usec() - begin) / 1e6 * speed
 		camera.transform = walk.pose(gone, player)
 		if args.out != "" and gone > shots * 25.0:
@@ -279,3 +290,9 @@ func _walk() -> void:
 ## 软件显卡上正常退出会卡在释放资源，直接结束进程
 func _quit() -> void:
 	OS.kill(OS.get_process_id())
+
+
+## 正常关窗口时：全局贴图引擎自己不收，先松开，不然报贴图没释放
+func _exit_tree() -> void:
+	for id in ["gust_map", "cover_map", "glow_volume"]:
+		RenderingServer.global_shader_parameter_set(id, null)

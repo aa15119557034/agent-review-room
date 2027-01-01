@@ -39,6 +39,7 @@ func setup() -> void:
 		o.light_size = 0.12
 		o.light_energy = 0.0
 		o.shadow_enabled = i < SHADOWED
+		o.shadow_caster_mask = 0xFFFFFFFF & ~(1 << 19)
 		o.visible = false
 		_lights.append(o)
 		_held.append(-1)

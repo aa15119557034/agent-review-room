@@ -341,7 +341,7 @@ void fragment() {
 		n = normalize(n + (VIEW_MATRIX * vec4(ring.x, 0.0, ring.y, 0.0)).xyz);
 	}
 	// 积雪：朝天、露天的面先白，边界让噪声打碎
-	if (weather.y > 0.001 && sky_open > 0.0) {
+	if (weather.y > 0.001 && (sky_open > 0.0 || (flags & 3072) != 0)) {
 		float grain = soft_noise(world_position.xz * 3.1) * 0.6 + soft_noise(world_position.xz * 11.0 + world_position.y * 5.0) * 0.4;
 #ifdef PLANT
 		float lie = smoothstep(0.0, 0.7, flat_up.y + (grain - 0.5) * 0.9) * 0.8;
@@ -350,8 +350,11 @@ void fragment() {
 #endif
 #if !defined(PLANT) && !defined(GLASS)
 		if ((flags & 1024) != 0) { // 树干和粗枝：花冠挡不住雪，枝背上积一条，树干迎风一侧也沾一点
-			lie = smoothstep(0.02, 0.42, flat_up.y + (grain - 0.5) * 0.35 + 0.22 * max(dot(flat_up.xz, -wind.xy), 0.0) * step(0.55, grain));
-			sky_open = max(sky_open, 0.85);
+			lie = smoothstep(-0.14, 0.2, flat_up.y + (grain - 0.5) * 0.3 + 0.22 * max(dot(flat_up.xz, -wind.xy), 0.0) * step(0.55, grain));
+			sky_open = max(sky_open, 0.95);
+		} else if ((flags & 2048) != 0) { // 屋瓦：瓦垄的侧面也盖住，只露出檐口朝下的边；瓦全在室外，别让遮挡图误判
+			lie = smoothstep(0.05, 0.4, flat_up.y + (grain - 0.5) * 0.3);
+			sky_open = 1.0;
 		}
 #endif
 		if (world_position.y < pond_box.w && distance(world_position.xz, pond_box.xy) < pond_box.z) lie = 0.0; // 池底

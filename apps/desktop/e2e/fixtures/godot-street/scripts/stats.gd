@@ -6,6 +6,7 @@ var gpu: Array[float] = []
 var frame: Array[float] = []
 var draws: Array[float] = []
 var prims: Array[float] = []
+var at: Array[Vector3] = [] ## 每帧镜头在哪
 var _rid: RID
 var _last := 0
 
@@ -16,11 +17,12 @@ func start(vp: Viewport) -> void:
 	_last = Time.get_ticks_usec()
 
 
-func add() -> void:
+func add(where := Vector3.ZERO) -> void:
 	var now := Time.get_ticks_usec()
 	gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(_rid))
 	frame.append((now - _last) / 1000.0)
 	_last = now
+	at.append(where)
 	var c := counts(_rid)
 	draws.append(c.draws)
 	prims.append(c.primitives)
@@ -49,3 +51,23 @@ func low1() -> float:
 	v.sort()
 	var worst := v.slice(v.size() - maxi(1, v.size() / 100))
 	return 1000.0 / (worst.reduce(func(a, b): return a + b) / worst.size())
+
+
+func average_fps() -> float:
+	return frame.size() * 1000.0 / maxf(frame.reduce(func(a, b): return a + b), 0.001)
+
+
+## 最慢的几帧：第几秒、在哪（米）、这一帧多少毫秒、其中显卡多少。显卡的数晚一两帧才读得到，挨着看
+func worst(n := 10) -> Array:
+	var order := range(frame.size())
+	order.sort_custom(func(a, b): return frame[a] > frame[b])
+	var ends := PackedFloat32Array()
+	var t := 0.0
+	for f in frame:
+		t += f / 1000.0
+		ends.append(t)
+	var out := []
+	for i: int in order.slice(0, n):
+		out.append({"frame": i, "second": snappedf(ends[i], 0.01), "x": snappedf(at[i].x, 0.01), "z": snappedf(at[i].z, 0.01), "frame_ms": snappedf(frame[i], 0.01),
+			"gpu_ms": snappedf(gpu.slice(i, i + 3).max(), 0.01)})
+	return out

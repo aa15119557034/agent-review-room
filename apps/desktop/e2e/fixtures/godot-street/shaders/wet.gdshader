@@ -19,16 +19,16 @@ void vertex() {
 
 #include "res://shaders/mirror.gdshaderinc"
 
-// 湿沥青是糊的：取缩小过的画面，上下拉长。花枝间一格碰到花、一格漏到天时，两边取到的颜色也差不多，不会一粒粒地闪
-vec3 smeared(vec2 uv, float lod) {
-	float reach = 0.0035 * exp2(lod - 2.0);
+// 湿沥青是糊的：取缩小过的画面，上下拉成长条。拉得越长，招牌的倒影越像一道柔的光，不会断成一截一截
+vec3 smeared(vec2 uv, float lod, float reach) {
+	const float share[7] = float[](0.07, 0.12, 0.19, 0.24, 0.19, 0.12, 0.07);
 	vec3 a = vec3(0.0);
-	for (int i = -1; i <= 1; i++) a += min(textureLod(screen_tex, clamp(uv + vec2(0.0, float(i) * reach), 0.002, 0.998), lod).rgb, vec3(4.0)) * (i == 0 ? 0.44 : 0.28);
+	for (int i = 0; i < 7; i++) a += min(textureLod(screen_tex, clamp(uv + vec2(0.0, float(i - 3) * reach), 0.002, 0.998), lod).rgb, vec3(4.0)) * share[i];
 	return a;
 }
 
 // 找倒影时当路面是平的，找到以后再按波纹挪取色的位置：倒影整片地晃，不会一个像素碰到、旁边一个落空，碎成带黑边的渣
-vec4 wet_mirror(vec3 from, vec3 dir, vec3 rippled, float lod, mat4 proj, mat4 inv) {
+vec4 wet_mirror(vec3 from, vec3 dir, vec3 rippled, float lod, float reach, mat4 proj, mat4 inv) {
 	vec3 h = mirror_hit(from, dir, 0.5, proj, inv);
 	// 一路没碰到东西的，看它最后指向画面哪里：在画面里就取那里的天和花
 	vec4 c = proj * vec4(from + dir * 70.0, 1.0);
@@ -36,13 +36,13 @@ vec4 wet_mirror(vec3 from, vec3 dir, vec3 rippled, float lod, mat4 proj, mat4 in
 	vec4 c2 = proj * vec4(from + rippled * 70.0, 1.0);
 	vec2 sway = clamp(c2.xy / max(c2.w, 0.001) * 0.5 + 0.5 - far, vec2(-0.07), vec2(0.07));
 	far += sway;
-	h.xy += sway * 0.55; // 东西比天近，晃得少
+	h.xy += sway * vec2(0.4, 0.15); // 东西比天近，晃得少；上下几乎不晃，不然横着的招牌会被切碎
 	vec2 rim = smoothstep(vec2(0.0), vec2(0.12), far) * smoothstep(vec2(0.0), vec2(0.10), 1.0 - far);
 	float seen = c.w > 0.0 ? rim.x * rim.y * 0.9 : 0.0;
-	vec3 away = seen > 0.0 ? smeared(far, lod + 1.0) : vec3(0.0);
+	vec3 away = seen > 0.0 && h.z < 0.999 ? smeared(far, lod + 1.0, reach * 1.5) : vec3(0.0);
 	if (h.z <= 0.0) return vec4(away, seen);
 	float all = max(h.z, seen * (1.0 - h.z));
-	return vec4(mix(away, smeared(h.xy, lod), seen > 0.0 ? h.z : 1.0), all);
+	return vec4(mix(away, smeared(h.xy, lod + 0.35, reach), seen > 0.0 ? h.z : 1.0), all);
 }
 
 // 湿路上的灯影：顺着反射方向在夜灯体积图里走几步，走到灯旁边就亮。屏幕外的灯也照得到，实物的倒影另外由 SSR 补
@@ -85,7 +85,7 @@ void fragment() {
 	vec3 dir = reflect(-VIEW, n);
 	float texel = log2(VIEWPORT_SIZE.y / 900.0 + 1e-3);
 	float lod = max(mix(3.4, 1.7, pool) + 0.8 * smoothstep(3.0, 25.0, length(VERTEX)) + texel, 0.0);
-	vec4 seen = wet_mirror(VERTEX, reflect(-VIEW, normalize((VIEW_MATRIX * vec4(up, 0.0)).xyz)), dir, lod, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+	vec4 seen = wet_mirror(VERTEX, reflect(-VIEW, normalize((VIEW_MATRIX * vec4(up, 0.0)).xyz)), dir, lod, mix(0.011, 0.007, pool), PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 	vec3 r = reflect(look, wn);
 	// 屏幕上找不到的：抬头能看见天就是天色，看不见就是暗的房子和树
 	float open = glow_at(world_position + r * 2.5).a;

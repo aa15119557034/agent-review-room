@@ -92,7 +92,7 @@ func apply(settings: Dictionary) -> void:
 	env.ssao_enabled = values.contact
 	env.ssil_enabled = values.contact
 	env.volumetric_fog_enabled = values.beams
-	env.ssr_enabled = values.reflect == "normal"
+	env.ssr_enabled = false # 引擎的 SSR 在这里逐像素比过，看不出来：湿路、水面、玻璃都有自己的倒影
 	reflections.follow_time = values.reflect == "normal"
 	daylight.set_cloud_size(values.clouds)
 	for n: GeometryInstance3D in get_tree().get_nodes_in_group("plant_detail"):

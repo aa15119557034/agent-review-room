@@ -187,6 +187,7 @@ func _vec(v: Array) -> Vector3:
 
 func _make_sun() -> void:
 	sun.shadow_enabled = true
+	sun.shadow_caster_mask = 0xFFFFFFFF & ~(1 << 19) # 第 20 层是给 SDFGI 看的替身，不投影
 	sun.directional_shadow_split_1 = 0.06
 	sun.directional_shadow_split_2 = 0.17
 	sun.directional_shadow_split_3 = 0.42
@@ -307,8 +308,9 @@ func _make_environment() -> void:
 	env.tonemap_white = 6.0
 	env.sdfgi_enabled = true
 	env.sdfgi_use_occlusion = true
-	env.sdfgi_cascades = 4
-	env.sdfgi_min_cell_size = 0.15
+	# 走动时每挪 8 格就要重算一层体素，一次几毫秒。格子 0.3 米、三层：看得一样远，重算的次数少一半
+	env.sdfgi_cascades = 3
+	env.sdfgi_min_cell_size = 0.3
 	env.sdfgi_bounce_feedback = 0.5
 	env.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_100_PERCENT
 	env.sdfgi_energy = 1.7
