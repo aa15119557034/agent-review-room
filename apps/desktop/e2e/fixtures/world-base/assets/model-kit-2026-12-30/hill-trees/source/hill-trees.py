@@ -13,6 +13,7 @@ def crown(p,r,h,c,n,cone):
             a=j*tau/n
             offset=D(a)*w*r*rng.uniform(.65,1.31)
             q=p+offset+Y*h*(y+rng.uniform(-.14,.14)*w)+V(.13*y*r,0,0)
+            if cone and y==.16:q[1]-=h*(.044 if j%2 else -.026)
             row.append(q)
         if rings:
             prev=rings[-1]
@@ -23,6 +24,7 @@ def crown(p,r,h,c,n,cone):
         rings.append(row)
     for row in [rings[0],rings[-1][::-1]]:f.face(row,[uv(c+1)]*n)
 def tree(p,t,s,low):
+    first=len(f.p)
     cone=t<3
     h=[9.02,8.27,10.34,6.993,7.382][t]*s
     r=[2,2.19,1.7,2.52,2.43][t]*s
@@ -38,6 +40,28 @@ def tree(p,t,s,low):
             q=p+D(a)*r*(.63-.39*u)+Y*h*(.27+.33*u)
             pipe(m,[p+Y*h*.23,q+Y*h*.16],[.12*s,.041*s],0,4)
             crown(q,r*.61,h*.412,6,5 if low else 7,False)
+    if not cone:
+        center=p+Y*h*.645
+        tips=f.p[first:].copy()
+        # Small closed sprays on the crown shell, with tree-wide normals.
+        for k in range(80):
+            angle=k*2.4
+            n=unit(D(angle)+Y*(sin(k*1.71)*1.35))
+            anchor=sorted(tips,key=lambda v:(v-center)@n-.23*np.linalg.norm(v-center))[-1-(7*k)%23]
+            base=anchor+n*.074*s
+            side=D(angle+pi/2)*s*.223
+            top=np.cross(n,side)
+            point=anchor-n*.21*s
+            ring=[base+top+n*.046*s,base+side,base-side-top*.43]
+            for j in range(3):
+                f.face([point,ring[j-1],ring[j]],[uv(7)]*3,.95,[1,.5,.5])
+            f.face(ring[::-1],[uv(7)]*3)
+        for idx in range(first,len(f.p)):
+            v=f.p[idx]-center
+            normal=unit(v+Y*h*.13)
+            f.n[idx]=normal
+            f.uv[idx]=uv(7)
+            f.ao[idx]=[.77+.21*normal[1]]*3
 for i,name in enumerate(['conifer-a','conifer-b','conifer-c','broadleaf-far-a','broadleaf-far-b','clump-a']):
     rng=random.Random(942+i)
     m,f=Mesh(),Mesh()
