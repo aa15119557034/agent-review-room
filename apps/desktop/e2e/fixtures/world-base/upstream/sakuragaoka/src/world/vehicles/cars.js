@@ -5,6 +5,7 @@
 // Each car = 1 vertex-colour mesh + 1 atlas mesh (plates/liveries/hubcaps) + 1 glass mesh (+ tiny lit mesh).
 import * as THREE from 'three';
 import { VB, C, mtx, poly, quad, cg } from './vb.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getAtlas, getMats, R as AR } from './atlas.js';
 
 const TYRE = '#4a4552', DARK = '#3f3d47', TRIM = '#56545e', CHROME = '#d2d6da', REDL = '#d9534f', AMBER = '#efb04a', LAMP = '#eef0e5';
@@ -117,6 +118,22 @@ function finish(ctx, V, D, G, E, name, M) {
   return g;
 }
 
+/** The modelled car, with the lettering of the old one laid on it. */
+function kitCar(ctx, name, title, dims, letters) {
+  const M = getMats(ctx), A = getAtlas(ctx), kit = ctx.services.carKit, D = new VB();
+  const g = new THREE.Group(); g.name = title;
+  const inner = new THREE.Group(); g.add(inner); g.userData.inner = inner;
+  const meshes = kit.meshes(name, M.glass);
+  const plates = [];
+  letters(D, A, (reg, side, y, z, w, h) => { plates.push(kit.plate(meshes[0], side, y, z, w + 0.08, h + 0.03)); D.add(kit.drape(meshes[0], side, y, z, w, h), '#ffffff', null, null, A.uvInto(reg)); });
+  if (plates.length) meshes[0].geometry = mergeGeometries([meshes[0].geometry, ...plates]);
+  const d = new THREE.Mesh(D.build(), M.atlas); d.receiveShadow = true; ctx.noOutline(d);
+  inner.add(...meshes, d);
+  g.userData.dims = dims;
+  return g;
+}
+const sheet = (D, A, reg, at, rot, size) => D.add(PLANE(), '#ffffff', mtx(at, rot, [...size, 1]), null, A.uvInto(reg));
+
 // ============================================================================ 軽バン (white kei van)
 export function makeKeiVan(ctx) {
   const A = getAtlas(ctx), M = getMats(ctx);
@@ -186,6 +203,10 @@ export function makeKeiVan(ctx) {
 
 // ============================================================================ 軽自動車 (retro two-tone kei)
 export function makeKeiCar(ctx, o = {}) {
+  if (ctx.services.carKit && !o.color) return kitCar(ctx, 'kei-car', 'keiCar', { W: 1.475, zF: 1.81, zR: -1.74, H: 1.56, wb: 2.46 }, (D, A) => {
+    sheet(D, A, AR.plKei, [0, 0.404, 1.813], null, [0.32, 0.156]);
+    sheet(D, A, AR.plKei, [0, 0.404, -1.743], [0, Math.PI, 0], [0.32, 0.156]);
+  });
   const A = getAtlas(ctx), M = getMats(ctx);
   const s = { W: 1.475, wb: 2.46, R: 0.28, tw: 0.155, track: 1.24, yb: 0.20, Ra: 0.33, sill: 0.40, bev: 0.065, inset: true, cap: 'capCover', capK: 0.7 };
   const BODY = o.color ?? '#9fd4c2', ROOF = '#efe9dd';
@@ -242,6 +263,11 @@ export function makeKeiCar(ctx, o = {}) {
 
 // ============================================================================ retro taxi (桜ヶ丘タクシー)
 export function makeTaxi(ctx) {
+  if (ctx.services.carKit) return kitCar(ctx, 'taxi', 'taxi', { W: 1.695, zF: 2.36, zR: -2.52, H: 1.65, wb: 2.68 }, (D, A, drape) => {
+    for (const side of [-1, 1]) drape(AR.taxiDoor, side, 0.535, 0.40, 0.88, 0.22);
+    sheet(D, A, AR.plTaxi, [0, 0.404, 2.363], null, [0.32, 0.156]);
+    sheet(D, A, AR.plTaxi, [0, 0.404, -2.523], [0, Math.PI, 0], [0.32, 0.156]);
+  });
   const A = getAtlas(ctx), M = getMats(ctx);
   const s = { W: 1.695, wb: 2.68, R: 0.30, tw: 0.185, track: 1.40, yb: 0.22, Ra: 0.355, sill: 0.40, bev: 0.03, cap: 'capTaxi', capK: 0.72 };
   const ROSE = '#c47a8f', CREAM = '#f0e9da';

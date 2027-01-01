@@ -32,14 +32,24 @@ export function buildFurniture(ctx, root, T, S, P) {
   };
   const group = (x, z, rotY = 0, y = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY; root.add(g); return g; };
 
+  // Modelled pieces stand in for the ones below: the builders then draw only the lettering, `up` metres further out.
+  const kit = ctx.services.plazaKit;
+  const own = (name, g) => {
+    if (!kit) return ctx.kit(g);
+    g.updateWorldMatrix(true, false);
+    kit.add(name, g.matrixWorld);
+    return kit.mute(ctx.kit(g));
+  };
+  const up = kit ? 0.0015 : 0;
+
   // ================================================================ 駅周辺案内図 (map board, double sided)
   {
     const { x, z, rotY } = P.mapBoard;
-    const g = group(x, z, rotY), k = ctx.kit(g);
+    const g = group(x, z, rotY), k = own('map-board', g);
     for (const s of [-1, 1]) { k.boxB(0.08, 2.18, 0.08, M.slate, [s * 0.87, 0, 0]); k.boxB(0.18, 0.06, 0.18, M.concrete, [s * 0.87, 0, 0]); k.sphere(0.05, M.slate, [s * 0.87, 2.2, 0], 10); }
     k.rbox(1.76, 1.36, 0.08, 0.025, M.slate, [0, 1.35, 0]);
-    face(g, 1.6, 1.2, S.map, [0, 1.35, 0.045]);
-    face(g, 1.6, 1.2, S.plazaGuide, [0, 1.35, -0.045], Math.PI);
+    face(g, 1.6, 1.2, S.map, [0, 1.35, 0.045 + up]);
+    face(g, 1.6, 1.2, S.plazaGuide, [0, 1.35, -0.045 - up], Math.PI);
     k.rbox(1.9, 0.07, 0.16, 0.025, M.slate, [0, 2.07, 0]);
     k.box(1.62, 0.05, 0.02, mat.toon('#ef9fbe'), [0, 2.0, 0.05]);
     PH.addBox(x, z, 1.95, 0.24, rotY, 0, 2.3);
@@ -48,34 +58,34 @@ export function buildFurniture(ctx, root, T, S, P) {
   // ================================================================ 桜ヶ丘 観光案内 (wooden tourist board with a small roof)
   {
     const { x, z, rotY } = P.tourBoard;
-    const g = group(x, z, rotY), k = ctx.kit(g);
+    const g = group(x, z, rotY), k = own('tourist-board', g);
     for (const s of [-1, 1]) { k.boxB(0.1, 2.3, 0.1, M.wood, [s * 0.88, 0, 0]); k.boxB(0.2, 0.08, 0.2, M.concrete, [s * 0.88, 0, 0]); }
     k.box(1.78, 1.38, 0.07, M.wood, [0, 1.36, 0]);
-    face(g, 1.6, 1.2, S.tourist, [0, 1.36, 0.04]);
+    face(g, 1.6, 1.2, S.tourist, [0, 1.36, kit ? 0.0465 : 0.04]);
     // back: plank panel
-    const back = put(g, boxUV(1.66, 1.26, 0.01, 1), M.woodPanel, [0, 1.36, -0.04]);
+    if (!kit) put(g, boxUV(1.66, 1.26, 0.01, 1), M.woodPanel, [0, 1.36, -0.04]);
     for (let i = 0; i < 5; i++) k.box(1.66, 0.008, 0.012, mat.toon('#6e5038'), [0, 0.8 + i * 0.25, -0.046]);
     // roof (two slopes + ridge)
     for (const s of [-1, 1]) k.box(1.08, 0.04, 0.44, M.roofGreen, [s * 0.5, 2.37, 0], [0, 0, -s * 0.36]);
     k.box(0.12, 0.06, 0.46, M.roofGreen, [0, 2.56, 0]);
     k.box(1.9, 0.08, 0.1, M.wood, [0, 2.2, 0]);
     k.box(0.9, 0.18, 0.02, mat.toon('#f1e6cf'), [0, 2.08, 0.05]);
-    face(g, 0.88, 0.16, ctx.tex.sign({ w: 512, h: 96, bg: '#f1e6cf', fg: '#4a3438', text: 'さくらの町へ ようこそ', font: ctx.tex.FONTS.brush, weight: 400, key: 'plaza-welcome' }), [0, 2.08, 0.062]);
+    face(g, kit ? 0.98 : 0.88, kit ? 0.15 : 0.16, ctx.tex.sign({ w: 512, h: 96, bg: '#f1e6cf', fg: '#4a3438', text: 'さくらの町へ ようこそ', font: ctx.tex.FONTS.brush, weight: 400, key: 'plaza-welcome' }), [0, 2.08, kit ? 0.068 : 0.062]);
     PH.addBox(x, z, 1.95, 0.3, rotY, 0, 2.6);
   }
 
   // ================================================================ 町内会 掲示板 (community notice board)
   {
     const { x, z, rotY } = P.noticeBoard;
-    const g = group(x, z, rotY), k = ctx.kit(g);
+    const g = group(x, z, rotY), k = own('notice-board', g);
     const post = mat.toon('#5f6f6a', { paint: 0.04 });
     for (const s of [-1, 1]) { k.boxB(0.07, 2.25, 0.07, post, [s * 0.98, 0, 0]); k.boxB(0.16, 0.06, 0.16, M.concrete, [s * 0.98, 0, 0]); }
     k.box(1.96, 1.26, 0.05, M.wood, [0, 1.25, 0]);
-    face(g, 1.8, 1.125, S.notice, [0, 1.25, 0.029]);
+    face(g, 1.8, 1.125, S.notice, [0, 1.25, kit ? 0.0465 : 0.029]);
     k.box(1.96, 0.05, 0.08, M.wood, [0, 1.86, 0.01]);
     k.box(1.96, 0.05, 0.08, M.wood, [0, 0.64, 0.01]);
     k.box(1.04, 0.2, 0.03, M.wood, [0, 2.0, 0]);
-    face(g, 1.0, 0.156, S.noticeHeader, [0, 2.0, 0.018]);
+    face(g, 1.0, 0.156, S.noticeHeader, [0, 2.0, kit ? 0.068 : 0.018]);
     k.box(2.2, 0.035, 0.46, M.roofBlue, [0, 2.2, 0.06], [0.2, 0, 0]);
     for (const s of [-1, 1]) k.box(0.04, 0.04, 0.34, post, [s * 0.98, 2.16, 0.08], [0.2, 0, 0]);
     PH.addBox(x, z, 2.1, 0.3, rotY, 0, 2.4);
@@ -84,7 +94,7 @@ export function buildFurniture(ctx, root, T, S, P) {
   // ================================================================ bus stop pole
   {
     const { x, z } = L.PLAZA.busStop;
-    const g = group(x, z, 0), k = ctx.kit(g);
+    const g = group(x, z, 0), k = own('bus-stop', g);
     k.cyl(0.25, 0.27, 0.1, M.concrete, [0, 0.05, 0], null, 20);
     k.cyl(0.12, 0.2, 0.04, mat.toon('#8e959d'), [0, 0.12, 0], null, 16);
     k.cyl(0.032, 0.032, 1.78, M.steel, [0, 0.99, 0], null, 10);
@@ -92,21 +102,21 @@ export function buildFurniture(ctx, root, T, S, P) {
     const disc = new THREE.CircleGeometry(0.25, 28);
     const sg = new THREE.Group(); sg.position.set(0, 2.12, 0); sg.rotation.y = Math.PI / 2; g.add(sg);
     k.box(0.05, 0.1, 0.05, M.steel, [0, 1.88, 0]);
-    ctx.kit(sg).cyl(0.255, 0.255, 0.024, mat.toon('#e78fae'), [0, 0, 0], [Math.PI / 2, 0, 0], 28);
-    for (const s of [1, -1]) { const m = new THREE.Mesh(disc, faceMat(S.busRound)); m.position.z = s * 0.0135; m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
+    if (!kit) ctx.kit(sg).cyl(0.255, 0.255, 0.024, mat.toon('#e78fae'), [0, 0, 0], [Math.PI / 2, 0, 0], 28);
+    for (const s of [1, -1]) { const m = new THREE.Mesh(disc, faceMat(S.busRound)); m.position.z = s * (0.0135 + 2 * up); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
     // timetable box
     const tg = new THREE.Group(); tg.position.set(0, 1.28, 0); tg.rotation.y = Math.PI / 2; g.add(tg);
-    ctx.kit(tg).box(0.36, 0.6, 0.1, M.white, [0, 0, 0]);
-    face(tg, 0.32, 0.56, S.busTable, [0, 0, 0.052]);
-    face(tg, 0.32, 0.56, S.busTable, [0, 0, -0.052], Math.PI);
-    ctx.kit(tg).box(0.38, 0.03, 0.12, mat.toon('#e78fae'), [0, 0.31, 0]);
+    if (!kit) ctx.kit(tg).box(0.36, 0.6, 0.1, M.white, [0, 0, 0]);
+    face(tg, 0.32, 0.56, S.busTable, [0, 0, 0.052 + up]);
+    face(tg, 0.32, 0.56, S.busTable, [0, 0, -0.052 - up], Math.PI);
+    if (!kit) ctx.kit(tg).box(0.38, 0.03, 0.12, mat.toon('#e78fae'), [0, 0.31, 0]);
     PH.addCylinder(x, z, 0.28, 0, 2.4);
   }
 
   // ================================================================ bus shelter + bench
   {
     const { x, z, w } = P.shelter;           // centre of the back line, opening faces south (+Z)
-    const g = group(x, z, 0), k = ctx.kit(g);
+    const g = group(x, z, 0), k = own('bus-shelter', g);
     const post = mat.toon('#5d6c70', { paint: 0.04 });
     const depth = 1.75, H = 2.42;
     for (const s of [-1, 1]) {
@@ -119,25 +129,25 @@ export function buildFurniture(ctx, root, T, S, P) {
     for (let i = 0; i <= n; i++) { const u = i / n; pts.push([-depth / 2 - 0.08 + u * (depth + 0.16), 0.1 * Math.sin(Math.PI * u)]); }
     for (let i = n; i >= 0; i--) { const u = i / n; pts.push([-depth / 2 - 0.08 + u * (depth + 0.16), 0.1 * Math.sin(Math.PI * u) - th]); }
     const roofGeo = ctx.geo.extrude(pts, w + 0.2);
-    const roof = put(g, roofGeo, mat.toon('#e3e0d8', { paint: 0.04 }), [0, H + 0.06, depth / 2 - 0.08], [0, Math.PI / 2, 0]);
+    if (!kit) put(g, roofGeo, mat.toon('#e3e0d8', { paint: 0.04 }), [0, H + 0.06, depth / 2 - 0.08], [0, Math.PI / 2, 0]);
     // fascia with the stop name
     k.box(w + 0.2, 0.26, 0.04, mat.toon('#f1ede4'), [0, H - 0.04, depth - 0.02]);
-    face(g, w + 0.1, (w + 0.1) * 96 / 1024, S.shelterFascia, [0, H - 0.04, depth + 0.003]);
+    face(g, w + 0.1, (w + 0.1) * 96 / 1024, S.shelterFascia, [0, H - 0.04, depth + 0.003 + up]);
     // back glass wall + rails
     const gw = w - 0.3;
     const glass = new THREE.Mesh(ctx.geo.G.plane(), mat.glass({ tint: '#a9c1cf', opacity: 0.2 }));
-    glass.scale.set(gw, 1.75, 1); glass.position.set(0, 1.2, 0); g.add(glass);
+    glass.scale.set(gw, 1.75, 1); glass.position.set(0, 1.2, 0); if (!kit) g.add(glass);
     k.box(gw, 0.05, 0.05, post, [0, 0.3, 0]); k.box(gw, 0.05, 0.05, post, [0, 2.08, 0]);
     k.box(0.04, 1.75, 0.04, post, [-0.35, 1.2, 0]);
     // route map on the back wall (inside, facing south)
     k.box(0.86, 0.4, 0.03, M.white, [0.75, 1.55, 0.04]);
-    face(g, 0.8, 0.35, S.routeMap, [0.75, 1.55, 0.057]);
+    face(g, 0.8, 0.35, S.routeMap, [0.75, 1.55, 0.057 + up]);
     // east side: lit advertising panel (both sides)
     const ag = new THREE.Group(); ag.position.set(w / 2 - 0.1, 0, 0.52); g.add(ag);
-    const ak = ctx.kit(ag);
+    const ak = kit ? kit.mute(ctx.kit(ag)) : ctx.kit(ag);
     ak.box(0.12, 1.86, 0.92, post, [0, 1.13, 0]);
     const adM = mat.emissive('#ffffff', 0.92, { map: S.shelterAd });
-    for (const s of [-1, 1]) face(ag, 0.8, 1.6, S.shelterAd, [s * 0.062, 1.15, 0], s * Math.PI / 2, adM);
+    for (const s of [-1, 1]) face(ag, 0.8, 1.6, S.shelterAd, [s * (kit ? 0.0665 : 0.062), 1.15, 0], s * Math.PI / 2, adM);
     // bench (slats on two legs) facing south
     const bz = 0.33, bl = w - 0.7;
     for (const s of [-1, 1]) { k.boxB(0.05, 0.4, 0.34, post, [s * (bl / 2 - 0.2), 0, bz]); }
@@ -164,18 +174,18 @@ export function buildFurniture(ctx, root, T, S, P) {
   // ================================================================ taxi stand sign
   {
     const { x, z } = L.PLAZA.taxiStand;
-    const g = group(x, z, 0), k = ctx.kit(g);
+    const g = group(x, z, 0), k = own('taxi-sign', g);
     k.boxB(0.3, 0.08, 0.3, M.concrete, [0, 0, 0]);
     k.cyl(0.03, 0.03, 2.35, M.steel, [0, 1.2, 0], null, 10);
     const sz = 0.05; // plates mounted on the south side of the pole
     k.box(0.46, 0.57, 0.03, mat.toon('#2f4a78'), [0, 1.98, sz]);
-    face(g, 0.44, 0.55, S.taxi, [0, 1.98, sz + 0.017]);
-    face(g, 0.44, 0.55, S.taxi, [0, 1.98, sz - 0.017], Math.PI);
+    face(g, 0.44, 0.55, S.taxi, [0, 1.98, sz + 0.017 + up]);
+    face(g, 0.44, 0.55, S.taxi, [0, 1.98, sz - 0.017 - up], Math.PI);
     for (const yy of [1.8, 2.16]) k.box(0.08, 0.03, 0.05, M.steelD, [0, yy, 0.025]);
     k.box(0.4, 0.13, 0.02, M.white, [0, 1.45, sz - 0.005]);
     const tq = ctx.tex.sign({ w: 384, h: 128, bg: '#efece4', fg: '#2f3a58', text: '順番にお並びください', sub: 'Please wait in line', size: 44, key: 'plaza-taxi-queue' });
-    face(g, 0.38, 0.125, tq, [0, 1.45, sz + 0.007]);
-    face(g, 0.38, 0.125, tq, [0, 1.45, sz - 0.017], Math.PI);
+    face(g, 0.38, 0.125, tq, [0, 1.45, sz + (kit ? 0.0185 : 0.007)]);
+    face(g, 0.38, 0.125, tq, [0, 1.45, sz - 0.017 - up], Math.PI);
     k.cyl(0.035, 0.035, 0.03, M.steel, [0, 2.36, 0], null, 10);
     PH.addCylinder(x, z, 0.16, 0, 2.4);
   }
@@ -210,7 +220,7 @@ export function buildFurniture(ctx, root, T, S, P) {
   // ================================================================ public phone booth
   {
     const { x, z, rotY } = P.phone;
-    const g = group(x, z, rotY), k = ctx.kit(g);
+    const g = group(x, z, rotY), k = own('phone-booth', g);
     const fr = mat.toon('#cdd1d2', { paint: 0.03 }), green = mat.toon('#4f9a6e', { paint: 0.04 });
     const W = 0.92, H = 2.08;
     k.boxB(W + 0.06, 0.1, W + 0.06, mat.toon('#9aa1a8'), [0, 0, 0]);
@@ -220,10 +230,10 @@ export function buildFurniture(ctx, root, T, S, P) {
     const gl = mat.glass({ tint: '#a6bfcc', opacity: 0.18 });
     for (const [sx, sz, ry] of sides) {
       const sg = new THREE.Group(); sg.position.set(sx, 0, sz); sg.rotation.y = ry; g.add(sg);
-      const sk = ctx.kit(sg);
+      const sk = kit ? kit.mute(ctx.kit(sg)) : ctx.kit(sg);
       sk.box(W - 0.1, 0.3, 0.03, fr, [0, 0.27, 0]);
       sk.box(W - 0.1, 0.04, 0.04, fr, [0, 1.02, 0]);
-      const p = new THREE.Mesh(ctx.geo.G.plane(), gl); p.scale.set(W - 0.1, H - 0.34, 1); p.position.set(0, 0.42 + (H - 0.34) / 2, 0); sg.add(p);
+      const p = new THREE.Mesh(ctx.geo.G.plane(), gl); p.scale.set(W - 0.1, H - 0.34, 1); p.position.set(0, 0.42 + (H - 0.34) / 2, 0); if (!kit) sg.add(p);
     }
     // door handle + folding split on the front
     k.box(0.02, 1.5, 0.03, fr, [0.0, 1.2, W / 2 - 0.02]);
@@ -232,7 +242,7 @@ export function buildFurniture(ctx, root, T, S, P) {
     k.box(W + 0.02, 0.2, W + 0.02, green, [0, H + 0.2, 0]);
     for (const [sx, sz, ry] of sides) {
       const sg = new THREE.Group(); sg.position.set(sx * (W / 2 + 0.012) / (W / 2 - 0.03), H + 0.2, sz * (W / 2 + 0.012) / (W / 2 - 0.03)); sg.rotation.y = ry; g.add(sg);
-      face(sg, 0.72, 0.18, S.phoneSign, [0, 0, 0]);
+      face(sg, 0.72, kit ? 0.144 : 0.18, S.phoneSign, [0, 0, up]);
     }
     k.rbox(W + 0.14, 0.1, W + 0.14, 0.04, mat.toon('#e2e5e3', { paint: 0.03 }), [0, H + 0.35, 0]);
     // interior: back mounting panel, phone, shelf, directory, notice
@@ -260,14 +270,15 @@ export function buildFurniture(ctx, root, T, S, P) {
     const x0 = slots[0] - 0.35, x1 = slots[slots.length - 1] + 0.35, len = x1 - x0, xc = (x0 + x1) / 2;
     const zf = row.z - 0.92, zb = row.z - 0.32; // front (north) and back base rails
     const zh = row.z - 0.6;                      // hoop centre (under the front wheel)
-    const g = group(0, 0, 0), k = ctx.kit(g);
+    const g = group(0, 0, 0), k = kit ? kit.mute(ctx.kit(g)) : ctx.kit(g);
+    if (kit) for (const sx of slots) own('bike-rack', group(sx, row.z));
     k.box(len, 0.04, 0.05, rackD, [xc, 0.04, zf]);
     k.box(len, 0.04, 0.05, rackD, [xc, 0.04, zb]);
     for (const s of [x0, x1]) { k.box(0.05, 0.04, zb - zf + 0.05, rackD, [s, 0.04, (zf + zb) / 2]); k.boxB(0.05, 0.36, 0.05, rackM, [s, 0, zf]); }
     k.cyl(0.018, 0.018, len, rackM, [xc, 0.36, zf], [0, 0, Math.PI / 2], 8);   // front stop rail
     for (const sx of slots) {
       for (const d of [-0.046, 0.046]) {
-        const h = new THREE.Mesh(hoopGeo, rackM); h.position.set(sx + d, 0.06, zh); h.rotation.y = Math.PI / 2; h.castShadow = true; h.receiveShadow = true; g.add(h);
+        const h = new THREE.Mesh(hoopGeo, rackM); h.position.set(sx + d, 0.06, zh); h.rotation.y = Math.PI / 2; h.castShadow = true; h.receiveShadow = true; if (!kit) g.add(h);
       }
       for (const d of [-0.046, 0.046]) k.box(0.022, 0.03, zb - zf, rackD, [sx + d, 0.045, (zf + zb) / 2]);
     }
@@ -317,12 +328,12 @@ export function buildFurniture(ctx, root, T, S, P) {
   // ================================================================ bollards
   const bol = { body: mat.toon('#b9c0c6', { paint: 0.03 }), band: mat.toon('#e8c547'), cap: mat.toon('#9ca4ab') };
   for (const [x, z] of P.bollards) {
-    const g = group(x, z, 0), k = ctx.kit(g);
+    const g = group(x, z, 0), k = own('bollard', g);
     k.cyl(0.075, 0.075, 0.04, M.concrete, [0, 0.03, 0], null, 12);
     k.cyl(0.055, 0.058, 0.74, bol.body, [0, 0.4, 0], null, 12);
     k.cyl(0.058, 0.058, 0.06, bol.band, [0, 0.66, 0], null, 12);
     const d = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2), bol.cap);
-    d.position.y = 0.77; d.castShadow = true; g.add(d);
+    d.position.y = 0.77; d.castShadow = true; if (!kit) g.add(d);
     PH.addCylinder(x, z, 0.08, 0, 0.9);
   }
 
@@ -332,7 +343,7 @@ export function buildFurniture(ctx, root, T, S, P) {
     const [xa, xb, zc] = run; const n = Math.max(1, Math.round((xb - xa) / 1.45));
     const posts = []; for (let i = 0; i <= n; i++) posts.push(xa + (xb - xa) * i / n);
     for (const px of posts) {
-      const g = group(px, zc, 0), k = ctx.kit(g);
+      const g = group(px, zc, 0), k = own('chain-post', g);
       k.cyl(0.06, 0.07, 0.04, M.concrete, [0, 0.03, 0], null, 10);
       k.cyl(0.035, 0.035, 0.6, chainPost, [0, 0.33, 0], null, 10);
       k.sphere(0.045, chainPost, [0, 0.65, 0], 10);
@@ -378,7 +389,7 @@ export function buildFurniture(ctx, root, T, S, P) {
   // ================================================================ clock pillar (hands follow the sim clock 16:02 + t)
   {
     const { x, z, rotY } = P.clock;
-    const g = group(x, z, rotY), k = ctx.kit(g);
+    const g = group(x, z, rotY), k = own('clock', g);
     k.box(0.44, 0.3, 0.44, mat.toon('#ffffff', { map: T.granite, paint: 0.05 }), [0, 0.15, 0]);
     k.cyl(0.075, 0.08, 3.1, lampPost, [0, 1.85, 0], null, 12);
     k.cyl(0.345, 0.345, 0.16, lampPost, [0, 3.62, 0], [Math.PI / 2, 0, 0], 32);
@@ -387,7 +398,7 @@ export function buildFurniture(ctx, root, T, S, P) {
     const dial = new THREE.CircleGeometry(0.31, 36);
     const handGroups = [];
     for (const s of [1, -1]) {
-      const d = new THREE.Mesh(dial, faceMat(S.clock)); d.position.set(0, 3.62, s * 0.081); d.rotation.y = s > 0 ? 0 : Math.PI; g.add(d);
+      const d = new THREE.Mesh(dial, faceMat(S.clock)); d.position.set(0, 3.62, s * (0.081 + 2 * up)); d.rotation.y = s > 0 ? 0 : Math.PI; g.add(d);
       const hg = new THREE.Group(); hg.position.set(0, 3.62, s * 0.087); hg.rotation.y = s > 0 ? 0 : Math.PI;
       const hm = mat.toon('#3a3346');
       const hour = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.16, 0.006).translate(0, 0.06, 0), hm);

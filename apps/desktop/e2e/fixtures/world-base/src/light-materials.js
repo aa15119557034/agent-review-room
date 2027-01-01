@@ -8,12 +8,13 @@ import * as THREE from 'three';
 export const MATERIALS = {
   asphalt:  { rough: 0.90, f0: 0.04, porosity: 0.9, tint: 1.15, darken: 0, match: /street-asphalt|town-st-asphalt/ },
   concrete: { rough: 0.85, f0: 0.04, porosity: 0.8, tint: 1, darken: 0, match: /street-(sidewalk|curbs|lgutter|ditch)|town-st-(pavers|curb|lgutter)|rw-pc-sleepers/ },
-  stone:    { rough: 0.78, f0: 0.04, porosity: 0.7, tint: 1, darken: 1, match: /laundry-masonry|garden-(rim|stair|step)/ },
+  stone:    { rough: 0.78, f0: 0.04, porosity: 0.7, tint: 1, darken: 1, match: /laundry-masonry|garden-(rim|stair|step)|shrine-(stone-kit|wood-stone)/ },
   plaster:  { rough: 0.90, f0: 0.04, porosity: 0.8, tint: 1, darken: 1, match: /apartment-pbr-plaster|massing-blocks|garden-wall|houses-far|shopsB/ },
   tile:     { rough: 0.30, f0: 0.04, porosity: 0.15, tint: 1, darken: 1, match: /apartment-pbr-(tile|roof)|Infill \| baked ceramic/ },
   metal:    { rough: 0.38, f0: 0.45, porosity: 0, tint: 1, darken: 0, match: /rw-(clips|plates|fishplates|bolts|oldrail|net)|apartment-pbr-metal|trains\.(paint|metal)|art-r-fence-steel|tool-shed/ },
-  wood:     { rough: 0.72, f0: 0.04, porosity: 0.7, tint: 1, darken: 1, match: /rw-wood-sleepers|sakura:bark|garden-post/ },
-  paint:    { rough: 0.45, f0: 0.04, porosity: 0, tint: 1, darken: 0, match: /street-props|laundry-washer|vend-/ },
+  wood:     { rough: 0.72, f0: 0.04, porosity: 0.7, tint: 1, darken: 1, match: /rw-wood-sleepers|sakura:bark|garden-post|shrine-wood-(kit|lacquer)/ },
+  enamel:   { rough: 0.22, f0: 0.05, porosity: 0, tint: 1, darken: 0, match: /car-enamel-kit/ },
+  paint:    { rough: 0.45, f0: 0.04, porosity: 0, tint: 1, darken: 0, match: /street-props|laundry-washer|vend-|plaza-frame-kit/ },
 };
 
 export const materialUniforms = { uMatWet: { value: 0 }, uMatSky: { value: new THREE.Color(0.3, 0.45, 0.7) } };

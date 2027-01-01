@@ -810,7 +810,7 @@ async function init() {
     const mark = (message) => worldBase.stages.push({ message, ms: performance.now() });
     stage('正在烘焙实验区光照…');
     // The lamps have to burn while the bake looks for what gives light; the clock turns them down again.
-    for (const kit of [station.ctx.services.shrineKit, station.ctx.services.houseKit]) kit?.update(21);
+    for (const name of ['shrineKit', 'houseKit', 'plazaKit', 'carKit']) station.ctx.services[name]?.update(21);
     const baking = bakeLightLab(scene, station.root, renderer,
       shopFrontsFromRooms(layoutModule, station.ctx.services.shopInteriors ?? [], {}, true).map((f) => ({ ...f, color: SHOP_LIGHT[/^(konbini|laundry)$/.test(f.kind) ? 'cool' : 'warm'] })));
     mark('lab:scans');
@@ -855,6 +855,8 @@ async function init() {
       worldBase.labDressing?.update(state.hour);
       station.ctx.services.shrineKit?.update(state.hour);
       station.ctx.services.houseKit?.update(state.hour);
+      station.ctx.services.plazaKit?.update(state.hour);
+      station.ctx.services.carKit?.update(state.hour);
       worldBase.towers?.update?.(state.hour);
       tintSunBounce(sun.color, sun.intensity);
       shots.start();

@@ -40,7 +40,7 @@ function leafMaterial(ctx, map) {
 }
 
 /** Something to hand to a builder that should draw nothing but still take its random numbers. */
-export const mute = (target) => new Proxy(target, { get: (t, key) => (/^(raw|cyl|beam|box|boxB|mesh|plane|sphere)$/.test(key) ? () => new THREE.Mesh() : t[key]) });
+export const mute = (target) => new Proxy(target, { get: (t, key) => (/^(raw|cyl|beam|box|rbox|boxB|mesh|plane|sphere)$/.test(key) ? () => new THREE.Mesh() : t[key]) });
 
 export async function loadGreens(ctx) {
   const { scene } = await new GLTFLoader().loadAsync(new URL('../model-kit/evergreen/evergreen.glb', import.meta.url).href);

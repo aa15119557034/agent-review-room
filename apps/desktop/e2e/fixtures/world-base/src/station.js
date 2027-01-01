@@ -16,6 +16,7 @@ import { loadMatureSakura } from './mature-sakura.js';
 import { loadSakuraKit } from './lab-sakura.js';
 import { loadGreens, mute } from './lab-greens.js';
 import { loadShrine } from './lab-shrine.js';
+import { loadPlaza, loadShrineWood, loadCars } from './lab-fixtures.js';
 import { loadHouseKit, DECK, PORCH_DEPTH } from './lab-house-kit.js';
 import { loadKonbiniFixtures, shadeKonbiniFloor, softenKonbiniGlazing } from './konbini-fixtures.js';
 import { addRailLeafSprays } from './rail-leaf-sprays.js';
@@ -241,6 +242,9 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
     const query = new URLSearchParams(location.search);
     if (query.get('lab') === '1' && query.get('greens') !== 'old') ctx.services.greens = Object.assign(await loadGreens(ctx), { mute });
     if (query.get('lab') === '1' && query.get('shrine') !== 'old') ctx.services.shrineKit = Object.assign(await loadShrine(ctx), { mute });
+    if (query.get('lab') === '1' && query.get('shrine') !== 'old') ctx.services.shrineWood = await loadShrineWood(ctx);
+    if (query.get('lab') === '1' && query.get('plaza') !== 'old') ctx.services.plazaKit = await loadPlaza(ctx);
+    if (query.get('lab') === '1' && query.get('cars') !== 'old') ctx.services.carKit = await loadCars(ctx);
     if (query.get('lab') === '1' && query.get('porches') !== 'old') ctx.services.houseKit = Object.assign(await loadHouseKit(ctx), { DECK, PORCH_DEPTH });
   }
   for (const name of STATION_MODULES) {
@@ -270,6 +274,8 @@ export async function createStation({ scene, renderer, camera, offset = [280, 8,
   ctx.services.greens?.finish(ctx.staticRoot);
   ctx.services.shrineKit?.finish(ctx.staticRoot);
   ctx.services.houseKit?.finish(ctx.staticRoot);
+  ctx.services.shrineWood?.finish(ctx.staticRoot);
+  ctx.services.plazaKit?.finish(ctx.staticRoot);
   // Station yard gravel (#254 C15): the yards map 1.6 m onto a tile drawn as 1.5 m,
   // so at eye height the stones read as 6-8 cm cobbles. Halve the stone size.
   const gravel = ctx.tex.cache.get('st-gravel');
