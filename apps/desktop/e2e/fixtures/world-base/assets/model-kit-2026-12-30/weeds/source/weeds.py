@@ -19,11 +19,12 @@ def grass(p,a,h,w,l,c):
 for t in range(3):
     m,f=Mesh(),Mesh()
     for j in range([7,5,9][t]):
-        p=V((j-3)*.067 if t==0 else (j-(2 if t==1 else 4))*.045,0,.02+rng.random()*.052)
+        p=V([-.23,-.197,-.137,-.015,.012,.169,.222][j] if t==0 else (j-(2 if t==1 else 4))*.045,0,.02+rng.random()*.052)
         h=[.13,.31,.21][t]*rng.uniform(.66,1.2)
+        if t==0:h*=[.6,.94,1.1,.77,1.34,.64,.89][j]
         pipe(m,[p,p+Y*h*.82],[.004,.001],7,5)
         for k in range(9):
-            grass(p,2.4*k+j,h*rng.uniform(.38,1),[.007,.014,.009][t],rng.uniform(.032,.107),6+k%4)
+            grass(p,2.4*k+j,h*rng.uniform(.38,1),[.004,.014,.009][t],rng.uniform(.032,.107)*(.61 if t==0 else 1),6+k%4)
     if t==1:
         for j in range(4):
             p=V(.068*(j-1.5),0,.035)
@@ -33,25 +34,37 @@ for t in range(3):
                 leaf(f,q+(p-q)*i*.022,j*2.4+i*2.4,.011,.003,.021,9,.11)
     plant('weed-crack-'+'abc'[t],m,f)
 m,f=Mesh(),Mesh()
+swatches(20,'416749 507752 709363')
+def ivy(p,size,a,c):
+    right=V(cos(a),sin(a),0)
+    down=unit(V(sin(a),-cos(a),.48))
+    up=unit(np.cross(down,right))
+    # Five tapering lobes, petiole notch and a softly convex face.
+    outline=[(0,0),(-.19,-.081),(-.337,-.033),(-.37,.104),(-.32,.21),(-.48,.455),(-.21,.412),(0,1),(.19,.439),(.468,.48),(.327,.22),(.366,.112),(.325,-.026),(.17,-.069)]
+    base=f.point(p+down*size*.315+up*.004,up,uv(c),.96,.35)
+    for x,y in outline:
+        v=p+size*(right*x*(1.04+.14*cos(a*3))+down*y+up*(.06-.29*x*x-.13*(y-.3)**2))
+        f.point(v,unit(up+right*.58*x+down*.32*(y-.3)),uv(c),.94,min(1,max(0,y)))
+    for i in range(14):f.f.append((base,base+i+1,base+1+(i+1)%14))
+local=random.Random(114)
 for j in range(8):
     x=(j-3.5)*.117
-    h=[.44,.79,.59,.73,.87,.55,.39,.7][j]
-    path=[V(x+.046*sin(k*.79+j)+.033*sin(j*4)*k/9,h*k/9,.013) for k in range(10)]
-    pipe(m,path,[.006-.00048*k for k in range(10)],7,4)
-    for k,p in enumerate(path[1:]):
-        u=(-1)**k*.021
-        q=p+V(u,-.092,.027)
-        pts=[p,p+V(-.033,.01,.014),p+V(-.047,-.033,.027),q,p+V(.047,-.032,.029),p+V(.03,.011,.017)]
-        for i in range(6):
-            f.face([p+V(0,-.024,.036),pts[i-1],pts[i]],[uv(6+(k+j)%4)]*3,.96,[.45,.75,1])
-    for k in [2,4,6,7,8]:
-        p=path[k]
-        v=p+V(.062*(-1)**k,.02,.022)
-        pts=[p,v+V(-.042,.016,.007),v+V(-.046,-.021,.016),v+V(.019,-.077,.031),v+V(.048,-.021,.017),v+V(.04,.018,.009)]
-        for i in range(6):f.face([v+V(0,-.013,.034),pts[i-1],pts[i]],[uv(7+k%3)]*3,.92,[.32,.12,.95])
-lo,hi=np.min(np.array(f.p)[:,0]),np.max(np.array(f.p)[:,0])
+    h=[.42,.78,.56,.73,.87,.55,.39,.68][j]
+    path=[V(x+.043*sin(k*.83+j)+.034*sin(j*4)*k/10,h*k/10,.012+.004*sin(j+k)) for k in range(11)]
+    pipe(m,path,[.005-.00037*k for k in range(11)],20,4)
+    for k in range(28):
+        t=.82+8.93*k/27
+        b=int(t)
+        p=path[b]+(path[b+1]-path[b])*(t-b)
+        a=(-1)**k*local.uniform(.49,1.36)
+        ivy(p,local.uniform(.049,.068)*(1-.26*(k>24)),a,22 if k>=26 else 20+(k+j)%2)
+    if j in (0,2,5,7):
+        side=1 if j>=4 else -1
+        p=path[-1]
+        pipe(m,[p,p+V(.022*side,.039,.003),p+V(.068*side,.062,0),p+V(.083*side,.054,.001)],[.0025,.002,.0015,.0008],21,4)
+lo,hi=np.min(np.array(f.p+m.p)[:,0]),np.max(np.array(f.p+m.p)[:,0])
 for mesh in [m,f]:
-    mesh.p=[V((v[0]-lo)/(hi-lo)-.5,max(0,v[1]),v[2]-.006) for v in mesh.p]
+    mesh.p=[V((v[0]-lo)/(hi-lo)-.5,max(0,v[1]),v[2]-.002) for v in mesh.p]
     mesh.n=[unit(v*V(hi-lo,1,1)) for v in mesh.n]
 plant('ivy-wall-a',m,f)
 m,f=Mesh(),Mesh()
