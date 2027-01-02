@@ -1,18 +1,18 @@
 extends SceneTree
 ## 把 tools/pack.py 的中间文件存成 Godot 资源（assets/ 下的 .res、.scn、材质）。
-## 用法：godot --headless --path . --script res://tools/build.gd [-- --only=tex,mat,static,props,moving,plants,trees,proxy,water,collision,weather]
+## 用法：godot --headless --path . --script res://tools/build.gd [-- --only=tex,mat,static,props,moving,plants,trees,hedges,mountain,proxy,water,collision,weather]
 
 const B := "res://build/"
 const A := "res://assets/"
 ## 每种分类用的着色器和默认渲染顺序
 const CLASSES := {
 	"solid": ["toon", 0], "double": ["toon_double", 0], "cut": ["toon_cutout", 0], "leaf": ["toon_leaf", 0], "plant": ["toon_plant", 0], "plant2": ["toon_plant_double", 0],
-	"terrain": ["toon_terrain", 0], "wires": ["toon", 0], "ground": ["toon_ground", 0], "road": ["toon_road", 0], "glass": ["toon_glass", 5],
+	"terrain": ["toon_terrain", 0], "wires": ["toon", 0], "ground": ["toon_ground", 0], "road": ["toon_road", 0], "glass": ["toon_glass", 5], "glassin": ["toon_glass", 4],
 	"blend0": ["toon_blend", 0], "blend1": ["toon_blend", 1], "blend2": ["toon_blend", 2], "blend3": ["toon_blend", 3],
 }
 ## 能看见的最远距离（米，再加半个格子）。0 是不限。
 const BAND_RANGE := {0: 0.0, 1: 85.0, 2: 42.0, 3: 38.0}
-const NO_SHADOW := ["terrain", "wires", "glass", "blend0", "blend1", "blend2", "blend3"]
+const NO_SHADOW := ["terrain", "wires", "glass", "glassin", "blend0", "blend1", "blend2", "blend3"]
 ## 这些自己不投影，由替身投；leaf、cut 靠贴图镂空，还是自己投
 const STAND_IN := ["solid", "double", "plant", "plant2", "ground", "road"]
 
@@ -32,7 +32,7 @@ func _initialize() -> void:
 	geo = FileAccess.open(B + "geometry.bin", FileAccess.READ)
 	for d in ["tex", "materials"]:
 		DirAccess.make_dir_recursive_absolute(A + d)
-	for step in ["tex", "mat", "static", "props", "moving", "plants", "trees", "proxy", "water", "collision", "weather"]:
+	for step in ["tex", "mat", "static", "props", "moving", "plants", "trees", "hedges", "mountain", "proxy", "water", "collision", "weather"]:
 		if only.size() and not step in only:
 			continue
 		var t := Time.get_ticks_msec()
@@ -500,7 +500,8 @@ func _card_tree(root: Node, t: Dictionary, swap: float) -> void:
 	var nodes: Array[MeshInstance3D] = []
 	var box := AABB()
 	for i in 2:
-		var wood := _tree_node(root, "wood%d" % i, t, _wood_mesh(t.lods[i].solid), i == 1, swap)
+		# 大樱花的枝干远近同一份，靠引擎自己的简化：换成粗枝的远档，细枝会一下少一半
+		var wood := _tree_node(root, "wood%d" % i, t, _wood_mesh(t.lods[0 if swap > 30.0 else i].solid), i == 1, swap)
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
 		var s: Dictionary = leaves[i]
@@ -550,6 +551,73 @@ func _tree_mesh(parts: Dictionary, kind: String) -> ArrayMesh:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, load(A + "materials/tree_%s.tres" % kind) if part == "leaf" else _mat(part))
 	return mesh
+
+
+## 绿篱：一段一段的 MultiMesh。近处细模 14 米外一片片换成 -lod1，不走半透明
+func _build_hedges() -> void:
+	var root := Node3D.new()
+	root.name = "Hedges"
+	var mat: Material = load(A + "materials/tree_hedge.tres")
+	var meshes := {}
+	for id: String in man.hedges.meshes:
+		var a := _arrays(man.hedges.meshes[id])
+		a[Mesh.ARRAY_CUSTOM0] = null
+		meshes[id] = ArrayMesh.new()
+		meshes[id].add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
+		meshes[id].surface_set_material(0, mat)
+	for c: Dictionary in man.hedges.cells:
+		var f := _bytes(c.rows).to_float32_array()
+		for far: bool in [false, true]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = meshes[c.name + ("-lod1" if far else "")]
+			mm.instance_count = int(c.count)
+			for i in int(c.count):
+				var r := f.slice(i * 15, i * 15 + 15)
+				mm.set_instance_transform(i, _transform(Array(r)))
+				mm.set_instance_color(i, Color(r[12], r[13], r[14]))
+			var n := MultiMeshInstance3D.new()
+			n.name = "%s_%s%s" % [c.name, c.cell, "_far" if far else ""]
+			n.multimesh = mm
+			n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			n.visibility_range_end = 130.0 if far else 14.0 + 3.5 + mm.get_aabb().size.length() * 0.5
+			if not far: # 反射探头只拍远档
+				n.layers = 2
+			n.set_instance_shader_parameter("handover", Vector4(0, 0.6, 0, -14.0 if far else 14.0))
+			root.add_child(n)
+	_save(root, "hedges.scn")
+
+
+## 雪山：tools/dress.py 的 mountain 写的网格和三张图
+func _build_mountain() -> void:
+	var m := ShaderMaterial.new()
+	m.resource_name = "mountain"
+	m.shader = load("res://shaders/mountain.gdshader")
+	for id in ["color", "normal"]: # 颜色图的 A 是积雪
+		var img := Image.load_from_file(ProjectSettings.globalize_path(B + "mountain-%s.png" % id))
+		img.convert(Image.FORMAT_RGBA8)
+		img.generate_mipmaps(id == "normal")
+		img.compress(Image.COMPRESS_BPTC, Image.COMPRESS_SOURCE_GENERIC)
+		_save_tex(img, "mountain_" + id)
+		m.set_shader_parameter("map_" + id, load(A + "tex/mountain_%s.res" % id))
+	ResourceSaver.save(m, A + "materials/mountain.tres")
+	var a := _arrays(man.mountain.surface)
+	a[Mesh.ARRAY_CUSTOM0] = null
+	a[Mesh.ARRAY_TEX_UV2] = null
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
+	mesh.surface_set_material(0, load(A + "materials/mountain.tres"))
+	var root := Node3D.new()
+	root.name = "Mountain"
+	var n := MeshInstance3D.new()
+	n.name = "mass"
+	n.mesh = mesh
+	n.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(n)
+	_save(root, "mountain.scn")
 
 
 func _build_water() -> void:

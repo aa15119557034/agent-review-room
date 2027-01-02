@@ -78,3 +78,11 @@ vec4 glow_at(vec3 p) {
 	g.rgb = g.rgb * g.rgb * glow_size.w;
 	return mix(vec4(0.0, 0.0, 0.0, 1.0), g, e.x * e.y * e.z);
 }
+
+// 便利店、花店里白天也开着灯：烘好的灯光在屋里照样有（便利店 0.7，花店暖灯 0.42），外面照旧跟着 day_lamp.z
+float shop_lights(vec3 p) {
+	vec3 a = step(abs(p - vec3(-17.72, 1.8, -8.4)), vec3(4.57, 1.62, 5.9));
+	vec3 b = step(abs(p - vec3(-17.3, 2.0, 1.6)), vec3(4.25, 1.62, 3.0));
+	float want = max(0.7 * a.x * a.y * a.z, 0.42 * b.x * b.y * b.z);
+	return max(want / max(day_lamp.z, 0.01), 1.0);
+}

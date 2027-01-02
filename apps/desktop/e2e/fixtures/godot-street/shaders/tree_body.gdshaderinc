@@ -9,7 +9,7 @@ varying vec3 world_position;
 
 void vertex() {
 	if (handover.w != 0.0) { // UV2.x 是每片的随机数：交接的 5 米里近的一片片收起来，远的一片片长出来
-		float gone = clamp((distance(NODE_POSITION_WORLD + handover.xyz, CAMERA_POSITION_WORLD) - abs(handover.w)) / 5.0 + 0.5, 0.0, 1.0);
+		float gone = clamp((distance((MODEL_MATRIX * vec4(handover.xyz, 1.0)).xyz, CAMERA_POSITION_WORLD) - abs(handover.w)) / 5.0 + 0.5, 0.0, 1.0);
 		if (handover.w > 0.0 ? UV2.x < gone : UV2.x >= gone) VERTEX = vec3(0.0);
 	}
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -22,16 +22,32 @@ void vertex() {
 
 void fragment() {
 	vec4 t = texture(leaf_map, UV);
-	if (t.a < 0.08) discard; // 和下面的 ALPHA_SCISSOR_THRESHOLD 一样，早点丢掉，卡片空白处不用算后面那些
+#ifdef SEGMENT
+	const float cut = 0.4; // 叶形是实边，按一半裁
+	if (UV.y > 0.2 || UV.x < 0.37) t.a = 1.0; // 图集里只有这一条是镂空的叶片，暗芯一律不裁
+#else
+	const float cut = 0.08;
+#endif
+	if (t.a < cut) discard; // 和下面的 ALPHA_SCISSOR_THRESHOLD 一样，早点丢掉，卡片空白处不用算后面那些
 	vec3 n = FRONT_FACING ? NORMAL : -NORMAL; // 引擎会把背面的法线翻过来，这里翻回去：正反面都朝冠外
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float deep = clamp(1.0 - pow(COLOR.g, 2.2), 0.0, 1.0); // 0 外层，约 0.65 冠心
 	vec3 c = t.rgb;
+#ifdef SEGMENT
+	c *= 1.0 + 1.5 * (1.0 - smoothstep(0.02, 0.16, c.g)); // 叶缝和暗芯提亮，别是一团黑绿
+	c = mix(c, vec3(0.20, 0.34, 0.11), 0.2);
+	vec2 side = vec2(world_position.x + world_position.z, world_position.y * 1.3);
+	float tuft = soft_noise(side * 4.5) * 0.6 + soft_noise(side * 13.0) * 0.4; // 一丛一丛的新叶老叶，远看才不是一面平墙
+	c *= mix(vec3(0.72, 0.84, 0.95), vec3(1.75, 1.6, 1.2), smoothstep(0.25, 0.75, tuft));
+#endif
 #ifdef PETAL
 	c *= mix(vec3(1.0), vec3(0.80, 0.52, 0.62), deep * 1.25); // 冠心往玫粉走，不灰不褐
 	c *= mix(vec3(0.95, 0.80, 0.86), vec3(1.0), smoothstep(-0.7, 0.5, wn.y));
 	c *= PETAL_WARM * vec3(0.90, 0.80, 0.83); // 向阳面留住淡粉，不冲成白
 #else
+#ifdef SEGMENT
+	wn.y = wn.y * 0.6 + 0.25; // 修剪过的平面：明暗跟着整面走，单片叶子别太跳
+#endif
 	c *= mix(vec3(0.62, 0.80, 0.92), vec3(1.22, 1.16, 0.92), smoothstep(-0.35, 0.75, wn.y)) * mix(1.0, 0.55, deep); // 顶上黄绿，底下蓝绿
 #endif
 	float sky_open = weather.x + weather.y > 0.001 ? open_sky(world_position + wn * 0.12) : 0.0;
@@ -46,8 +62,8 @@ void fragment() {
 	}
 #endif
 	ALPHA = t.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.08;
-	ALPHA_ANTIALIASING_EDGE = 0.22; // 交给 MSAA 抹平花瓣边
+	ALPHA_SCISSOR_THRESHOLD = cut;
+	ALPHA_ANTIALIASING_EDGE = cut + 0.14; // 交给 MSAA 抹平花瓣边
 	ALPHA_TEXTURE_COORDINATE = vec2(0.0); // 贴图的小图已经保过覆盖率，不要引擎再加粗
 	vec4 glow = glow_at(world_position + wn * 0.4);
 	ALBEDO = c;

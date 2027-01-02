@@ -23,7 +23,7 @@ uniform float map_contrast = 1.9;
 uniform vec3 ground_tint = vec3(0.45, 0.45, 0.46);
 #else
 uniform float map_contrast = 1.5;
-uniform vec3 ground_tint = vec3(0.90, 0.86, 0.81);
+uniform vec3 ground_tint = vec3(0.89, 0.874, 0.81);
 #endif
 #endif
 #ifdef DETAIL
@@ -380,6 +380,7 @@ void fragment() {
 #endif
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	vec4 glow = glow_at(world_position + wn * 0.4);
+	glow.rgb *= shop_lights(world_position);
 #if !defined(PLANT) && !defined(BLEND) && !defined(GLASS)
 	// 朝天的白地砖（广场）压暗一点，不然中午是一片死白，看不见砖缝
 	c.rgb *= 1.0 - 0.32 * smoothstep(0.35, 0.6, c.b) * smoothstep(0.9, 0.98, wn.y);
@@ -389,6 +390,7 @@ void fragment() {
 	float night = smoothstep(0.66, 1.26, day_lamp.x);
 	vec3 e = kind > 3.5 ? p_emit.rgb * (kind < 4.5 ? night : (0.2 + 0.7 * night) * COLOR.a) // 4 天黑才亮的灯和远楼的窗，5 店铺二楼的窗（a=0 是没人的房间）
 			: p_emit.rgb * (kind > 0.5 && kind < 1.5 ? day_lamp.x : kind < 0.5 ? day_lamp.y : kind < 2.5 ? 0.25 + max(day_lamp.x - 0.92, 0.0) * 3.5 : day_lamp.y * 0.8);
+	if ((flags & 4096) != 0) e += c.rgb * 0.10; // 店里的货架、柜台：顶灯的漫光
 	if (p_emit.w >= 0.0) {
 		e *= map_at(p_emit.w, uv, dx, dy).rgb;
 	}
@@ -424,6 +426,7 @@ void fragment() {
 	float along = (world_position.x + world_position.z) * 0.9 + world_position.y * 0.75;
 	float streak = smoothstep(0.42, 0.5, sin(along * 2.1) * 0.6 + sin(along * 5.3 + 1.0) * 0.4);
 	float mirror = (0.30 + 0.45 * pow(1.0 - facing, 3.0) + streak * 0.22) * (1.0 - frost);
+	if ((flags & 4096) != 0) mirror *= 0.25; // 冷柜门在店里，不映天空和街景
 	ALPHA = clamp(haze + mirror * 0.55, 0.0, 0.9);
 	PREMUL_ALPHA_FACTOR = 1.0;
 	c.rgb *= haze;
@@ -435,7 +438,7 @@ void fragment() {
 	vec3 seen = world_position + r * ((side < 0.0 ? -10.4 - world_position.x : -0.8 - world_position.x) / side) - shot_eye;
 	float dist = max(abs(seen.x), 0.5);
 	vec2 at = 0.5 + vec2(side < 0.0 ? -seen.z : seen.z, -seen.y) / (dist * 2.0 * tan(radians(40.0))) * vec2(0.5, 1.0);
-	float to_street = smoothstep(0.85, 0.95, abs(wn.x)) * step(0.05, abs(r.x)) * shot_on * (1.0 - smoothstep(16.0, 26.0, abs(world_position.z - shot_eye.z)));
+	float to_street = smoothstep(0.85, 0.95, abs(wn.x)) * step(0.05, abs(r.x)) * shot_on * ((flags & 4096) != 0 ? 0.0 : 1.0) * (1.0 - smoothstep(16.0, 26.0, abs(world_position.z - shot_eye.z)));
 	vec3 street = side < 0.0 ? texture(shot_west, clamp(at, 0.002, 0.998)).rgb : texture(shot_east, clamp(at, 0.002, 0.998)).rgb;
 	METALLIC = 1.0 - frost;
 	ALBEDO = mix(c.rgb, vec3(0.94, 0.97, 1.0) * mirror * (1.0 - to_street), 1.0 - frost);

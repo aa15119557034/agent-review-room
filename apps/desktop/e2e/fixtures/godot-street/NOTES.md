@@ -13,7 +13,7 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
      然后 `python3 -I tools/proxy.py`：影子和 SDFGI 用的简化替身（`build/proxy.*`）。**dress.py 每跑一次都要接着跑它**
   5. `python3 -I tools/bake_light.py ../out-street`（夜灯体积图，自动并入新路灯 `build/kit-lamps.json`；先 `mkdir -p /tmp/w`；结果从 `build/glow.*` 拷到 `assets/`）
   6. `python3 -I tools/cover.py ../out-street`（雨雪遮挡，约 2.5 分钟）
-  7. `tools/build.sh`，只重建一部分用 `--only=mat`（tex、mat、static、props、moving、plants、trees、water、proxy、collision、weather）。
+  7. `tools/build.sh`，只重建一部分用 `--only=mat`（tex、mat、static、props、moving、plants、trees、hedges、mountain、water、proxy、collision、weather）。摆过模型后常用 `--only=static,props,plants,trees,hedges,proxy,collision,weather`；动了贴图加 tex,mat，动了雪山加 mountain。
 - 自己走：直接运行工程。WASD、鼠标、Shift 跑、Esc 放鼠标。
 - 出图：`tools/shot.sh --batch=art-a-street,lab-shops --hours=14,17.3 --size=960x540 --frames=12 --out=/绝对路径/godot`
 - 其他参数见 `scripts/main.gd` 开头。机位名在 `assets/scene.json` 的 `cameras`，也可以写 `名字@x/y/z@看向x/y/z`。
@@ -33,6 +33,8 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 | `scripts/moving.gd` | 列车、道口等，现在静止；`part("train-A")` 取节点 |
 | `scripts/kits.gd` | 扫 `assets/kits/*/placement.json` 摆新模型并藏掉旧的 |
 | `scripts/trees.gd`、`shaders/tree_*.gdshader` | 新樱花和常绿树：近处一棵四个节点（粗细枝干、两半花叶），24–36 米外一张一张卡片地换成 `-lod1`（着色器里的 `handover`），远的按 96 米一格合并（被墙和电线切掉的花团每棵不同，所以没用 MultiMesh）；住宅夜窗 `HomeLights` |
+| `shaders/tree_hedge.gdshader` | 绿篱 `hedges.scn`：一格一种段一个 MultiMesh，14 米处一片片换成 `-lod1`，130 米外不画；和树共用 `tree_body`（宏 `SEGMENT`），始终不透明 |
+| `shaders/mountain.gdshader` | 雪山 `mountain.scn`：一个网格、不投影；颜色图的 A 是积雪，新雪跟着天气盖下来，空气感在着色器里自己算 |
 | `addons/debug_menu` | 性能浮层（MIT，godot-debug-menu ff12461），默认隐藏，F3 切换 |
 | `scripts/player.gd`、`walk.gd`、`stats.gd` | 走路和碰撞、固定路线、统计 |
 | `scripts/wind.gd`、`weather.gd` | 风和天气。晴天能跑，雨、雪、雾、雷都调过，见下面“影子和天气” |
@@ -43,6 +45,8 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - **曲线**：引擎的 filmic 会把半亮以上压平，砖缝和抹灰就糊了。`_grade_slices` 先把它反算回场景亮度，再用自己的曲线：0.65 以下原样，往上慢慢收。所以“受光纯白 ≈ 1”，调亮度改 `LOOKS` 的 `sun` 和 `sky`，别动曝光。
 - 目标：14 点向阳白线约 240 出头、奶油墙约 225、浅地砖 200 上下；影子是受光的 35–50%，偏蓝紫（`bounce`）。
 - `fill` 不受遮挡影响，加大就会发灰发平，保持很小；檐下、墙角靠 `cover`（烘好的天空遮挡）和 SSAO 变暗。
+- **SDFGI 的白天强度是 `LOOKS.gi`（1.15），别往上加**：天光的蓝（`bounce`）经 SDFGI 弹几次会把浅地砖染成淡紫。它要二十几帧才算满，刚打开时看着正常、站一会儿才变紫；判断颜色一定用 `--warm=42`。广场地砖目标：受光约 214,203,197。
+- 店里的灯白天也开：`common.gdshaderinc` 的 `shop_lights()` 是便利店、花店两个盒子，店搬了要改；材质标记 4096 是店内陈设（不照街上的倒影）。跟人走的真灯白天压到两成，不然招牌上有光斑。
 - 白天的白必须中性：太阳 `DAY_SUN`，`clean_white()` 把又亮又淡的奶黄收回白色。
 - 墙、地砖的扫描细节和手绘底纹（`DETAIL`）强度来自导出材质的 extras.detail，写在 params 第 5、6 行。
 - 樱花：天光的蓝靠 `PETAL_WARM` 收掉，阴面才是粉的；树影里的光斑在阴影那一遍打洞。
@@ -60,6 +64,8 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 - **投影全用替身**：看得见的街道、树、地面都不投影。`tools/proxy.py` 挑出要投影的件（小于 13 厘米的丢掉，叶片留一半再放大 1.3 倍），`build.gd` 的 `_build_proxy` 再减面，出 `assets/proxy.scn`。影子里的三角形从约 490 万降到 90 万。有东西没影子，先查是不是被 proxy.py 丢了。
 - **树影**：用 Blender 工具箱的 `tree-shadows`（剪成五边形的叶簇），光斑洞在 `tree_shade.gdshader` 的像素里打，洞的多少改 `gaps`；`build.gd` 的 `_tree_caster`。
 - **树别用 `VISIBILITY_RANGE_FADE_SELF`**：淡入淡出时整棵树改走透明那一遍，层层重画，以前广场樱花在商店街南段（z 1.4 到 -4.6）就是这样多花三分之一帧。现在按卡片随机收缩，始终不透明。园树叶子是实几何，仍用引擎的淡入淡出，只留 2 米。
+- **绿篱的影子**：`-shadow` 简块写进 `man['casters']`，只给 proxy.py 看，不进画面。
+- **广场大樱花的远档**：叶片由 `proxy.py` 的 `thin()` 从近档抽一半、放大 1.34 倍，枝干用近档，所以远近颜色和轮廓对得上。
 - **SDFGI**：3 级，最小格 0.3 米。每走 8 格要整级重算一次，是走路时最大的尖峰；格子大一倍，次数少一半。
 - **引擎 SSR 一直关**：开和关的画面差和噪声一样大。
 - **雨里的路**：`shaders/wet.gdshader` 是盖在马路、人行道上的一层水膜（`weather.gd` 的 `_make_film`），自己在屏幕上找倒影，再到夜灯体积图里找屏幕外的灯。引擎的 SSR 在有点粗糙的面上几乎没有倒影，别指望它。`mirror.gdshaderinc` 和池塘共用。广场的地砖和墙同一个网格，另铺了一张平的水膜。
@@ -71,6 +77,9 @@ three.js 版 `?lab=1` 整条商店街和水景园的 Godot 重做。造型绝区
 
 - **摆哪里只改 `tools/places.py`**，一类一个函数；房子、店铺的位置从 `tools/site.json` 查（three.js 里每次调用的矩阵）。带 `K.` 的工具在 `dress.py`：`put` 并进同格同档的大网格，`cut` 切掉盒子里的旧三角形，`scatter` 成批的走 MultiMesh，`drop` 找地面高度，`add_box` 加碰撞。
 - 随便重跑（约 10 秒）：它先从 `build/base/` 恢复 pack 的结果再摆。**重跑 pack.py 之前要删掉 `build/base/`**，不然会恢复成旧的。之后 `tools/build.sh --only=mat,static,props,plants,trees,proxy,collision`（先跑 proxy.py）；动了大件再跑 cover.py 和 `--only=weather`。
+- 绿篱 `hedges`：一米一段，坡上一段一段抬高；旧篱的叶片卡伸出篱身很多，所以切的盒子比篱身厚（±0.72 米）。图集只有左上那一条叶片是镂空的，别处着色器强制不透明（不然 20 米外暗芯会破洞）。
+- 店内陈设 `interiors`：第 2 档（约 50 米内才画、不投影）；柜门玻璃用 glassin 类，先于橱窗画。
+- 雪山 `mountain`：新山脚 560 米内的旧地形压到山面下 30 米，到 900 米恢复；山上的溪和悬空的树一起去掉。
 - 结尾会报“没切到东西”的盒子，多半是那件旧物本来就没有；新旧重影先查这里。
 - 模型的颜色图集烘进了顶点色，不占贴图层。远近档：1 约 102 米，2 约 50 米且不投影。
 - 车的法线要按面积加权（`Kit(level=True)`），不然长车身会起波纹。

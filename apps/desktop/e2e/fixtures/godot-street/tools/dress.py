@@ -135,6 +135,7 @@ LOOK = {  # 材质名 -> (分类, 参数)
     'window-glass': ('solid', dict(rough=0.12)), 'clear-hood': ('glass', dict(rough=0.1, color=(1, 1, 1, 0.3))),
     'petals-foliage': ('plant2', dict(rough=0.9)), 'petal-leaf': ('plant2', dict(rough=0.9)), 'leaf-crown': ('plant2', dict(rough=0.9)), 'leaf-blade': ('plant2', dict(rough=0.9)),
     'stalk': ('plant2', dict(rough=0.9)), 'cloth': ('double', dict(rough=0.95)), 'bark': ('solid', dict(rough=0.95)), 'trunk': ('solid', dict(rough=0.95)), 'canopy': ('solid', dict(rough=0.95)),
+    'interior': ('solid', dict(rough=0.6)), 'display-glass': ('glassin', dict(rough=0.08, color=(1, 1, 1, 0.16))), 'lamp-shop': ('solid', dict(rough=0.6, emit=(1.0, 0.92, 0.80), lamp=3)),
     'roof-ceramic': ('solid', dict(rough=0.6)),
 }
 CT = {5126: 'f4', 5123: 'u2', 5125: 'u4', 5121: 'u1'}
@@ -206,9 +207,12 @@ class Kit:
                 if 'TEXCOORD_1' in a and cls.startswith('plant'):
                     uv2[:, 1] = self.acc(a['TEXCOORD_1'])[:, 0] * 0.05; uv2[:, 0] = pos[:, 1]
                 idx = self.acc(p['indices']).astype('i4').reshape(-1, 3)[:, ::-1].copy()
-                if cls == 'glass':
+                tex = np.zeros((k, 2), 'f4')
+                if cls in ('glass', 'glassin'):
                     col[:, 3] = 1
-                d = dict(pos=pos, nrm=self.acc(a['NORMAL']).astype('f4'), col=col, uv=np.zeros((k, 2), 'f4'), uv2=uv2, mat=np.full(k, param(m, cls, **look), 'f4'), idx=idx)
+                if m == 'interior':     # 商品包装有图案，这一种用贴图
+                    col[:, :3] = srgb(self.acc(a['COLOR_0'])[:, :3].astype('f4')); tex = uv.astype('f4')
+                d = dict(pos=pos, nrm=self.acc(a['NORMAL']).astype('f4'), col=col, uv=tex, uv2=uv2, mat=np.full(k, param(m, cls, **look), 'f4'), idx=idx)
                 if skip:
                     c = np.clip((uv[d['idx']].mean(1)[:, ::-1] * 8).astype(int), 0, 7)
                     d = take(d, np.nonzero([not skip(n.get('name', ''), *q) for q in c])[0])
@@ -237,6 +241,8 @@ def put(parts, M, band=None, tint=None, shade=False):
             size = np.linalg.norm(np.ptp(q['pos'], 0)); b = 3 if cls.startswith('plant') else 2 if size < 0.75 else 1
         if cls == 'glass':
             b = 0
+        if cls == 'glassin':
+            b = 2
         step = CELL_SMALL if b == 2 and cls == 'solid' else CELL
         c = q['pos'].mean(0); fresh[(cls, b, int(c[0] // step), int(c[2] // step))].append(q)
         report['tris'] += len(q['idx'])
@@ -414,6 +420,123 @@ def tree(name, kit, node, x, y, z, turn, scale, tint=None):
     man['trees']['near'].append({'name': name, 'at': [x, y, z], 'kind': 'mesh', 'size': 4.0, 'lods': lods})
 
 
+class Hedge:
+    """绿篱：叶片卡和里面的暗芯用同一张图，一格一种段一个 MultiMesh，远近两档由着色器一片片交接（tree_body.gdshaderinc 的 handover）。"""
+    def __init__(self):
+        self.kit = Kit('hedge'); self.rows = collections.defaultdict(list); self.cast = []
+        k = self.kit; src = k.j['images'][0]; v = k.j['bufferViews'][src['bufferView']]; s = k.o + v.get('byteOffset', 0)
+        im = np.array(Image.open(io.BytesIO(k.b[s:s + v['byteLength']])).convert('RGBA').resize((1024, 1024), Image.LANCZOS)).astype('f4') / 255
+        # 小图保覆盖率只看叶片那一块（图集上面一条），别的地方全不透明
+        y1, x0, x1 = 200, 384, 984; im[..., 3] = np.where(np.add.outer(np.arange(1024) >= y1, np.zeros(1024, bool)) | (np.arange(1024) < x0) | (np.arange(1024) >= x1), 1, im[..., 3])
+        from scipy.ndimage import distance_transform_edt
+        at = distance_transform_edt(im[..., 3] < 0.5, return_distances=False, return_indices=True); im[..., :3] = im[at[0], at[1], :3] ** 2.2
+        want = (im[:y1, x0:x1, 3] > 0.5).mean(); out = []; n = 1024
+        while True:
+            a = im[..., 3]; lo, hi = 0.3, 8.0; box = a[:max(1, y1 * n // 1024), x0 * n // 1024:max(x0 * n // 1024 + 1, x1 * n // 1024)]
+            for _ in range(18):
+                m = (lo + hi) / 2; lo, hi = (m, hi) if (np.clip(box * m, 0, 1) > 0.5).mean() < want else (lo, m)
+            out.append((np.concatenate([im[..., :3] ** (1 / 2.2), np.clip(a * (1 if n == 1024 else (lo + hi) / 2), 0, 1)[..., None]], -1) * 255 + 0.5).astype('u1').tobytes())
+            if n == 1:
+                break
+            n //= 2; im = im.reshape(n, 2, n, 2, 4).mean((1, 3))
+        open(B + 'hedge.bin', 'wb').write(b''.join(out)); man['trees']['kinds']['hedge'] = 1024
+
+    def part(self, name):
+        """一段的全部三角形，UV2.x 是每片的随机数（暗芯整块一个数，交接到一半时换）。"""
+        out = []; k = self.kit; rnd = np.random.default_rng(len(name))
+        for c in next(n for n in k.j['nodes'] if n.get('name') == name)['children']:
+            for p in k.j['meshes'][k.j['nodes'][c]['mesh']]['primitives']:
+                a = p['attributes']; pos = k.acc(a['POSITION']).astype('f4'); idx = k.acc(p['indices']).astype('i4').reshape(-1, 3)[:, ::-1].copy(); n = len(pos); col = np.ones((n, 4), 'f4')
+                col[:, :3] = srgb(k.acc(a['COLOR_0'])[:, :3].astype('f4')); uv2 = np.zeros((n, 2), 'f4')
+                if 'TEXCOORD_1' in a:
+                    lab = connected_components(coo_matrix((np.ones(len(idx) * 2), (idx[:, [0, 1]].reshape(-1), idx[:, [1, 2]].reshape(-1))), (n, n)), False)[1]; uv2[:, 0] = rnd.random(lab.max() + 1)[lab]
+                else:
+                    uv2[:, 0] = 0.5
+                nrm = k.acc(a['NORMAL']).astype('f4')
+                if 'TEXCOORD_1' not in a and not name.endswith('-shadow'):     # 暗芯鼓出来盖住了一半叶片：往里收 6 厘米
+                    pos = np.where((pos[:, 1:2] > 0.12) & (np.abs(nrm[:, :1]) < 0.9), pos - nrm * 0.06, pos).astype('f4')
+                out.append(dict(pos=pos, nrm=nrm, col=col, uv=k.acc(a['TEXCOORD_0']).astype('f4'), uv2=uv2, mat=np.zeros(n, 'f4'), idx=idx))
+        d = join(out)
+        if not name.endswith('-shadow'):        # 修剪过的平面：单片叶子的朝向收向整面，明暗才不会一簇亮一簇黑
+            p = d['pos']; top = 0.80 if 'low' in name else 1.24; step = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+            box = np.stack([step(0.3, 0.5, p[:, 0]) * ('end' in name), step(top - 0.16, top, p[:, 1]) * 1.3, np.sign(p[:, 2]) * step(0.02, 0.2, np.abs(p[:, 2]))], 1) + 1e-5
+            nrm = d['nrm'] * 0.4 + box / np.linalg.norm(box, axis=1, keepdims=True) * 0.6; d['nrm'] = (nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-6)).astype('f4')
+        return d
+
+    def put(self, name, M, dark):
+        self.rows[(name, int(M[0, 3] // CELL), int(M[2, 3] // CELL))].append(np.concatenate([M[:3].T.reshape(-1), [0.86 if dark else 1.0] * 3]))
+        q = self.part(name + '-shadow'); q = move(q, M); q['mat'][:] = param('hedge-shade', 'plant', rough=0.9); q['col'][:, :3] = hexa('#4c7a45'); self.cast.append(q)
+
+    def finish(self):
+        man['hedges'] = {'meshes': {}, 'cells': []}
+        for (name, cx, cz), rows in sorted(self.rows.items()):
+            for t in ('', '-lod1'):
+                if name + t not in man['hedges']['meshes']:
+                    d = self.part(name + t); man['hedges']['meshes'][name + t] = write(d); print(name + t, len(d['idx']), 'AO', d['col'][:, 1].min(), d['col'][:, 1].max())
+            blob.seek(0, 2); b = np.array(rows, 'f4').tobytes(); man['hedges']['cells'].append({'name': name, 'cell': f'{cx}_{cz}', 'count': len(rows), 'rows': [blob.tell(), len(b)]}); blob.write(b)
+        # 只给 proxy.py 看的影子块
+        man['casters'] = [{'cls': 'plant', 'surface': write(join(self.cast))}]
+
+
+ROOT = np.array([923 - 285.6, -8.0, 35 - 917.4])     # 雪山根点（three.js 世界 923,0,35）换到街角原点
+
+
+def layer(img, name, cls):
+    """一张图放进共用的 1024 贴图组（要重建 build.sh --only=tex），材质 name 用它。"""
+    i = man['textures']['1024']; man['textures']['1024'] = i + 1; img.convert('RGBA').resize((1024, 1024), Image.LANCZOS).save(B + 'tex/1024_%03d.png' % i); table[param.ids[(name, cls)]][8] = 1000 + i
+
+
+def mountain(folder, node):
+    """旧山让位：新山脚 560 米以内的旧地形压到新山面下 30 米，到 900 米恢复原样。"""
+    k = Kit(folder, node); h = np.load(f'{MODELS}{folder}/height.npy'); pick = next(n for n in k.j['nodes'] if n.get('name') == node)['children'][0]
+    p = k.j['meshes'][k.j['nodes'][pick]['mesh']]['primitives'][0]; a = p['attributes']; pos = k.acc(a['POSITION']).astype('f4'); n = len(pos)
+    d = dict(pos=(pos + ROOT).astype('f4'), nrm=k.acc(a['NORMAL']).astype('f4'), col=np.ones((n, 4), 'f4'), uv=k.acc(a['TEXCOORD_0']).astype('f4'), uv2=np.zeros((n, 2), 'f4'), mat=np.zeros(n, 'f4'), idx=k.acc(p['indices']).astype('i4').reshape(-1, 3)[:, ::-1].copy())
+    d['col'][:, :3] = srgb(k.acc(a['COLOR_0'])[:, :3].astype('f4')); man['mountain'] = {'surface': write(d)}
+    for i, name in ((0, 'mountain-color'), (1, 'mountain-normal')):
+        v = k.j['bufferViews'][k.j['images'][i]['bufferView']]; s = k.o + v.get('byteOffset', 0); im = Image.open(io.BytesIO(k.b[s:s + v['byteLength']])).convert('RGB')
+        if i == 0:
+            im.putalpha(Image.open(f'{MODELS}{folder}/snow-mask.png').convert('L'))
+        im.save(B + name + '.png')
+
+    def new(x, z):
+        u, w = (x - ROOT[0]) / 2300 * 1023 + 512, (z - ROOT[2]) / 2300 * 1023 + 512; inside = (u > 1) & (u < 1021) & (w > 1) & (w < 1021); u, w = np.clip(u, 0, 1021.99), np.clip(w, 0, 1021.99); i, j = w.astype(int), u.astype(int); f, g = w - i, u - j
+        return np.where(inside, h[i, j] * (1 - f) * (1 - g) + h[i + 1, j] * f * (1 - g) + h[i, j + 1] * (1 - f) * g + h[i + 1, j + 1] * f * g + ROOT[1], -999)
+
+    def old(x, y, z):
+        r = np.hypot(x - ROOT[0], z - ROOT[2]); t = np.clip((900 - r) / 340, 0, 1); t = t * t * (3 - 2 * t)
+        return np.where(r < 900, np.minimum(y, y * (1 - t) + (new(x, z) - 30) * t), y)
+    moved = 0
+    for e in man['static']:
+        if e['cls'] == 'terrain' and e['part'] == 'far':
+            d = read(e['surface']); q = d['pos']; y = old(q[:, 0], q[:, 1], q[:, 2])
+            if np.abs(y - q[:, 1]).max() > 0.01:
+                moved += 1; q[:, 1] = y; t = q[d['idx']]; f = -np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); _, w = np.unique(np.round(q * 20).astype('i8'), axis=0, return_inverse=True); w = w.reshape(-1); s = np.zeros((w.max() + 1, 3))
+                for c in range(3):
+                    np.add.at(s, w[d['idx'][:, c]], f)
+                s /= np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-9); hit = np.abs(y - read(e['surface'])['pos'][:, 1]) > 0.01; d['nrm'][hit] = s[w[hit]]; e['surface'] = write(d)
+    for e in man['water']:      # 山溪：离开原来山坡的那几段不要
+        d = read(e['surface']); q = d['pos']; gone = np.abs(old(q[:, 0], q[:, 1], q[:, 2]) - q[:, 1]) > 1.0; keep = np.nonzero(~gone[d['idx']].any(1))[0]
+        if len(keep) < len(d['idx']) and len(keep):
+            u = np.unique(d['idx'][keep]); flow = e['surface'].get('flow'); s = write(take(d, keep))
+            if flow:
+                blob.seek(flow[0]); f = np.frombuffer(blob.read(flow[1]), 'f4').reshape(len(q), -1)[u]; blob.seek(0, 2); b = f.tobytes(); s['flow'] = [blob.tell(), len(b)]; blob.write(b)
+            print('stream', e['name'], len(d['idx']), '->', len(keep)); e['surface'] = s
+    cells = [(e, c) for e in man['instances'] for c in e['cells'] if not c['near']]; fell = lost = 0
+
+    def land(q):
+        """(留不留, 新高度)：站在新山或压低的旧坡上；太高、太陡的去掉。"""
+        x, y, z = q[:, 9], q[:, 10], q[:, 11]; r = np.hypot(x - ROOT[0], z - ROOT[2]); top = np.maximum(new(x, z), old(x, y, z)); inside = (r < 1100) & (np.abs(top - y) > 0.3)
+        return ~(inside & ((top > 150) | (top < -6))), np.where(inside, top - 0.3, y)
+    for e, c in cells:
+        blob.seek(c['rows'][0]); q = np.frombuffer(blob.read(c['rows'][1]), 'f4').reshape(-1, 15).copy(); ok, y = land(q); fell += int((y != q[:, 10]).sum()); lost += int((~ok).sum()); q[:, 10] = y; q = q[ok]
+        blob.seek(0, 2); b = q.tobytes(); c['count'] = len(q); c['rows'] = [blob.tell(), len(b)]; blob.write(b)
+    for e in man['instances']:
+        e['cells'] = [c for c in e['cells'] if c['count']]
+    for name, rows in hill.items():
+        q = np.array([r for _, r in rows], 'f4'); ok, y = land(q); q[:, 10] = y; hill[name] = [(rows[i][0], q[i]) for i in np.nonzero(ok)[0]]; lost += int((~ok).sum())
+    print('mountain: terrain cells moved', moved, 'trees dropped to new ground', fell, 'removed', lost)
+
+
 protos = {}
 
 
@@ -480,6 +603,8 @@ np.save(B + 'light_tris.npy', np.concatenate([light] + covered).astype('f4') if 
 for i, n in enumerate(names):     # 树皮：着色器据此多积点雪
     if n in ('warm-lenticel-bark', 'camphor-bark', 'kit2-bark'):
         table[i] = table[i].copy(); table[i][10] = int(table[i][10]) | 1024
+    if n in ('kit2-interior', 'kit2-display-glass'):     # 店里的东西：白天也有灯照着，冷柜玻璃不映街景
+        table[i] = table[i].copy(); table[i][10] = int(table[i][10]) | 4096
     if n == 'kit2-roof-ceramic':    # 新瓦：雪天整片积雪，檐口也要有
         table[i] = table[i].copy(); table[i][10] = int(table[i][10]) | 2048
 open(B + 'params.bin', 'wb').write(np.array(table, 'f4').reshape(-1, 6, 4).transpose(1, 0, 2).tobytes())

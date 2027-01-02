@@ -39,7 +39,7 @@ func _ready() -> void:
 	add_child(daylight)
 	daylight.setup(data)
 	var parts := {}
-	for file in ["street", "proxy", "props", "instances", "trees", "collision"]:
+	for file in ["street", "proxy", "props", "instances", "trees", "hedges", "mountain", "collision"]:
 		parts[file] = load("res://assets/%s.scn" % file).instantiate()
 		add_child(parts[file])
 	for n in [lamps, reflections, water, moving, kits, trees, wind, weather, player]:

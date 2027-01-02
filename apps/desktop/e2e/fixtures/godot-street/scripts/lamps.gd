@@ -69,7 +69,8 @@ func _process(delta: float) -> void:
 				l.light_color = s.c
 				l.omni_range = 13.0 if s.street else 5.5 # 高杆路灯照得到路面；湿路上的光带靠它
 				l.light_specular = 0.9 if s.street else 1.0
-			goal = s.w * (3.0 if s.street else 1.0) * (0.35 + 0.75 * gain) * (1.0 - smoothstep(REACH * 0.6, REACH, cam.global_position.distance_to(s.p)))
+			# 白天只留一点：招牌前的小灯离板子只有十几厘米，不压会在招牌上亮出一团光斑
+			goal = s.w * (3.0 if s.street else 1.0) * (0.35 + 0.75 * gain) * lerpf(0.2, 1.0, smoothstep(0.3, 1.0, gain)) * (1.0 - smoothstep(REACH * 0.6, REACH, cam.global_position.distance_to(s.p)))
 		l.light_energy = move_toward(l.light_energy, goal, delta * 3.0)
 		l.visible = l.light_energy > 0.01
 

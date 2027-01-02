@@ -9,7 +9,7 @@ signal hour_changed(hour: float)
 ## own 是太阳用 DAY_SUN 而不用导出颜色的程度；bounce 是天光颜色（影子偏什么色）；cover 是烘好的天空遮挡用几成（檐下、墙角变暗）；
 ## crown 是花冠受光时不管影子的程度；contrast 是暗部再压深多少；light 是亮部加色，白天必须接近中性
 static var LOOKS := {
-	"day": {"own": 1.0, "sun": 1.36, "tint": Color(1, 1, 1), "sky": 1.4, "bounce": Vector3(0.80, 0.90, 1.32), "gi": 2.4, "cover": 0.65, "lamp": 0.3, "glow": 0.16, "leaf": 0.08, "fill": Vector3(0.04, 0.045, 0.065), "beam": 0.0012, "exposure": 1.0, "disc": 0.25, "crown": 0.0,
+	"day": {"own": 1.0, "sun": 1.36, "tint": Color(1, 1, 1), "sky": 1.3, "bounce": Vector3(0.85, 0.94, 1.11), "gi": 1.15, "cover": 0.65, "lamp": 0.3, "glow": 0.16, "leaf": 0.08, "fill": Vector3(0.04, 0.045, 0.065), "beam": 0.0012, "exposure": 1.0, "disc": 0.25, "crown": 0.0,
 		"contrast": 0.28, "saturation": 0.20, "shade": Vector3(0.0, 0.0, 0.012), "light": Vector3(0, 0, 0), "gain": Vector3(1, 1, 1), "haze": 0.6},
 	"dusk": {"own": 0.0, "sun": 2.5, "tint": Color(1, 0.84, 0.72), "sky": 0.72, "bounce": Vector3(0.90, 0.84, 1.42), "gi": 1.6, "cover": 0.65, "lamp": 1.1, "glow": 0.5, "leaf": 0.05, "fill": Vector3(0.022, 0.02, 0.036), "beam": 0.003, "exposure": 1.0, "disc": 0.27, "crown": 0.8,
 		"contrast": 0.28, "saturation": 0.32, "shade": Vector3(0.004, 0.0, 0.016), "light": Vector3(0.01, 0.0, -0.01), "gain": Vector3(1, 1, 1), "haze": 0.5},
@@ -129,7 +129,8 @@ func apply_weather() -> void:
 	RenderingServer.global_shader_parameter_set("sky_weather", Vector4(grey.x, grey.y, grey.z, overcast))
 	var blocked := maxf(maxf(cloudy, minf(air.rain * 1.6, 1.0)), air.snowfall * 1.5) * (1.0 - 0.45 * float(air.fog) * (1.0 - float(air.rain)))
 	sun.light_energy = _sun_energy * (1.0 - 0.95 * minf(blocked, 1.0))
-	env.sdfgi_energy = look.gi
+	# 晴天天光少给：SDFGI 收敛以后比刚开场亮一倍，地面会蓝得发紫。阴天没有太阳，全靠它，补回来
+	env.sdfgi_energy = look.gi * (1.0 + 1.0 * overcast * float(look.own))
 	RenderingServer.global_shader_parameter_set("sky_cover", look.cover)
 	env.ambient_light_energy = look.sky * (1.0 + 0.12 * overcast) * (1.0 - 0.06 * air.rain) * (1.0 - 0.16 * air.snowfall * air.snowfall)
 	env.adjustment_saturation = 1.0 - 0.22 * overcast * (1.0 - 0.8 * float(air.rain))

@@ -84,7 +84,7 @@ def join(ds):
 
 shade, light = collections.defaultdict(list), collections.defaultdict(list)
 count = collections.Counter()
-for e in man['static']:
+for e in man['static'] + [{'band': 1, 'part': 'street', **c} for c in man.get('casters', [])]:      # casters：看不见、只投影的（绿篱）
     cls, band, far = e['cls'], e['band'], e['part'] == 'far'
     if band > 1 or cls not in ('solid', 'double', 'plant', 'plant2', 'ground', 'road'):
         continue
@@ -203,12 +203,20 @@ def trim(d, hulls, seed):
     return join([f, take(d, rest)]) if len(rest) else f
 
 
+def thin(d, keep=0.5, grow=1.34):
+    """大樱花的远档从细模里抽一半花片、放大补足面积：位置、朝向、深浅都和近处一样，换的时候看不出来。"""
+    _, lab = connected_components(coo_matrix((np.ones(len(d['idx']) * 2), (d['idx'][:, [0, 1]].reshape(-1), d['idx'][:, [1, 2]].reshape(-1))), (len(d['pos']),) * 2), False)
+    n = lab.max() + 1; mid = np.zeros((n, 3)); np.add.at(mid, lab, d['pos']); mid /= np.bincount(lab)[:, None]; on = np.random.default_rng(5).random(n) < keep
+    return take({**d, 'pos': (mid[lab] + (d['pos'] - mid[lab]) * grow).astype('f4')}, np.nonzero(on[lab[d['idx'][:, 0]]])[0])
+
+
 HULL = {(k, l): hull_of(k, (0.06, 0.08)[l]) for k in ('petal', 'sprig') for l in (0, 1)}; info['leaves'] = {}
 for i, t in enumerate(man['trees']['near']):
     if t['kind'] in ('petal', 'sprig'):
         info['leaves'][t['name']] = []
         for l in (0, 1):
-            d = trim(read(t['lods'][l]['leaf']), HULL[(t['kind'], l)], i * 2 + l); info['leaves'][t['name']].append({k: put(d[k], ty) for k, ty, _ in FIELDS})
+            big = l and t['name'] in ('sakura_plaza', 'sakura_w3')
+            d = trim(read(t['lods'][0 if big else l]['leaf']), HULL[(t['kind'], l)], i * 2 + (0 if big else l)); d = thin(d) if big else d; info['leaves'][t['name']].append({k: put(d[k], ty) for k, ty, _ in FIELDS})
 json.dump(info, open(B + 'proxy.json', 'w'))
 for k, v in count.items():
     print(k, v)

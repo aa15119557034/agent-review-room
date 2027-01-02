@@ -10,7 +10,7 @@ where = ''
 
 def install(K):
     global where
-    for step in (cars, plaza, shrine, bikes, yards, roofs, walls, sides, goods, pots, garden, weeds, hills):
+    for step in (cars, plaza, shrine, bikes, yards, roofs, walls, sides, goods, pots, garden, weeds, hills, hedges, interiors, mountain):
         where = step.__name__; step(K)
 
 
@@ -433,3 +433,61 @@ def sides(K):
     kit = K.Kit('wall-parts')
     for node, x, y in (('small-window-a', 5.03, 4.35), ('small-window-a', 8.62, 4.35), ('vent-hood-b', 6.9, 3.2), ('vent-hood-a', 3.25, 3.22)):
         K.put(kit.parts(node), K.T(x, y, 4.352), band=1)
+
+
+# ---- 绿篱 ----
+def hedges(K):
+    """住宅前院和广场边的绿篱：一米一段，两头用收圆的端头，坡上一段一段抬高。段数不是整数就整体伸缩一点。"""
+    kit = K.Hedge(); rows = []
+    for r in SITE:
+        if r['k'] == 'h.hedge' and not r.get('hid') and near(K.station(r)):
+            x0, x1, z, h, dp = r['a'][:5]; rows.append((K.station(r), x0, x1, z, h * 1.05, dp * 1.1, r['a'][6] == 'dark'))
+    rows.append((K.at_station(25.725, 0, -15.275, PI / 2), -9.525, 9.525, 0, 0.84, 0.67, False))    # 广场东边
+    rows.append((K.at_station(-8.95, 0, -29.55, PI / 2), -4.15, 4.15, 0, 0.84, 0.58, False))        # 车站西院路边
+    for n, (F, x0, x1, z, h, dp, dark) in enumerate(rows):
+        K.cut(F @ K.T(0, 0, z), [x0 - 0.6, -1.0, -0.72], [x1 + 0.6, h + 0.9, 0.72], cls=['plant', 'plant2', 'leaf', 'cut'], keep=lambda tex, c, size, mid, cls: False)
+        L = x1 - x0; m = max(1, round(L)); w = L / m; low = h < 0.95; full = 0.82 if low else 1.29
+        for i in range(m):
+            x = x0 + (i + 0.5) * w; at = F @ [x, 0, z, 1]; y = K.drop(at[0], at[2], at[1] + 0.95); y = at[1] if y is None else y
+            M = F @ K.T(x, y - at[1] - 0.01, z); s = (w, h / full, dp / 0.6); ends = [t for t, on in ((0, i == m - 1), (PI, i == 0)) if on]
+            for t in ends:
+                kit.put('hedge-low' if low else 'hedge-end', M @ K.T(0, 0, 0, t, s), dark)
+            if not ends:
+                kit.put('hedge-low' if low else 'hedge-a' if (i * 7 + n) % 3 else 'hedge-b', M @ K.T(0, 0, 0, PI * ((i + n) % 2), s), dark)
+        print('hedge', np.round((F @ [(x0 + x1) / 2, 0, z, 1])[:3], 1), 'len', round(L, 1), 'h', round(h, 2), 'segments', m)
+    kit.finish()
+
+
+# ---- 便利店和花店里面 ----
+def interiors(K):
+    """隔着橱窗看的陈设。都放第 2 档：50 米内才画、不投影。玻璃用 glassin，先于橱窗画。"""
+    kit = K.Kit('shop-interior'); only = lambda *a: False
+    S = K.at_station(-4.8, 0.41, 9.0, PI / 2)        # 便利店：店内坐标，+Z 朝街，地坪在零
+    for lo, hi in (((-3.45, -0.02, -10.5), (3.15, 1.62, -3.75)), ((-1.6, -0.02, -11.95), (4.8, 2.72, -10.9)), ((-5.0, -0.02, -8.75), (-4.05, 1.62, -4.05)), ((2.6, -0.02, -3.4), (5.7, 1.3, -2.8))):
+        K.cut(S, lo, hi, cls=['solid', 'double', 'cut', 'glass', 'leaf'], keep=only)
+    for x in (-2.65, -0.2, 2.3):
+        for i in range(4):
+            K.put(kit.parts('gondola'), S @ K.T(x, 0, -9.15 + 1.3 * i, PI / 2 + PI * (i % 2)), band=2)
+        K.put(kit.parts('gondola-end'), S @ K.T(x, 0, -4.53), band=2); K.put(kit.parts('gondola-end'), S @ K.T(x, 0, -9.87, PI), band=2)
+    for i in range(8):
+        K.put(kit.parts('chiller-wall'), S @ K.T(-1.025 + 0.75 * i, 0, -11.4), band=2)
+    K.put(kit.parts('register-counter'), S @ K.T(-4.55, 0, -6.4, PI / 2), band=2)
+    K.put(kit.parts('magazine-rack'), S @ K.T(4.15, 0, -3.05, PI), band=2)
+    S = K.at_station(-4.8, 0.55, 19.0, PI / 2)      # 花店
+    for lo, hi in (((1.95, -0.02, -5.85), (2.94, 1.95, -2.75)), ((-1.3, -0.02, -8.6), (1.3, 1.5, -7.4)), ((-1.6, 1.3, -10.99), (1.6, 2.95, -10.55))):
+        K.cut(S, lo, hi, cls=['solid', 'double', 'cut', 'glass', 'leaf', 'plant', 'plant2'], keep=only)
+    # 圆台上原来的花头是发黑的小方块，换成花桶模型
+    K.cut(S, [-0.95, 0.33, -5.95], [0.95, 1.75, -4.05], cls=['solid', 'double', 'cut', 'leaf', 'plant', 'plant2'], keep=lambda tex, n, size, c, cls: max(size[0], size[2]) > 0.5)
+    more = K.Kit('shop-goods')
+    for y, r, n, s in ((0.345, 0.59, 6, 0.62), (0.665, 0.37, 4, 0.55), (0.985, 0.0, 1, 0.6)):
+        for i in range(n):
+            a = i * 2 * PI / n + y; K.put(more.parts('flower-bucket-' + 'abc'[(i + n) % 3]), S @ K.T(r * math.sin(a), y, -5 + r * math.cos(a), a, s), band=2)
+    K.put(kit.parts('flower-shelf'), S @ K.T(2.47, 0, -4.32, -PI / 2), band=2)
+    K.put(kit.parts('work-table'), S @ K.T(0, 0, -8.0), band=2); K.put(kit.parts('wall-shelf'), S @ K.T(0, 0, -10.86), band=2)
+    K.layer(K.Image.fromarray(kit.map), 'interior', 'solid')
+
+
+# ---- 雪山 ----
+def mountain(K):
+    """新雪山是单独的一份网格（build.gd 的 mountain 一步）。旧地形在它脚下压低，只留外圈的丘陵；树重新落地，雪线以上的不要。"""
+    K.mountain('mountain-godot', 'mountain')
