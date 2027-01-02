@@ -1,0 +1,7 @@
+assets/
+build/
+out/
+.godot/
+vendor/
+addons/
+*.log

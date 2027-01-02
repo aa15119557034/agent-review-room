@@ -1,0 +1,20 @@
+<!doctype html><style>body{margin:0}</style><script type="importmap">{"imports":{"three":"/upstream/petalwake/vendor/three/build/three.module.js","three/addons/":"/upstream/petalwake/vendor/three/examples/jsm/"}}</script><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const r = new THREE.WebGLRenderer({ canvas: c, antialias: false, preserveDrawingBuffer: true }); r.setSize(960, 540); r.shadowMap.enabled = true; r.shadowMap.autoUpdate = false;
+const S = new THREE.Scene(); S.background = new THREE.Color(0x88aadd), window.S = S;
+const J = (f) => fetch('/__x/out/' + f).then((x) => x.json()), info = await J('scene.json'), h = info.hours[14];
+const sun = new THREE.DirectionalLight(new THREE.Color(...h.directional.color), h.directional.intensity); sun.position.set(...h.directional.directionToLight).multiplyScalar(150); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 1, far: 400 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
+S.add(sun, new THREE.HemisphereLight(new THREE.Color(...h.hemisphere.skyColor), new THREE.Color(...h.hemisphere.groundColor), h.hemisphere.intensity * 1.6));
+let tris = 0, meshes = 0; const bad = [], L = new GLTFLoader(), fix = (g, sh) => g.traverse((o) => { if (!o.isMesh) return; meshes++; tris += o.geometry.index.count / 3; const m = o.material; if (m.userData.unlit) o.material = new THREE.MeshBasicMaterial({ map: m.map, color: m.color, side: m.side, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity, vertexColors: m.vertexColors }); else { o.castShadow = sh && !m.transparent; o.receiveShadow = true; } if (m.userData.renderOrder) o.renderOrder = m.userData.renderOrder; if (m.map && !m.map.image) bad.push(m.name); });
+const load = async (f, sh) => { const g = (await L.loadAsync('/__x/out/' + f)).scene; fix(g, sh); g.name = f; S.add(g); console.log('loaded', f); };
+await load('street.glb', true); await load('garden.glb', true); await load('far.glb', false); await load('props.glb', true); await load('water.glb', false);
+for (const f of new Set((await J('moving.json')).items.map((x) => x.file))) await load(f, true);
+const sets = (await J('instances.json')).sets, m4 = new THREE.Matrix4(), col = new THREE.Color(), root = new THREE.Group(); root.name = 'instances'; S.add(root);
+for (const s of sets) { const g = (await L.loadAsync('/__x/out/' + s.file)).scene; g.updateMatrixWorld(true); g.traverse((o) => { if (!o.isMesh) return; const im = new THREE.InstancedMesh(o.geometry, o.material, s.count); s.transforms.forEach((q, i) => { m4.set(q[0], q[3], q[6], q[9], q[1], q[4], q[7], q[10], q[2], q[5], q[8], q[11], 0, 0, 0, 1); im.setMatrixAt(i, m4); if (s.colours) im.setColorAt(i, col.setRGB(...s.colours[i])); }); im.castShadow = im.receiveShadow = true; root.add(im); meshes++; tris += s.count * o.geometry.index.count / 3; }); }
+{ const k = (await J('moving.json')).items.find((x) => x.node === 'koi'), g = S.getObjectByName('moving/koi.glb'); k?.instances.forEach((q, i) => { const n = g.clone(); n.traverse((o) => { if (!o.isMesh) return; o.geometry = o.geometry.clone(); const u = o.geometry.attributes.uv; for (let j = 0; j < u.count; j++) u.setY(j, (i + Math.min(0.98, Math.max(0.02, u.getY(j)))) / k.instances.length); }); n.matrixAutoUpdate = false; n.matrix.set(q[0], q[3], q[6], q[9], q[1], q[4], q[7], q[10], q[2], q[5], q[8], q[11], 0, 0, 0, 1); S.add(n); }); }
+const cam = new THREE.PerspectiveCamera(); r.shadowMap.needsUpdate = true;
+window.shot = (n) => { const q = info.cameras[n]; cam.fov = q.fovVerticalDeg; cam.aspect = 16 / 9; cam.near = q.near; cam.far = Math.max(q.far, 8000); cam.position.fromArray(q.position); cam.quaternion.fromArray(q.quaternion); cam.updateProjectionMatrix(); r.render(S, cam); return r.info.render.calls; };
+window.stats = { tris, meshes, bad }; window.ready = true;
+</script>
